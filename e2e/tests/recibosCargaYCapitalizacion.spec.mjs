@@ -262,7 +262,9 @@ async function filaInactivaPorConcepto(page, concepto) {
     const informe = tabla.locator('.p-paginator-current');
 
     for (;;) {
-        const fila = filasConBorrado(tabla).filter({ hasText: new RegExp(concepto, 'i') }).first();
+        const fila = filasConBorrado(tabla)
+            .filter({ hasText: new RegExp(concepto, 'i') })
+            .first();
 
         if (await fila.count()) return fila;
         if ((await siguiente.count()) === 0 || (await siguiente.isDisabled())) return fila;
@@ -337,7 +339,9 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
 
         await filtrarPorBuscador(tablaAnual, concepto);
 
-        const fila = filasConBorrado(tablaAnual).filter({ hasText: new RegExp(concepto, 'i') }).first();
+        const fila = filasConBorrado(tablaAnual)
+            .filter({ hasText: new RegExp(concepto, 'i') })
+            .first();
 
         await expect(fila).toBeVisible({ timeout: 20_000 });
 
@@ -389,7 +393,9 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
 
         await filtrarPorBuscador(tablaAnual, activo);
 
-        const filaActiva = filasConBorrado(tablaAnual).filter({ hasText: new RegExp(activo, 'i') }).first();
+        const filaActiva = filasConBorrado(tablaAnual)
+            .filter({ hasText: new RegExp(activo, 'i') })
+            .first();
 
         await expect(filaActiva).toBeVisible({ timeout: 20_000 });
         expect((await filaActiva.locator('td').first().innerText()).trim(), 'la tarjeta no capitaliza el concepto').toBe(capitalizado(activo));

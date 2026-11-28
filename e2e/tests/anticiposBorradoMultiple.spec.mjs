@@ -336,7 +336,10 @@ test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
 
         // El cuerpo lleva exactamente los dos IDs seleccionados, en cualquier orden
         expect(cuerpos, 'debe registrarse un único DELETE').toHaveLength(1);
-        expect([...cuerpos[0].advances].sort((a, b) => a - b), 'el DELETE debe llevar exactamente los dos IDs seleccionados').toEqual([idConPago, idSinPago].sort((a, b) => a - b));
+        expect(
+            [...cuerpos[0].advances].sort((a, b) => a - b),
+            'el DELETE debe llevar exactamente los dos IDs seleccionados'
+        ).toEqual([idConPago, idSinPago].sort((a, b) => a - b));
 
         const aviso = page.locator('.p-toast-message').filter({ hasText: 'Anticipos eliminados' });
 
