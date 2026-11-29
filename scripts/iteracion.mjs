@@ -16,6 +16,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { MAPA_FUENTES } from '../e2e/scripts/mapa-fuentes.mjs';
+
 import {
     cercasDesbalanceadas,
     compararManifiesto,
@@ -135,11 +137,26 @@ function leerIndice(dir, sufijo) {
     return Object.fromEntries(fs.readdirSync(base).filter((f) => f.endsWith(sufijo)).map((f) => [`${dir}/${f}`, fs.readFileSync(path.join(base, f), 'utf8')]));
 }
 
+/**
+ * O-23: mapa inverso fichero de Timón → specs, a partir de `e2e/scripts/mapa-fuentes.mjs`.
+ * Es la declaración de qué spec explica cada fichero, así que también propone la E2E cuando el
+ * fichero es del backend (`db_maintenance.mjs` → `configuracionBd.spec.mjs`).
+ */
+function fuentesE2e() {
+    const indice = {};
+
+    for (const [spec, fuentes] of Object.entries(MAPA_FUENTES)) {
+        for (const fuente of fuentes) (indice[fuente] ??= []).push('e2e/' + spec);
+    }
+
+    return indice;
+}
+
 function pruebas() {
     const testsBackend = leerIndice('backend/test', '.test.mjs');
     const specsE2e = leerIndice('e2e/tests', '.spec.mjs');
     const cambiados = ficherosCambiados();
-    const p = seleccionarPruebas(cambiados, { testsBackend, specsE2e });
+    const p = seleccionarPruebas(cambiados, { testsBackend, specsE2e, fuentesE2e: fuentesE2e() });
     const existe = (r) => fs.existsSync(path.join(RAIZ, r));
     const backend = filtrarExistentes(p.backend, existe);
     const e2e = filtrarExistentes(p.e2e, existe);
