@@ -235,20 +235,19 @@ Por eso la línea base de omitidos es de **8** en un entorno sin `E2E_MANT_USER`
 ni `E2E_DB_CONFIG`: `b`, `e`, `g2`, `g3`, `h1`, `h2`, `h3` y U-13
 (`verificacionesPendientesO10.spec.mjs`).
 
-El volcado que descarga `f)` es una copia de los datos reales. Se escribe en un directorio nuevo de
-`os.tmpdir()` (con el lanzador, `/tmp/timon-e2e/tmp`), el fichero con modo `600`, y el `afterAll` del
-bloque lo borra siempre, también cuando `e)` se omite o falla. No queda ninguna copia en la raíz de
-`/tmp`.
+El volcado que descarga `f)` es una copia de los datos reales y **no llega a disco**: se queda en un
+`Buffer` en memoria y `e)` lo sube con `setInputFiles({ name, mimeType, buffer })`, igual que `d)` con
+su fichero de 101 MB. Al terminar el bloque se suelta la referencia; no queda ninguna copia ni en
+`/tmp` ni en el repositorio.
 
 ### Cuándo se ejecuta la restauración sobre la réplica
 
 La restauración (`e`) se ejecuta **solo cuando cambia el código que la implementa**:
 `backend/src/db/db_maintenance.mjs`, la pestaña «Base de Datos» de `src/views/pages/ProfileSettings.vue`
-y `src/service/MaintenanceDBService.js`. Con la vista o el servicio, `npm run iter:pruebas` ya propone
-`configuracionBd.spec.mjs` (o la E2E completa, si cambia el servicio); con `db_maintenance.mjs` propone
-las pruebas de backend que lo nombran y la E2E se lanza a mano:
-`npm --prefix e2e run e2e -- tests/configuracionBd.spec.mjs`. El mapa de
-`e2e/scripts/mapa-fuentes.mjs` asocia el spec a esos tres ficheros para el triage y `.last-green.json`.
+y `src/service/MaintenanceDBService.js`. Con cualquiera de los tres, `npm run iter:pruebas` propone
+`configuracionBd.spec.mjs` (y la E2E completa si cambia el servicio): el mapa de
+`e2e/scripts/mapa-fuentes.mjs` declara qué spec explica cada fichero y el selector lo usa también para
+los ficheros del backend (O-23), además del triage y de `.last-green.json`.
 Cómo se ejecuta: los pasos 1 a 3 de esta sección (réplica con `prepara-base-pruebas.mjs`, servidores
 con `DB_CONFIG_PATH` y suite con `E2E_DB_CONFIG`; `E2E_MANT_USER` y `E2E_MANT_PASSWORD` si se quieren
 cubrir `b`, `h1`, `h2` y `h3`). Contra una base que no termina en `_test`, `e` se omite: no hay

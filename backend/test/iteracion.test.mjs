@@ -47,6 +47,21 @@ test('un módulo con pruebas que lo nombran lanza solo esas', () => {
     assert.ok(r.backend.includes('backend/test/fechas.test.mjs'));
 });
 
+test('un fichero del mapa de fuentes propone su spec, también si es del backend (O-23)', () => {
+    const conMapa = {
+        ...indice,
+        fuentesE2e: {
+            'backend/src/db/db_maintenance.mjs': ['e2e/tests/configuracionBd.spec.mjs'],
+            'src/router/index.js': ['e2e/tests/auth.spec.mjs']
+        }
+    };
+    const r = seleccionarPruebas(['backend/src/db/db_maintenance.mjs'], conMapa);
+
+    assert.ok(r.e2e.includes('e2e/tests/configuracionBd.spec.mjs'));
+    // La E2E completa sigue mandando: su lista de specs queda vacía.
+    assert.deepEqual(seleccionarPruebas(['src/router/index.js'], conMapa).e2e, []);
+});
+
 test('un módulo que ninguna prueba nombra o una migración piden la suite completa', () => {
     assert.equal(seleccionarPruebas(['backend/src/routes/nuevo.mjs'], indice).backendCompleto, true);
     assert.equal(seleccionarPruebas(['backend/src/db/migrations/0009_x.sql'], indice).backendCompleto, true);

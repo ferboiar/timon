@@ -27,3 +27,20 @@ export function baseEsDePrueba(nombre) {
 
     return limpio !== '' && limpio !== 'conta_hogar' && limpio.endsWith('_test');
 }
+
+/**
+ * Base de la respuesta de `GET /api/db-config`.
+ *
+ * La ruta devuelve `{ config, backupExists }` (`routes/conexionDB.mjs` sobre `getDbConfig()` de
+ * `db_utilsConn.mjs`), así que la base viaja en `config.DB_DATABASE`; la forma plana no se admite
+ * para no leer un campo que la ruta no devuelve. Devuelve `''` si no hay base legible.
+ *
+ * @param {unknown} datos Cuerpo JSON de la respuesta.
+ * @returns {string} Nombre de la base configurada, sin espacios alrededor.
+ */
+export function baseDeConfiguracion(datos) {
+    const config = datos?.config;
+    const nombre = config && typeof config === 'object' ? config.DB_DATABASE : '';
+
+    return typeof nombre === 'string' ? nombre.trim() : '';
+}

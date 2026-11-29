@@ -53,7 +53,7 @@ export function compararManifiesto(manifiesto, indice) {
 /**
  * Elige las pruebas que corresponden a un conjunto de ficheros cambiados.
  * @param {string[]} cambiados Rutas relativas a la raíz.
- * @param {{testsBackend: Record<string,string>, specsE2e: Record<string,string>}} indice
+ * @param {{testsBackend: Record<string,string>, specsE2e: Record<string,string>, fuentesE2e?: Record<string,string[]>}} indice
  * @returns {{e2eCompleta: boolean, backendCompleto: boolean, backend: string[], e2e: string[], docs: boolean,
  *   lint: string[], sintaxis: string[], build: boolean, motivos: string[]}}
  */
@@ -66,6 +66,15 @@ export function seleccionarPruebas(cambiados, indice) {
 
     for (const f of cambiados) {
         if (esRutaProhibida(f)) continue;
+
+        // O-23: el mapa de fuentes declara qué spec explica cada fichero, también los del backend,
+        // que hasta ahora solo proponían sus pruebas unitarias.
+        const mapeados = indice.fuentesE2e?.[f] ?? [];
+
+        if (mapeados.length) {
+            mapeados.forEach((s) => r.e2e.add(s));
+            r.motivos.push(`${f}: ${mapeados.length} spec(s) del mapa de fuentes`);
+        }
 
         if (/\.(mjs|cjs|js)$/.test(f) && !f.startsWith('src/')) r.sintaxis.push(f);
         if (/^(src|e2e)\/.*\.(vue|js|mjs|cjs)$/.test(f)) r.lint.push(f);

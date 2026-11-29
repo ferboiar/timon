@@ -18,18 +18,18 @@
  * sobrescribe la base configurada y el respaldo es una copia de sus datos reales, así que:
  * - Guardan por nombre de base los casos que guardan o restauran configuración (b, e, g3 y h3):
  *   se omiten si la base en uso no termina en `_test` (`baseEsDePrueba`). La base se lee de
- *   `GET /api/db-config` y de `#db-database`, porque `E2E_DB_CONFIG` por sí solo no dice sobre
- *   qué base se escribe.
+ *   `GET /api/db-config` (que la devuelve en `config.DB_DATABASE`) y de `#db-database`, porque
+ *   `E2E_DB_CONFIG` por sí solo no dice sobre qué base se escribe.
  * - d) no lleva guarda: su 413 lo corta multer antes de restaurar. f) tampoco: solo lee y
- *   descarga, y el volcado vive en el temporal de la suite con modo 600 y se borra al terminar.
+ *   descarga, y el volcado se queda en memoria y se sube en `e)` con `setInputFiles`, así que no
+ *   llega a disco.
  * - g1 y h2 tampoco: sus `PUT` responden 400 antes de escribir nada, y g1 comprueba que lo
  *   guardado sigue intacto.
  */
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
 import { test, expect } from './fixtures.mjs';
-import { baseEsDePrueba } from './helpers/bases.mjs';
+import { baseDeConfiguracion, baseEsDePrueba } from './helpers/bases.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { abrirAjustes, haySesion } from './helpers/timon.mjs';
 
@@ -53,21 +53,26 @@ function temporalesDeBase() {
 /**
  * S-27: nombre de la base sobre la que trabaja la aplicación.
  *
- * Se lee de `GET /api/db-config` (lo que tiene configurado el servidor) y de `#db-database` (lo
- * que muestra la pantalla, con la misma espera de 15 s que el caso a). Ninguna de las dos es la
- * única señal: si ambas llegan y no coinciden, la guarda no deja escribir. Las que no se pueden
- * leer se devuelven vacías.
+ * `GET /api/db-config` devuelve `{ config, backupExists }`, así que la base viaja en
+ * `config.DB_DATABASE` (`baseDeConfiguracion`). Se contrasta con `#db-database` (lo que muestra la
+ * pantalla, con la misma espera de 15 s que el caso a): ninguna de las dos es la única señal y, si
+ * ambas llegan y no coinciden, la guarda no deja escribir. `estadoApi` distingue que la API diera
+ * una base, que respondiera sin base y que no respondiera, para que el motivo del omitido lo diga.
  *
- * @returns {Promise<{ enServidor: string, enPantalla: string }>}
+ * @returns {Promise<{ enServidor: string, enPantalla: string, estadoApi: 'con-base'|'sin-base'|'sin-respuesta' }>}
  */
 async function baseEnUso(page) {
     let enServidor = '';
+    let estadoApi = 'sin-respuesta';
 
     try {
         const token = await page.evaluate(() => localStorage.getItem('token') || sessionStorage.getItem('token'));
         const respuesta = await page.request.get(urlDeApi() + '/api/db-config', { headers: { Authorization: 'Bearer ' + token } });
 
-        if (respuesta.ok()) enServidor = String((await respuesta.json()).DB_DATABASE || '').trim();
+        if (respuesta.ok()) {
+            enServidor = baseDeConfiguracion(await respuesta.json());
+            estadoApi = enServidor ? 'con-base' : 'sin-base';
+        }
     } catch {
         // Sin API se decide con la pantalla; la guarda sigue cerrada.
     }
@@ -81,19 +86,21 @@ async function baseEnUso(page) {
         .inputValue()
         .catch(() => '');
 
-    return { enServidor, enPantalla: enPantalla.trim() };
+    return { enServidor, enPantalla: enPantalla.trim(), estadoApi };
 }
 
 /**
  * S-27: guarda cerrada de los casos que guardan o restauran configuración.
  *
  * Omite el caso si la base no termina en `_test`, si pantalla y API no coinciden o si no se ha
- * podido leer ninguna de las dos: no se escribe a ciegas. El motivo visible dice qué base se leyó.
+ * podido leer ninguna de las dos: no se escribe a ciegas. El motivo visible dice qué base se leyó y
+ * si la API respondió con base, sin base o sin respuesta.
  */
 async function exigirBaseDePrueba(page) {
-    const { enServidor, enPantalla } = await baseEnUso(page);
+    const { enServidor, enPantalla, estadoApi } = await baseEnUso(page);
     const base = enServidor || enPantalla;
-    const detalle = 'pantalla «' + (enPantalla || 'vacía') + '», API «' + (enServidor || 'sin respuesta') + '»';
+    const api = estadoApi === 'con-base' ? '«' + enServidor + '»' : estadoApi === 'sin-base' ? 'sin base' : 'sin respuesta';
+    const detalle = 'pantalla «' + (enPantalla || 'vacía') + '», API ' + api;
 
     test.skip(!base, 'omitido: no se ha podido leer la base en uso (' + detalle + '); solo se escribe sobre una base *_test');
     test.skip(enServidor && enPantalla && enServidor !== enPantalla, 'omitido: pantalla y API no coinciden en la base (' + detalle + '); solo se escribe sobre una base *_test');
@@ -230,17 +237,12 @@ async function guardarConfiguracion(page) {
 }
 
 test.describe('Base de Datos: guardado, copias y restauración', () => {
-    let directorioVolcado = '';
-    let rutaVolcado = '';
+    // S-27: el volcado es una copia de los datos reales y no llega a disco. Se queda en memoria y
+    // e) lo sube con setInputFiles, igual que d) con su fichero de 101 MB; al terminar se suelta.
+    let volcado = null;
 
-    // S-27: el volcado es una copia de los datos reales. Vive en el temporal de la suite (con el
-    // lanzador, `/tmp/timon-e2e/tmp`), en un directorio propio del sistema con el fichero 600, y
-    // se borra al terminar el bloque aunque e) se omita o falle.
     test.afterAll(() => {
-        if (directorioVolcado) fs.rmSync(directorioVolcado, { recursive: true, force: true });
-
-        directorioVolcado = '';
-        rutaVolcado = '';
+        volcado = null;
     });
 
     test.afterEach(async ({ paginaSesion: page }, testInfo) => {
@@ -288,16 +290,14 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
 
         expect(descarga.suggestedFilename()).toBe('backup.sql');
 
-        const contenido = (await respuesta.body()).toString('utf8');
+        const cuerpo = await respuesta.body();
+        const contenido = cuerpo.toString('utf8');
 
         expect(contenido.slice(0, 400)).toMatch(/MariaDB dump|MySQL dump/);
         expect(contenido).toContain('CREATE TABLE');
 
-        rutaVolcado = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'timon-e2e-volcado-')), 'volcado.sql');
-        directorioVolcado = path.dirname(rutaVolcado);
-        fs.writeFileSync(rutaVolcado, contenido, { mode: 0o600 });
-
-        expect(fs.statSync(rutaVolcado).mode & 0o777).toBe(0o600);
+        // El volcado se queda en memoria: e) lo sube desde aquí y nunca pasa por el disco.
+        volcado = { name: 'volcado.sql', mimeType: 'application/sql', buffer: cuerpo };
 
         // El volcado temporal del servidor se borra al terminar de enviarlo
         await expect.poll(() => temporalesDeBase(), { timeout: 15_000 }).toEqual([]);
@@ -350,12 +350,12 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
     test('e) restaurar un volcado válido usa copia previa y no deja temporales', async ({ paginaSesion: page }) => {
         // La alerta espera hasta 180 s; el timeout global de 60 s la cortaría antes.
         test.setTimeout(240_000);
-        test.skip(!rutaVolcado, 'no se ha descargado un volcado en el caso anterior');
+        test.skip(!volcado, 'no se ha descargado un volcado en el caso anterior');
 
         await abrirAjustes(page, 'Base de Datos');
         await exigirBaseDePrueba(page);
 
-        await page.locator('input[type="file"]').setInputFiles(rutaVolcado);
+        await page.locator('input[type="file"]').setInputFiles(volcado);
         await confirmarDialogo(page);
 
         await expect(page.getByRole('alert').filter({ hasText: 'Base de datos restaurada correctamente' })).toBeVisible({ timeout: 180_000 });
