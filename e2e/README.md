@@ -221,6 +221,40 @@ válido para los specs de la pestaña Base de Datos.
 está definida, la aplicación lee y escribe ahí su configuración. Así las E2E no tocan
 `backend/src/db/.db_connection`.
 
+### Guarda de réplica (S-27)
+
+`configuracionBd.spec.mjs` no escribe a ciegas. Los casos que guardan o restauran configuración
+(`b`, `e`, `g3` y `h3`) leen la base en uso de `GET /api/db-config` y de `#db-database` y se
+**omiten** si el nombre no termina en `_test` (`e2e/tests/helpers/bases.mjs`), si pantalla y API no
+coinciden o si no se ha podido leer; el motivo visible dice qué base se leyó. `E2E_DB_CONFIG` no
+basta por sí solo: solo decide si se ejecuta `g3`, no sobre qué base. No llevan guarda `d` (el 413 lo
+corta multer antes de restaurar), `f` (solo lee y descarga), `g1` ni `h2` (sus `PUT` responden 400
+antes de escribir).
+
+Por eso la línea base de omitidos es de **8** en un entorno sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR`
+ni `E2E_DB_CONFIG`: `b`, `e`, `g2`, `g3`, `h1`, `h2`, `h3` y U-13
+(`verificacionesPendientesO10.spec.mjs`).
+
+El volcado que descarga `f)` es una copia de los datos reales. Se escribe en un directorio nuevo de
+`os.tmpdir()` (con el lanzador, `/tmp/timon-e2e/tmp`), el fichero con modo `600`, y el `afterAll` del
+bloque lo borra siempre, también cuando `e)` se omite o falla. No queda ninguna copia en la raíz de
+`/tmp`.
+
+### Cuándo se ejecuta la restauración sobre la réplica
+
+La restauración (`e`) se ejecuta **solo cuando cambia el código que la implementa**:
+`backend/src/db/db_maintenance.mjs`, la pestaña «Base de Datos» de `src/views/pages/ProfileSettings.vue`
+y `src/service/MaintenanceDBService.js`. Con la vista o el servicio, `npm run iter:pruebas` ya propone
+`configuracionBd.spec.mjs` (o la E2E completa, si cambia el servicio); con `db_maintenance.mjs` propone
+las pruebas de backend que lo nombran y la E2E se lanza a mano:
+`npm --prefix e2e run e2e -- tests/configuracionBd.spec.mjs`. El mapa de
+`e2e/scripts/mapa-fuentes.mjs` asocia el spec a esos tres ficheros para el triage y `.last-green.json`.
+Cómo se ejecuta: los pasos 1 a 3 de esta sección (réplica con `prepara-base-pruebas.mjs`, servidores
+con `DB_CONFIG_PATH` y suite con `E2E_DB_CONFIG`; `E2E_MANT_USER` y `E2E_MANT_PASSWORD` si se quieren
+cubrir `b`, `h1`, `h2` y `h3`). Contra una base que no termina en `_test`, `e` se omite: no hay
+pasadas de la restauración sobre `conta_hogar`.
+
+
 ## Lint
 
 `npx eslint e2e --ext .mjs,.js,.cjs` analiza los ficheros versionados de `e2e/` con la configuración
