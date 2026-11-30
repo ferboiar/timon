@@ -565,8 +565,9 @@ export async function baseEnUso(page) {
  *
  * Falla si la API no devuelve la base (S-29, opción C): un omitido silencioso dejaría el caso sin
  * ejecutar y sin rastro, y con `E2E_DB_CONFIG` definido el caso llegaría a escribir sobre la base
- * real. Se omite, con el motivo visible y la base leída, si pantalla y API no coinciden o si la
- * base no termina en `_test`: no se escribe a ciegas.
+ * real. Falla también si la pantalla discrepa de la API: `#db-database` solo contrasta, no es una
+ * señal independiente, y una discrepancia deja el caso sin base fiable. Se omite, con el motivo
+ * visible y la base leída, solo si el nombre no termina en `_test`: no se escribe a ciegas.
  */
 export async function exigirBaseDePrueba(page) {
     const { enServidor, enPantalla, estadoApi } = await baseEnUso(page);
@@ -575,6 +576,8 @@ export async function exigirBaseDePrueba(page) {
 
     expect(enServidor, 'la API no devolvió la base en uso (' + detalle + '); solo se escribe sobre una base *_test').not.toBe('');
 
-    test.skip(enPantalla && enPantalla !== enServidor, 'omitido: pantalla y API no coinciden en la base (' + detalle + '); solo se escribe sobre una base *_test');
+    // S-29: si la pantalla discrepa, el caso falla con las dos bases en el mensaje (esperada = API).
+    expect(enPantalla || enServidor, 'pantalla y API no coinciden en la base (' + detalle + '); no se escribe a ciegas').toBe(enServidor);
+
     test.skip(!baseEsDePrueba(enServidor), 'omitido: la base en uso es «' + enServidor + '» (' + detalle + ') y solo se escribe sobre una base *_test');
 }
