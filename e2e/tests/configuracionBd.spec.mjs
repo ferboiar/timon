@@ -14,12 +14,14 @@
  * - `backend/src/db/db_maintenance.mjs`: la restauración crea `timon-pre-restore-<ISO>.sql`
  *   y la borra al terminar; el volcado de descarga usa `timon-backup-<uuid>.sql`.
  *
- * Seguridad de los datos (S-27): la suite debe correr contra una base `*_test`. La restauración
- * sobrescribe la base configurada y el respaldo es una copia de sus datos reales, así que:
- * - Guardan por nombre de base los casos que guardan o restauran configuración (b, e, g3 y h3):
- *   se omiten si la base en uso no termina en `_test` (`baseEsDePrueba`). La base se lee de
- *   `GET /api/db-config` (que la devuelve en `config.DB_DATABASE`) y de `#db-database`, porque
- *   `E2E_DB_CONFIG` por sí solo no dice sobre qué base se escribe.
+ * Seguridad de los datos (S-27, S-29): la suite debe correr contra una base `*_test`. La
+ * restauración sobrescribe la base configurada y el respaldo es una copia de sus datos reales, así
+ * que:
+ * - Guardan por nombre de base los casos que guardan o restauran configuración (b, e, g3 y h3) con
+ *   `exigirBaseDePrueba` (`helpers/timon.mjs`, compartida con U-13): se omiten si la base en uso no
+ *   termina en `_test` y fallan si la API no devuelve la base. La base se lee de `GET /api/db-config`
+ *   (que la devuelve en `config.DB_DATABASE`) y de `#db-database`, porque `E2E_DB_CONFIG` por sí solo
+ *   no dice sobre qué base se escribe.
  * - d) no lleva guarda: su 413 lo corta multer antes de restaurar. f) tampoco: solo lee y
  *   descarga, y el volcado se queda en memoria y se sube en `e)` con `setInputFiles`, así que no
  *   llega a disco.
@@ -29,9 +31,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { test, expect } from './fixtures.mjs';
-import { baseDeConfiguracion, baseEsDePrueba } from './helpers/bases.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { abrirAjustes, haySesion } from './helpers/timon.mjs';
+import { abrirAjustes, exigirBaseDePrueba, haySesion, urlDeApi } from './helpers/timon.mjs';
 
 const MENSAJE_413 = 'El fichero supera el límite de 100 MB. Reduce el tamaño o divide el volcado.';
 const TOOLTIP_MANTENIMIENTO = 'Usuario opcional con permisos para copias de seguridad y restauración. Si lo dejas vacío, se usa el usuario de la aplicación.';
@@ -40,71 +41,9 @@ const TOOLTIP_MANTENIMIENTO = 'Usuario opcional con permisos para copias de segu
 const MANT_USER = process.env.E2E_MANT_USER || '';
 const MANT_PASSWORD = process.env.E2E_MANT_PASSWORD || '';
 
-/** Origen de la API: el mismo que usa la aplicación (VITE_API_URL o el puerto del backend). */
-function urlDeApi() {
-    return process.env.E2E_API_URL || 'http://localhost:3000';
-}
-
 /** Temporales que deja la aplicación en el directorio temporal. */
 function temporalesDeBase() {
     return fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith('timon-pre-restore-') || f.startsWith('timon-backup-'));
-}
-
-/**
- * S-27: nombre de la base sobre la que trabaja la aplicación.
- *
- * `GET /api/db-config` devuelve `{ config, backupExists }`, así que la base viaja en
- * `config.DB_DATABASE` (`baseDeConfiguracion`). Se contrasta con `#db-database` (lo que muestra la
- * pantalla, con la misma espera de 15 s que el caso a): ninguna de las dos es la única señal y, si
- * ambas llegan y no coinciden, la guarda no deja escribir. `estadoApi` distingue que la API diera
- * una base, que respondiera sin base y que no respondiera, para que el motivo del omitido lo diga.
- *
- * @returns {Promise<{ enServidor: string, enPantalla: string, estadoApi: 'con-base'|'sin-base'|'sin-respuesta' }>}
- */
-async function baseEnUso(page) {
-    let enServidor = '';
-    let estadoApi = 'sin-respuesta';
-
-    try {
-        const token = await page.evaluate(() => localStorage.getItem('token') || sessionStorage.getItem('token'));
-        const respuesta = await page.request.get(urlDeApi() + '/api/db-config', { headers: { Authorization: 'Bearer ' + token } });
-
-        if (respuesta.ok()) {
-            enServidor = baseDeConfiguracion(await respuesta.json());
-            estadoApi = enServidor ? 'con-base' : 'sin-base';
-        }
-    } catch {
-        // Sin API se decide con la pantalla; la guarda sigue cerrada.
-    }
-
-    await expect(page.locator('#db-database'))
-        .not.toHaveValue('', { timeout: 15_000 })
-        .catch(() => {});
-
-    const enPantalla = await page
-        .locator('#db-database')
-        .inputValue()
-        .catch(() => '');
-
-    return { enServidor, enPantalla: enPantalla.trim(), estadoApi };
-}
-
-/**
- * S-27: guarda cerrada de los casos que guardan o restauran configuración.
- *
- * Omite el caso si la base no termina en `_test`, si pantalla y API no coinciden o si no se ha
- * podido leer ninguna de las dos: no se escribe a ciegas. El motivo visible dice qué base se leyó y
- * si la API respondió con base, sin base o sin respuesta.
- */
-async function exigirBaseDePrueba(page) {
-    const { enServidor, enPantalla, estadoApi } = await baseEnUso(page);
-    const base = enServidor || enPantalla;
-    const api = estadoApi === 'con-base' ? '«' + enServidor + '»' : estadoApi === 'sin-base' ? 'sin base' : 'sin respuesta';
-    const detalle = 'pantalla «' + (enPantalla || 'vacía') + '», API ' + api;
-
-    test.skip(!base, 'omitido: no se ha podido leer la base en uso (' + detalle + '); solo se escribe sobre una base *_test');
-    test.skip(enServidor && enPantalla && enServidor !== enPantalla, 'omitido: pantalla y API no coinciden en la base (' + detalle + '); solo se escribe sobre una base *_test');
-    test.skip(!baseEsDePrueba(base), 'omitido: la base en uso es «' + base + '» (' + detalle + ') y solo se escribe sobre una base *_test');
 }
 
 test.describe.configure({ mode: 'serial' });

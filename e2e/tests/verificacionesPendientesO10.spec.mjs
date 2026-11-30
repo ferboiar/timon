@@ -13,13 +13,15 @@
  *   ahora», que pide confirmación y ejecuta `POST /api/ajustes/recibos/generar-anio` con
  *   `simular: false` (U-13, DC-36).
  *
- * El caso de U-13 escribe recibos del año siguiente en la base del servidor: solo se ejecuta si
- * `E2E_DB_CONFIG` apunta a la réplica `conta_hogar_test` (DC-59); sin esa variable se omite con el
- * motivo a la vista. El resto no modifica datos ajenos y limpia sus datos `e2e_` en `afterEach`.
+ * El caso de U-13 escribe recibos del año siguiente en la base del servidor: antes de escribir nada
+ * exige que la base en uso termine en `_test` (`exigirBaseDePrueba`, S-27/S-29), leída de
+ * `GET /api/db-config` y de `#db-database`; sobre otra base se omite con el motivo a la vista y, si
+ * la API no devuelve la base, falla. `E2E_DB_CONFIG` ya no decide nada aquí. El resto no modifica
+ * datos ajenos y limpia sus datos `e2e_` en `afterEach`.
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { filtrarPorBuscador, urlDe } from './helpers/timon.mjs';
+import { abrirAjustes, exigirBaseDePrueba, filtrarPorBuscador, urlDe } from './helpers/timon.mjs';
 
 /** `recibos.concepto`, `ahorros.concepto` y `anticipos.concepto` son `varchar(30)`. */
 const LONGITUD_MAXIMA_CONCEPTO = 30;
@@ -514,11 +516,13 @@ test.describe('O-10: borrado de un recibo con cargos pagados en pantalla', () =>
 
 test.describe('O-10 / U-13: ejecución real desde Ajustes', () => {
     test('la vista previa de hoy habilita Generar ahora y la ejecución responde 200', async ({ paginaSesion: page }) => {
-        test.skip(!process.env.E2E_DB_CONFIG, 'requiere E2E_DB_CONFIG sobre la réplica conta_hogar_test (DC-59)');
-
         const ubicacion = await abrirRecibos(page);
 
         estado = { api: ubicacion.api, anio: ubicacion.anio, recibo: await conceptoUnico('e2e_gen_rec'), ahorro: null, anticipo: null };
+
+        // S-29: la guarda va antes de escribir nada y lee la base de la API y de #db-database
+        await abrirAjustes(page, 'Base de Datos');
+        await exigirBaseDePrueba(page);
 
         // Un recibo de hace dos años garantiza un candidato para la vista previa de hoy
         await crearReciboAnual(page, { ...estado, concepto: estado.recibo, fechaInicial: `${Number(estado.anio) - 2}-01-15` });

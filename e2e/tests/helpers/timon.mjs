@@ -16,9 +16,10 @@
  * - `src/views/pages/Categories.vue`: toolbar `Nueva`, diálogo `Detalle de la categoría`,
  *   botones `Cancelar`/`Guardar`, tabla `DataTable` y diálogo `Confirmar` con `No`/`Sí`.
  */
-import { errors, expect } from '@playwright/test';
+import { errors, expect, test } from '@playwright/test';
 
 import { credenciales, urlDe } from '../../scripts/entorno.mjs';
+import { baseDeConfiguracion, baseEsDePrueba } from './bases.mjs';
 
 export { expect, credenciales, urlDe };
 
@@ -503,4 +504,77 @@ export async function eliminarCuenta(page, nombre) {
     const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/cuentas') && r.request().method() === 'DELETE', { timeout: 30_000 }), confirmacion.getByRole('button', { name: 'Sí' }).click()]);
 
     return respuesta;
+}
+
+/**
+ * Guarda de réplica de las pruebas que escriben sobre la base de datos (S-27, S-29).
+ * =================================================================================
+ *
+ * La regla pura (`baseEsDePrueba`) y la lectura de la respuesta de la API
+ * (`baseDeConfiguracion`) viven en `helpers/bases.mjs`, sin Playwright, para que la suite del
+ * backend las pruebe. Aquí queda lo que necesita la `page`: la petición con el token de la sesión
+ * y el contraste con la pantalla.
+ *
+ * Regla 30-tests: una prueba destructiva solo se ejecuta contra bases cuyo nombre termina en
+ * `_test`. El nombre se lee de la configuración de la aplicación, no de una variable de entorno:
+ * `E2E_DB_CONFIG` puede apuntar a cualquier base y por sí solo no demuestra nada.
+ */
+
+/**
+ * Nombre de la base sobre la que trabaja la aplicación.
+ *
+ * `GET /api/db-config` devuelve `{ config, backupExists }`, así que la base viaja en
+ * `config.DB_DATABASE` (`baseDeConfiguracion`). Se contrasta con `#db-database`, que solo existe en
+ * la pestaña Ajustes › Base de Datos: el llamador la abre antes de pedir la guarda. Ninguna de las
+ * dos es la única señal y, si ambas llegan y no coinciden, la guarda no deja escribir. `estadoApi`
+ * distingue que la API diera una base, que respondiera sin base y que no respondiera, para que el
+ * motivo lo diga.
+ *
+ * @returns {Promise<{ enServidor: string, enPantalla: string, estadoApi: 'con-base'|'sin-base'|'sin-respuesta' }>}
+ */
+export async function baseEnUso(page) {
+    let enServidor = '';
+    let estadoApi = 'sin-respuesta';
+
+    try {
+        const token = await page.evaluate(() => localStorage.getItem('token') || sessionStorage.getItem('token'));
+        const respuesta = await page.request.get(urlDeApi() + '/api/db-config', { headers: { Authorization: 'Bearer ' + token } });
+
+        if (respuesta.ok()) {
+            enServidor = baseDeConfiguracion(await respuesta.json());
+            estadoApi = enServidor ? 'con-base' : 'sin-base';
+        }
+    } catch {
+        // Sin API se decide con la pantalla; la guarda sigue cerrada.
+    }
+
+    await expect(page.locator('#db-database'))
+        .not.toHaveValue('', { timeout: 15_000 })
+        .catch(() => {});
+
+    const enPantalla = await page
+        .locator('#db-database')
+        .inputValue()
+        .catch(() => '');
+
+    return { enServidor, enPantalla: enPantalla.trim(), estadoApi };
+}
+
+/**
+ * Guarda cerrada de los casos que escriben o restauran datos.
+ *
+ * Falla si la API no devuelve la base (S-29, opción C): un omitido silencioso dejaría el caso sin
+ * ejecutar y sin rastro, y con `E2E_DB_CONFIG` definido el caso llegaría a escribir sobre la base
+ * real. Se omite, con el motivo visible y la base leída, si pantalla y API no coinciden o si la
+ * base no termina en `_test`: no se escribe a ciegas.
+ */
+export async function exigirBaseDePrueba(page) {
+    const { enServidor, enPantalla, estadoApi } = await baseEnUso(page);
+    const api = estadoApi === 'con-base' ? '«' + enServidor + '»' : estadoApi === 'sin-base' ? 'sin base' : 'sin respuesta';
+    const detalle = 'pantalla «' + (enPantalla || 'vacía') + '», API ' + api;
+
+    expect(enServidor, 'la API no devolvió la base en uso (' + detalle + '); solo se escribe sobre una base *_test').not.toBe('');
+
+    test.skip(enPantalla && enPantalla !== enServidor, 'omitido: pantalla y API no coinciden en la base (' + detalle + '); solo se escribe sobre una base *_test');
+    test.skip(!baseEsDePrueba(enServidor), 'omitido: la base en uso es «' + enServidor + '» (' + detalle + ') y solo se escribe sobre una base *_test');
 }

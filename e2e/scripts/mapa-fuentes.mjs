@@ -123,9 +123,11 @@ export const MAPA_FUENTES = {
         'backend/src/routes/ahorros.mjs',
         'backend/src/routes/anticipos.mjs',
         'backend/src/routes/ajustes.mjs',
+        'backend/src/routes/conexionDB.mjs',
         'backend/src/db/db_utils.mjs',
         'backend/src/db/db_utilsSav.mjs',
         'backend/src/db/db_utilsAdv.mjs',
+        'backend/src/db/db_utilsConn.mjs',
         'backend/src/utils/generacionAnual.mjs'
     ],
     'tests/autorizacion.spec.mjs': [
