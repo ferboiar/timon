@@ -229,9 +229,10 @@ ciegas. Antes de escribir llaman a `exigirBaseDePrueba` (`e2e/tests/helpers/timo
 base en uso de `GET /api/db-config` y de `#db-database` y aplica la regla pura de
 `e2e/tests/helpers/bases.mjs`:
 
-- **falla** si la API no devuelve la base o si la pantalla discrepa de ella (el mensaje lleva las dos
-  bases): `#db-database` solo contrasta y un omitido silencioso dejaría el caso sin rastro (S-29);
-- se **omite**, con el motivo visible y la base leída, solo si el nombre no termina en `_test`.
+- **falla** si la API no devuelve la base: un omitido silencioso dejaría el caso sin ejecutar y sin
+  rastro (S-29);
+- se **omite**, con el motivo visible y la base leída, si el nombre no termina en `_test` o si
+  pantalla y API no coinciden. `#db-database` solo contrasta: no es una señal independiente.
 
 En `configuracionBd.spec.mjs` la guarda cubre los casos que guardan o restauran configuración (`b`,
 `e`, `g3` y `h3`). Solo la guarda de U-13 dejó de depender de `E2E_DB_CONFIG` (S-29): ese caso ya no
