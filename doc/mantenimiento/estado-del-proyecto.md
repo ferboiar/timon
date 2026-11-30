@@ -20,6 +20,8 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   restauración y doble aplicación en una base `_test`; el procedimiento queda con 8 326 B y
   `LOCK IN SHARE MODE`, a nombre de `timon_admin`.
 - Siguiente trabajo y bloqueos: los issues del Project (DC-77).
+- Dependabot: se aborda al preparar la release 1.0; no se abren hallazgos por avisos sueltos. El aviso
+  `minimatch` consta como S-24, con issue #155, y queda aplazado a esa release.
 - Identificadores: `npm run iter:ids` da el último de cada familia antes de asignar uno nuevo.
 
 ## 1. Decisiones vigentes
