@@ -119,7 +119,8 @@ async function clonarBase(conexionDestino) {
     const volcado = path.join(os.tmpdir(), 'timon-clon-' + Date.now() + '.sql');
 
     await new Promise((resolver, rechazar) => {
-        const salida = fs.openSync(volcado, 'w');
+        // El volcado contiene datos reales: solo legible y escribible por su usuario.
+        const salida = fs.openSync(volcado, 'w', 0o600);
         const proceso = spawn('mariadb-dump', ['--host=' + config.DB_HOST, '--port=' + config.DB_PORT, '--user=' + config.DB_USER, '--single-transaction', '--skip-lock-tables', '--no-tablespaces', config.DB_DATABASE], {
             env: { ...process.env, MYSQL_PWD: config.DB_PASSWORD },
             stdio: ['ignore', salida, 'inherit']
