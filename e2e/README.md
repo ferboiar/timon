@@ -81,7 +81,7 @@ El lanzador (`lanzador.mjs`):
 | `tests/recibosTrimestrales.spec.mjs` | Recibos: selección propia de trimestrales frente a bimestrales (F-30) y concepto en el diálogo (F-31); crea un `e2e_trimestral_…` y siempre un `e2e_bimestral_…` de apoyo, y los borra |
 | `tests/guardadoYNormalizacion.spec.mjs` | Guardar sin cambios y normalización (U-21): sin petición al guardar sin tocar nada (DC-30) y con una al pasar a modo de fechas automático (F-45); concepto en mayúsculas guardado en minúsculas, con la API en minúsculas exactas y la pantalla comparada sin distinguir mayúsculas (F-44); datos `e2e_f45_rec_…`, `e2e_f44_rec_…`, `e2e_dc30_aho_…` y `e2e_f44_aho_…` |
 | `tests/recibosCargaYCapitalizacion.spec.mjs` | Recibos: fallos de carga y capitalización del concepto (U-27, U-29; DC-31, DC-72); un 500 en `GET /api/recibos` al abrir la vista avisa «Error» y deja las tarjetas vacías, un 500 solo de la petición del año anterior al cambiar de año avisa y no conserva las filas del año anterior, y el concepto se ve capitalizado en la tarjeta, en la tabla de inactivos y en el desplegable de cuentas sin cambiar el valor guardado; crea y borra `e2e_u27_rec_…` y una cuenta `e2e_u27_cta_…` |
-| `tests/verificacionesPendientesO10.spec.mjs` | Verificaciones pendientes (O-10): reintento tras un 500 sin mutar el formulario en Ahorros y Anticipos (F-16), 409 al borrar un recibo con cargos pagados (DC-18, DC-21) y ejecución real desde Ajustes solo con `E2E_DB_CONFIG` sobre la réplica (U-13, DC-59); datos `e2e_f16_aho_…`, `e2e_f16_ant_…`, `e2e_pag_rec_…` y `e2e_gen_rec_…` |
+| `tests/verificacionesPendientesO10.spec.mjs` | Verificaciones pendientes (O-10): reintento tras un 500 sin mutar el formulario en Ahorros y Anticipos (F-16), 409 al borrar un recibo con cargos pagados (DC-18, DC-21) y ejecución real desde Ajustes con la guarda de base `*_test` (U-13, S-27/S-29); datos `e2e_f16_aho_…`, `e2e_f16_ant_…`, `e2e_pag_rec_…` y `e2e_gen_rec_…` |
 | `tests/autorizacion.spec.mjs` | Autorización: matriz de roles, propiedad, privacidad y rutas de documentación (S-01, S-06, S-12); crea y borra usuarios, cuentas y recibos `e2e_` |
 | `tests/autorizacionSubrecursos.spec.mjs` | Subrecursos: un `limited_user` no edita pagos ni movimientos ajenos usando su propio padre (S-18); permisos mixtos: catálogos legibles y recibo creado (U-18, DC-49); crea y borra datos `e2e_sub_*` |
 | `tests/privacidad.spec.mjs` | Privacidad (`es_privado`, F-49, DC-75): el propietario marca y desmarca desde el diálogo en Recibos, Anticipos y Ahorros; el otro user y el reader no ven el registro y el control no existe en el DOM para ellos; el admin sí lo ve y lo cambia en registros ajenos; la API responde 403 `PRIVACIDAD_NO_PERMITIDA`; el candado aparece en las cinco tarjetas de Recibos y en las tablas de Anticipos y Ahorros; DC-30 al activar solo la privacidad; la ayuda se ve con ratón, teclado y clic con un solo tooltip; diálogo completo en 1366×768. Crea y borra datos `e2e_priv_*` |
@@ -200,8 +200,9 @@ que **no pueden ejecutarse contra la base de desarrollo**. El procedimiento es:
 
 2. Arranca la aplicación apuntando a ese fichero, nunca al real:
    `DB_CONFIG_PATH=<ruta> npm run nas`.
-3. Ejecuta la suite con `E2E_DB_CONFIG=<ruta>` (para el caso que siembra y borra una CA) y, si
-   se quieren cubrir las reglas de mantenimiento, `E2E_MANT_USER` y `E2E_MANT_PASSWORD`.
+3. Ejecuta la suite con `E2E_DB_CONFIG=<ruta>` (solo lo necesita `g3`, que siembra y borra una CA en
+   ese fichero) y, si se quieren cubrir las reglas de mantenimiento, `E2E_MANT_USER` y
+   `E2E_MANT_PASSWORD`.
    Las variables que evitan skips silenciosos son tres: `E2E_MANT_USER` y
    `E2E_MANT_PASSWORD` (caso `b)`) y `E2E_LOG_SERVIDOR`, que apunta al log del backend y habilita
    `g2)`. Sin ellas, esos dos casos de `configuracionBd.spec.mjs` se saltan sin fallar y el
@@ -221,19 +222,29 @@ válido para los specs de la pestaña Base de Datos.
 está definida, la aplicación lee y escribe ahí su configuración. Así las E2E no tocan
 `backend/src/db/.db_connection`.
 
-### Guarda de réplica (S-27)
+### Guarda de réplica (S-27, S-29)
 
-`configuracionBd.spec.mjs` no escribe a ciegas. Los casos que guardan o restauran configuración
-(`b`, `e`, `g3` y `h3`) leen la base en uso de `GET /api/db-config` y de `#db-database` y se
-**omiten** si el nombre no termina en `_test` (`e2e/tests/helpers/bases.mjs`), si pantalla y API no
-coinciden o si no se ha podido leer; el motivo visible dice qué base se leyó. `E2E_DB_CONFIG` no
-basta por sí solo: solo decide si se ejecuta `g3`, no sobre qué base. No llevan guarda `d` (el 413 lo
-corta multer antes de restaurar), `f` (solo lee y descarga), `g1` ni `h2` (sus `PUT` responden 400
-antes de escribir).
+Ni `configuracionBd.spec.mjs` ni el caso U-13 de `verificacionesPendientesO10.spec.mjs` escriben a
+ciegas. Antes de escribir llaman a `exigirBaseDePrueba` (`e2e/tests/helpers/timon.mjs`), que lee la
+base en uso de `GET /api/db-config` y de `#db-database` y aplica la regla pura de
+`e2e/tests/helpers/bases.mjs`:
+
+- **falla** si la API no devuelve la base: un omitido silencioso dejaría el caso sin ejecutar y sin
+  rastro (S-29);
+- se **omite**, con el motivo visible y la base leída, si el nombre no termina en `_test` o si
+  pantalla y API no coinciden. `#db-database` solo contrasta: no es una señal independiente.
+
+En `configuracionBd.spec.mjs` la guarda cubre los casos que guardan o restauran configuración (`b`,
+`e`, `g3` y `h3`). Solo la guarda de U-13 dejó de depender de `E2E_DB_CONFIG` (S-29): ese caso ya no
+se omite por la variable. `g3` sigue necesitándola para decidir si se ejecuta, porque escribe en el
+fichero de configuración de las E2E, y la variable no dice sobre qué base se escribe. No llevan guarda
+`d` (el 413 lo corta multer antes de restaurar), `f` (solo lee y descarga), `g1` ni `h2` (sus `PUT`
+responden 400 antes de escribir).
 
 Por eso la línea base de omitidos es de **8** en un entorno sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR`
 ni `E2E_DB_CONFIG`: `b`, `e`, `g2`, `g3`, `h1`, `h2`, `h3` y U-13
-(`verificacionesPendientesO10.spec.mjs`).
+(`verificacionesPendientesO10.spec.mjs`, que se omite por el nombre de la base y ya no por la
+variable).
 
 El volcado que descarga `f)` es una copia de los datos reales y **no llega a disco**: se queda en un
 `Buffer` en memoria y `e)` lo sube con `setInputFiles({ name, mimeType, buffer })`, igual que `d)` con
