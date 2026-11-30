@@ -183,7 +183,10 @@ que **no pueden ejecutarse contra la base de desarrollo**. El procedimiento es:
    que `timon_test` no puede recrear sin `SET USER`), la
    carga va por la entrada estándar del cliente `mariadb` con un fichero de opciones 600, la
    contraseña nunca viaja en los argumentos y nunca se escribe en `conta_hogar`. El script
-   comprueba que la base destino termina en `_test`.
+   comprueba que la base destino termina en `_test`. La base destino se elige con
+   `E2E_TEST_DB_NAME` (por defecto `conta_hogar_test`) y el script exige que termine en `_test`; por
+   ejemplo `E2E_CLONAR=1 E2E_TEST_DB_NAME=conta_hogar_e2e_test …` evita chocar con
+   `npm run test:backend:local`, que borra `conta_hogar_test`.
 
    **`E2E_CLONAR=1` no aplica migraciones:** la réplica hereda el esquema de `conta_hogar`. Si el
    origen no tiene desplegada una migración (por ejemplo la 0008 de S-04), la réplica clonada no
