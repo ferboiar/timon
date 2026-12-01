@@ -3,5 +3,10 @@
 # Estado de la última ejecución verde (herramienta de triage, no se versiona).
 .last-green.json
 
+# Ficheros de configuración de la base de la réplica que escribe `scripts/prepara-base-pruebas.mjs`
+# y su copia al restaurar (S-33): llevan credenciales en claro y no se versionan nunca.
+.runtime-db-connection
+.runtime-db-connection.backup
+
 # Dependencias instaladas con npm ci.
 node_modules

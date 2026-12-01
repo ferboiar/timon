@@ -19,7 +19,9 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   `conta_hogar_pre_0011_20261126T200713Z.sql` (60 156 B, SHA-256 `244c6e70…c0bb`) y ensayo de
   restauración y doble aplicación en una base `_test`; el procedimiento queda con 8 326 B y
   `LOCK IN SHARE MODE`, a nombre de `timon_admin`.
-- Siguiente trabajo y bloqueos: los issues del Project (DC-77).
+- Siguiente trabajo y bloqueos: la serie de refactorización de `e2e/` vive en la issue padre
+  [#230](https://github.com/ferboiar/timon/issues/230) del Project, con una sub-issue por fase que se
+  abre al empezar (DC-77); el resto, en los issues del Project.
 - Dependabot: se aborda al preparar la release 1.0; no se abren hallazgos por avisos sueltos. El aviso
   `minimatch` consta como S-24, con issue #155, y queda aplazado a esa release.
 - Identificadores: `npm run iter:ids` da el último de cada familia antes de asignar uno nuevo.
@@ -61,6 +63,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-76 | Lint por capas y autoformato explícito: `lint:frontend` (`src`), `lint:e2e` (`e2e`) y `lint:backend` (`backend`, `scripts` y `dev`) son de solo lectura y `lint` los encadena; `format:frontend` aplica `--fix` solo a `src` y `e2e`; `prettier/prettier` se desactiva en `backend/**` y `scripts/**` y `_adjuntos/**` queda fuera del lint y de Prettier. Sustituye el alcance de `lint:frontend` descrito en DC-70 y DC-71. |
 | DC-77 | Hoja de ruta activa en el relevo §0: cuando una serie ordenada de iteraciones se agrupa en una issue padre con sub-issues nativas en el Project, §0 puede enlazar únicamente a esa issue padre —sin copiar su tabla, estados, ramas ni PRs—; se edita solo al activarla y al cerrarla para poner o retirar ese enlace, y el avance intermedio lo marcan los `Closes` de cada PR (precisa DC-61 y DC-69). |
 | DC-78 | Guardas E2E con señal obligatoria: solo las pruebas destructivas (restauran, escriben configuración o generan datos fuera de `e2e_`) exigen base `*_test` antes de escribir. Fallan si la API no devuelve la base; se omiten, con el motivo visible, si el nombre no termina en `_test` o si la pantalla discrepa de ella. La señal es la configuración guardada y la pantalla solo contrasta (límite: S-30, severidad Medio). Sustituye el criterio de S-27. |
+| DC-79 | Medición de la E2E por prueba: reporter `list` y top-10 desde el JSON de Playwright, sin `reportSlowTests`; todo script propio imprime su duración, también al fallar; `.last-green.json` solo con la suite completa y sin filtros (F1). |
 
 
 

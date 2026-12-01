@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { basesPermitidas, debeArrancarServidores, RAIZ_REPO, rutaRuntime } from './entorno.mjs';
+import { conTiempo } from './tiempo.mjs';
 
 /** Servicios que la suite necesita vivos. */
 const SERVICIOS = [
@@ -139,6 +140,11 @@ function colaDelLog(ruta, lineas = 30) {
  * - Si falta alguno, se confirma la base y se arranca `npm run nas` en un grupo propio.
  */
 export async function asegurarServidores() {
+    return conTiempo('servidores', arrancarSiHaceFalta);
+}
+
+/** Cuerpo de `asegurarServidores`, medido con `conTiempo` (F1). */
+async function arrancarSiHaceFalta() {
     const estado = await estadoServidores();
 
     if (estado.ambosVivos) {
@@ -155,6 +161,9 @@ export async function asegurarServidores() {
 
     const marca = new Date().toISOString().replace(/[:.]/g, '-');
     const rutaLog = rutaRuntime('logs', `servidor-${marca}.log`);
+
+    // F1: g2 de `configuracionBd` lee el log de esta ejecución; lo publica la suite, no el usuario.
+    process.env.E2E_LOG_SERVIDOR = rutaLog;
 
     fs.mkdirSync(path.dirname(rutaLog), { recursive: true });
 

@@ -46,13 +46,29 @@ curl -s --max-time 5 "$E2E_CDP_URL/json/version"
 
 El lanzador (`lanzador.mjs`):
 
-1. Crea el directorio de ejecución (`/tmp/timon-e2e` por defecto, `E2E_RUNTIME_DIR`).
-2. Exporta `TMPDIR`, `TMP` y `TEMP` a `<runtime>/tmp` y
+1. Comprueba el Edge por CDP **antes de nada**, con tres intentos; si no responde, aborta con el
+   motivo en vez de pagar el arranque y fallar en la primera prueba.
+2. Crea el directorio de ejecución (`/tmp/timon-e2e` por defecto, `E2E_RUNTIME_DIR`).
+3. Exporta `TMPDIR`, `TMP` y `TEMP` a `<runtime>/tmp` y
    `PLAYWRIGHT_TRANSFORM_CACHE_DIR` a `<runtime>/cache`.
-3. Ejecuta Playwright heredando la salida y propagando el código de salida.
-4. Al terminar siempre: para los servidores que haya arrancado la suite, vacía `tmp/`,
+4. Ejecuta Playwright heredando la salida y propagando el código de salida, con el reporter `list` y
+   un JSON de resultados que después se resume en las **10 pruebas más lentas**.
+5. Al terminar siempre: para los servidores que haya arrancado la suite, vacía `tmp/`,
    borra `diagnostico/ejecucion-*` y `estado/`, rota `logs/` (últimos 5) y guarda
-   `.last-green.json` si todo ha pasado.
+   `.last-green.json` **solo si la ejecución fue la suite completa, sin filtros**.
+6. Imprime la duración de la suite, de la limpieza y del total con `[tiempo]`, también cuando falla.
+
+Ejecuciones largas (sin `E2E_DESTACADO` ni reporter propio): desacopla y sigue por el log.
+
+```bash
+cd e2e
+setsid nohup npm run e2e > /tmp/e2e.log 2>&1 &
+tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas al final
+```
+
+El JSON de resultados se escribe en `<runtime>/tmp/resultados.json` y se lee antes de vaciar `tmp/`;
+no se conserva. `E2E_LOG_SERVIDOR` lo publica la propia suite con la ruta del log que crea, así que
+`g2` de `configuracionBd` no depende de que se exporte a mano.
 
 ## Estructura
 
@@ -65,6 +81,8 @@ El lanzador (`lanzador.mjs`):
 | `scripts/setup.mjs` / `scripts/teardown.mjs` | `globalSetup` y `globalTeardown` de Playwright (entorno y parada ordenada) |
 | `scripts/ultimo-verde.mjs` | Guarda y compara `.last-green.json` para el triage |
 | `scripts/mapa-fuentes.mjs` | Mapa spec → ficheros de Timón que justifican cada aserción |
+| `scripts/lista-specs.mjs` | `npm run e2e:lista`: catálogo de los 23 specs y sus fuentes; falla si falta alguno |
+| `scripts/tiempo.mjs` | `conTiempo`: duración de los scripts propios, también cuando fallan |
 | `tests/fixtures.mjs` | Conexión CDP, contexto aislado de auth y contexto de sesión compartida |
 | `tests/helpers/timon.mjs` | `asegurarSesion`, login, navegación y CRUD de categorías |
 | `tests/helpers/diagnostico.mjs` | Adjuntos de fallo (`testInfo.attach`) sin secretos |
@@ -206,10 +224,11 @@ que **no pueden ejecutarse contra la base de desarrollo**. El procedimiento es:
 3. Ejecuta la suite con `E2E_DB_CONFIG=<ruta>` (solo lo necesita `g3`, que siembra y borra una CA en
    ese fichero) y, si se quieren cubrir las reglas de mantenimiento, `E2E_MANT_USER` y
    `E2E_MANT_PASSWORD`.
-   Las variables que evitan skips silenciosos son tres: `E2E_MANT_USER` y
-   `E2E_MANT_PASSWORD` (caso `b)`) y `E2E_LOG_SERVIDOR`, que apunta al log del backend y habilita
-   `g2)`. Sin ellas, esos dos casos de `configuracionBd.spec.mjs` se saltan sin fallar y el
-   recuento de la pasada baja sin que nada lo indique.
+   Las variables que evitan omisiones son dos: `E2E_MANT_USER` y `E2E_MANT_PASSWORD` (casos `b`,
+   `h1`, `h2` y `h3`). `E2E_LOG_SERVIDOR` ya no se exporta a mano: la suite publica la ruta del log
+   que crea y `g2` lo lee de ahí (F1). Sin las de mantenimiento, esos casos de
+   `configuracionBd.spec.mjs` se omiten sin fallar; el arranque imprime `[omitidos]` con lo que
+   falta.
 4. La suite del backend (`npm run test:backend:local`) **borra `conta_hogar_test`** al
    terminar: vuelve a ejecutar el paso 1 antes de la siguiente tanda.
 

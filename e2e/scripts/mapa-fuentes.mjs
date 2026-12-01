@@ -22,6 +22,7 @@ export const MAPA_FUENTES = {
         'backend/src/routes/auth.mjs',
         'backend/src/middleware/auth.mjs'
     ],
+    'tests/loginLimite.spec.mjs': ['src/views/pages/auth/Login.vue', 'src/utils/apiError.js', 'backend/src/routes/auth.mjs', 'backend/src/middleware/limitadorIp.mjs'],
     'tests/categorias.spec.mjs': [
         'src/views/pages/Categories.vue',
         'src/service/CatsService.js',

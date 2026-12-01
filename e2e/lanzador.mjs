@@ -17,15 +17,57 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { DIR_E2E, dirRuntime, rutaRuntime, SUBDIRECTORIOS } from './scripts/entorno.mjs';
+import { cargarEnv, DIR_E2E, dirRuntime, rutaRuntime, SUBDIRECTORIOS } from './scripts/entorno.mjs';
 import { pararServidores } from './scripts/servidores.mjs';
+import { conTiempo, segundos } from './scripts/tiempo.mjs';
 import { guardarUltimoVerde, resumenDrift } from './scripts/ultimo-verde.mjs';
 
 /** Marca de la ejecución, para nombrar log y carpeta de diagnóstico. */
 const MARCA = new Date().toISOString().replace(/[:.]/g, '-');
 
+/** Argumentos que recibe Playwright (`npm run e2e -- <args>`). */
+const ARGUMENTOS = process.argv.slice(2);
+
+/** Intentos del preflight del Edge remoto. */
+const INTENTOS_CDP = 3;
+
 /** Máximo de logs de servidor que se conservan. */
 const LOGS_A_CONSERVAR = 5;
+
+/** Resultados en JSON de esta ejecución: se leen antes de vaciar `tmp/`. */
+function rutaResultados() {
+    return rutaRuntime('tmp', 'resultados.json');
+}
+
+/** Preflight del Edge remoto: sin CDP no hay navegador; tres intentos y aborta con motivo (F1). */
+async function comprobarCdp() {
+    cargarEnv();
+
+    const url = process.env.E2E_CDP_URL;
+
+    if (!url) {
+        console.log('[lanzador] sin E2E_CDP_URL: no hay preflight del navegador.');
+        return;
+    }
+
+    for (let intento = 1; intento <= INTENTOS_CDP; intento += 1) {
+        try {
+            const respuesta = await fetch(new URL('/json/version', url), { signal: AbortSignal.timeout(5000) });
+
+            if (!respuesta.ok) throw new Error(`respuesta ${respuesta.status}`);
+
+            console.log(`[lanzador] Edge accesible por CDP (intento ${intento}).`);
+
+            return;
+        } catch (error) {
+            if (intento === INTENTOS_CDP) {
+                throw new Error(`el Edge no responde por CDP tras ${INTENTOS_CDP} intentos (${error.message}): revisa E2E_CDP_URL y que el navegador esté abierto`);
+            }
+
+            await new Promise((resolver) => setTimeout(resolver, 1000 * intento));
+        }
+    }
+}
 
 /** Prepara el directorio de ejecución y devuelve el entorno del hijo. */
 function prepararRuntime() {
@@ -107,10 +149,11 @@ function rutaCliPlaywright() {
 }
 
 /** Ejecuta Playwright con el entorno preparado. */
-function ejecutarPlaywright(entorno) {
+function ejecutarPlaywright(entorno, { conJson }) {
     return new Promise((resolver, rechazar) => {
-        const argumentos = [rutaCliPlaywright(), 'test', ...process.argv.slice(2)];
-        const hijo = spawn(process.execPath, argumentos, { cwd: DIR_E2E, stdio: 'inherit', env: entorno });
+        const argumentos = [rutaCliPlaywright(), 'test', ...(conJson ? [...ARGUMENTOS, '--reporter=list', '--reporter=json'] : ARGUMENTOS)];
+        const opciones = { cwd: DIR_E2E, stdio: 'inherit', env: conJson ? { ...entorno, PLAYWRIGHT_JSON_OUTPUT_NAME: rutaResultados() } : entorno };
+        const hijo = spawn(process.execPath, argumentos, opciones);
 
         hijo.on('error', rechazar);
         hijo.on('exit', (codigo, senal) => {
@@ -124,22 +167,67 @@ function ejecutarPlaywright(entorno) {
     });
 }
 
+/**
+ * Las 10 pruebas más lentas del JSON de resultados. `reportSlowTests` no sirve: informa de ficheros
+ * y descarta lo repartido entre workers (F1).
+ */
+function topLentas() {
+    let datos;
+
+    try {
+        datos = JSON.parse(fs.readFileSync(rutaResultados(), 'utf8'));
+    } catch {
+        console.warn('[lanzador] sin JSON de resultados: no se pueden listar las más lentas.');
+        return;
+    }
+
+    const pruebas = [];
+    const recorrer = (suite, prefijo = '') => {
+        for (const hija of suite.suites ?? []) recorrer(hija, `${prefijo}${hija.title} › `);
+
+        for (const spec of suite.specs ?? []) {
+            for (const prueba of spec.tests ?? []) {
+                for (const resultado of prueba.results ?? []) {
+                    pruebas.push({ titulo: prefijo + spec.title, ms: resultado.duration, estado: resultado.status });
+                }
+            }
+        }
+    };
+
+    for (const suite of datos.suites ?? []) recorrer(suite);
+
+    if (pruebas.length === 0) return;
+
+    pruebas.sort((a, b) => b.ms - a.ms);
+
+    console.log('[lanzador] 10 pruebas más lentas de esta ejecución:');
+
+    for (const { titulo, ms, estado } of pruebas.slice(0, 10)) {
+        console.log(`  ${(ms / 1000).toFixed(1)} s  ${estado}  ${titulo}`);
+    }
+}
+
 /** Limpieza final: siempre, también con fallos. */
-async function limpiar({ codigo, inicio, entorno }) {
+async function limpiar({ codigo, inicio, entorno, conFiltro }) {
     try {
         await pararServidores({ silencioso: codigo === 0 });
     } catch (error) {
         console.warn(`[lanzador] no se pudo parar los servidores: ${error.message}`);
     }
 
-    if (codigo === 0) {
+    if (codigo === 0 && !conFiltro) {
         try {
             guardarUltimoVerde({ duracionMs: Date.now() - inicio, marca: entorno.E2E_MARCA_EJECUCION });
             console.log('[lanzador] guardado e2e/.last-green.json');
         } catch (error) {
             console.warn(`[lanzador] no se pudo guardar el último verde: ${error.message}`);
         }
+    } else if (codigo === 0) {
+        // F1: un verde filtrado no es referencia de la suite.
+        console.log('[lanzador] ejecución filtrada: NO se guarda e2e/.last-green.json (solo con la suite completa).');
+    }
 
+    if (codigo === 0) {
         // Si todo pasó, el log del servidor de esta ejecución no aporta: se borra.
         for (const nombre of fs.readdirSync(rutaRuntime('logs'))) {
             if (nombre.startsWith('servidor-') && nombre.includes(entorno.E2E_MARCA_EJECUCION)) {
@@ -165,22 +253,32 @@ async function limpiar({ codigo, inicio, entorno }) {
     console.log(`[lanzador] runtime: ${dirRuntime()}`);
 }
 
-/** Ejecuta la suite completa y devuelve el código de salida. */
+/** Ejecuta la suite y devuelve el código de salida. */
 async function principal() {
     const inicio = Date.now();
-    const entorno = prepararRuntime();
+    const conFiltro = ARGUMENTOS.length > 0;
+    // El JSON solo se añade si el usuario no eligió reporter; con `--list` no hay resultados.
+    const conJson = !ARGUMENTOS.some((argumento) => argumento.startsWith('--reporter')) && !ARGUMENTOS.includes('--list');
     let codigo = 1;
+    let entorno = null;
 
-    console.log(`[lanzador] ejecución ${MARCA}`);
+    console.log(`[lanzador] ejecución ${MARCA}${conFiltro ? ' (filtrada: no guarda .last-green)' : ''}`);
     console.log(`[lanzador] ${resumenDrift()}`);
 
     try {
-        codigo = await ejecutarPlaywright(entorno);
+        await comprobarCdp();
+
+        entorno = prepararRuntime();
+        codigo = await conTiempo('suite', () => ejecutarPlaywright(entorno, { conJson }));
+
+        if (conJson) topLentas();
     } catch (error) {
         console.error(`[lanzador] ${error.message}`);
         codigo = 1;
     } finally {
-        await limpiar({ codigo, inicio, entorno });
+        if (entorno) await conTiempo('limpieza', () => limpiar({ codigo, inicio, entorno, conFiltro }));
+
+        console.log(`[tiempo] total: ${segundos(Date.now() - inicio)}`);
     }
 
     return codigo;

@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { MAPA_FUENTES } from '../e2e/scripts/mapa-fuentes.mjs';
+import { conTiempo } from '../e2e/scripts/tiempo.mjs';
 
 import {
     cercasDesbalanceadas,
@@ -120,7 +121,7 @@ function previa() {
     const arreglo = bandera('--fix') ? ['--fix'] : [];
 
     if (lint.length) fallos += ejecutar('npx', ['eslint', ...arreglo, ...lint]) ? 1 : 0;
-    if (lintE2e.length) fallos += ejecutar('npx', ['eslint', '--no-ignore', ...arreglo, ...lintE2e]) ? 1 : 0;
+    if (lintE2e.length) fallos += ejecutar('npx', ['eslint', '--no-ignore', '--max-warnings', '0', ...arreglo, ...lintE2e]) ? 1 : 0;
     if (lintServidor.length) fallos += ejecutar('npx', ['eslint', ...arreglo, ...lintServidor]) ? 1 : 0;
 
     avisosDeFormato(cambiados);
@@ -298,4 +299,7 @@ if (!ordenes[orden]) {
     process.exit(2);
 }
 
-ordenes[orden]();
+/** Despacho con duración (F1); `ids --json` no se mide para no romper su salida. */
+const medido = orden === 'ids' && bandera('--json') ? () => ordenes[orden]() : () => conTiempo(orden, ordenes[orden]);
+
+await medido();
