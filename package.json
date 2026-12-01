@@ -15,7 +15,7 @@
         "build:frontend": "vite build",
         "preview:frontend": "vite preview",
         "lint:frontend": "eslint src --ext .vue,.js,.jsx,.cjs,.mjs",
-        "lint:e2e": "eslint e2e --ext .mjs,.js,.cjs",
+        "lint:e2e": "eslint e2e --ext .mjs,.js,.cjs --max-warnings 0",
         "lint:backend": "eslint backend scripts dev --ext .mjs,.js,.cjs",
         "lint": "npm run lint:frontend && npm run lint:e2e && npm run lint:backend",
         "format:frontend": "eslint src e2e --ext .vue,.js,.jsx,.cjs,.mjs --fix",

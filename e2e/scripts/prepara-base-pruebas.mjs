@@ -30,6 +30,13 @@ import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcrypt';
 import mysql from 'mysql2/promise';
 
+import { segundos } from './tiempo.mjs';
+
+/** Duración del comando (F1), también si falla: `exit` es el único punto que corre siempre. */
+const INICIO = performance.now();
+
+process.on('exit', () => console.log(`[tiempo] prepara-base: ${segundos(performance.now() - INICIO)}`));
+
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BASE = process.env.E2E_TEST_DB_NAME || 'conta_hogar_test';
 const RUTA_ENV_PRUEBAS = path.join(RAIZ, 'backend/test/.env.test');

@@ -13,6 +13,7 @@ import { chromium } from '@playwright/test';
 
 import { baseUrl, credenciales, rutaRuntime } from './entorno.mjs';
 import { asegurarServidores } from './servidores.mjs';
+import { conTiempo } from './tiempo.mjs';
 import { iniciarSesion } from '../tests/helpers/timon.mjs';
 import { resumenDrift } from './ultimo-verde.mjs';
 
@@ -101,9 +102,25 @@ async function calentar() {
     // No se cierra `navegador`: con CDP cerraría el Edge del usuario.
 }
 
+/** Aviso de omitidos (F1): qué variables faltan. No omite nada: eso lo decide `test.skip`. */
+function avisarOmitidos() {
+    const faltan = [];
+
+    if (!process.env.E2E_MANT_USER || !process.env.E2E_MANT_PASSWORD) faltan.push('E2E_MANT_USER/E2E_MANT_PASSWORD (b, h1, h2, h3)');
+    if (!process.env.E2E_LOG_SERVIDOR) faltan.push('E2E_LOG_SERVIDOR (g2)');
+    if (!process.env.E2E_DB_CONFIG) faltan.push('E2E_DB_CONFIG (g3)');
+
+    if (faltan.length > 0) {
+        console.warn(`[omitidos] faltan ${faltan.join(' · ')}: esos casos se omitirán. Revisa el escenario en e2e/README.md`);
+    } else {
+        console.log('[omitidos] entorno completo: los casos destructivos solo se omitirán si la base en uso no termina en _test');
+    }
+}
+
 export default async function setup() {
     await asegurarServidores();
-    await calentar();
+    avisarOmitidos();
+    await conTiempo('calentamiento', calentar);
 
     console.log(`[triage] ${resumenDrift()}`);
 }
