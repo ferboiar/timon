@@ -17,6 +17,9 @@ del despliegue.
 | `tests/usuarios.spec.mjs` | Pestaña Usuarios: alta de un usuario `e2e_` y rechazo del nombre duplicado con el mensaje completo del servidor (409, `USUARIO_DUPLICADO`) |
 | `tests/recibosBorrado.spec.mjs` | Recibos: el diálogo de borrado muestra el concepto del recibo y no un nombre vacío (F-31; no crea ni borra datos: abre el diálogo y cancela) y la selección independiente de las tablas de anuales y mensuales con el borrado múltiple desde la barra (U-22): cancelar no envía peticiones y confirmar borra los dos recibos, con datos `e2e_anual_*` y `e2e_mensual_*` y limpieza por API |
 | `tests/recibosTrimestrales.spec.mjs` | Recibos: crea un `e2e_trimestral_…` y siempre un `e2e_bimestral_…` de apoyo, comprueba que la selección de trimestrales es propia frente a la de bimestrales (F-30) y que el diálogo muestra el concepto (F-31), y los borra por la interfaz; limpieza por API si el test falla |
+| `tests/anticiposBorradoMultiple.spec.mjs` | Anticipos: borrado múltiple desde la barra (F-39). «No» no envía ninguna petición y conserva la selección; «Sí» borra los dos anticipos (uno con pago) con un único `DELETE /api/anticipos` y avisa «Éxito»; un 500 avisa «Error» y conserva las filas. Datos `e2e_f39_ant_*` |
+| `tests/anticiposFechaPropuesta.spec.mjs` | Anticipos: la fecha propuesta de un pago manual respeta la periodicidad (F-40); un trimestral con `fecha_inicio` 2027-01-31 y un pago del 2027-03-31 propone 2027-06-30 (anclaje en el día 31). Datos `e2e_f40_ant_*` |
+| `tests/recibosCargaYCapitalizacion.spec.mjs` | Recibos: un fallo de carga y un cambio de año no pierden lo escrito en el formulario (U-27) y la capitalización del pendiente de un anticipo al guardar (U-29) |
 | `tests/guardadoYNormalizacion.spec.mjs` | Guardar sin cambios y normalización (U-21): cuenta las peticiones con `page.route` y comprueba que guardar un recibo o un ahorro sin tocar nada no envía ninguna (DC-30) y que pasar solo el modo de fechas a automático sí envía una con `modoFechas: auto` (F-45); edita un concepto a mayúsculas y da de alta un ahorro en mayúsculas y exige minúsculas exactas en la API, comparando la pantalla sin distinguir mayúsculas (F-44). Datos `e2e_f45_rec_*`, `e2e_f44_rec_*`, `e2e_dc30_aho_*` y `e2e_f44_aho_*` |
 | `tests/verificacionesPendientesO10.spec.mjs` | Verificaciones pendientes (O-10): un 500 simulado en Ahorros y Anticipos deja el diálogo y sus fechas intactos y el segundo guardado envía la misma fecha (F-16); el borrado de un recibo con cargos pagados muestra el 409 y no borra (DC-18, DC-21); la ejecución real desde Ajustes (vista previa de hoy, «Generar ahora», 200) exige que la base en uso termine en `_test` (U-13, S-27/S-29). Datos `e2e_f16_aho_*`, `e2e_f16_ant_*`, `e2e_pag_rec_*` y `e2e_gen_rec_*` |
 | `tests/autorizacion.spec.mjs` | Autorización (S-01, S-06, S-12, DC-48): crea usuarios `e2e_rol_*` (user, limited_user y reader) y comprueba la matriz sobre `/api/cuentas` y `/api/users`, las rutas de documentación con administrador y que un recibo privado solo lo ven su dueño y el admin; limpia usuarios, cuentas y recibos `e2e_` |
@@ -73,7 +76,8 @@ Comandos (desde `e2e/`, tras `npm ci`):
 npm run e2e                       # suite completa
 npm run e2e -- tests/auth.spec.mjs
 npm run e2e -- --grep categorias
-npm run e2e:lista                 # lista los tests sin ejecutarlos
+npm run e2e:lista                 # catálogo: los 23 specs y sus fuentes (falla si falta alguno)
+npx playwright test --list        # los tests declarados, sin ejecutarlos
 ```
 
 ## Datos de prueba
@@ -96,7 +100,8 @@ npm run e2e:lista                 # lista los tests sin ejecutarlos
 ## Triage de fallos
 
 - `.last-green.json` (no versionado) guarda la rama, el HEAD y el `sha256` de los ficheros de
-  Timón mapeados en `e2e/scripts/mapa-fuentes.mjs` tras una ejecución verde.
+  Timón mapeados en `e2e/scripts/mapa-fuentes.mjs` tras una ejecución verde **completa y sin
+  filtros**: un verde filtrado no es referencia y no lo sobrescribe (F1).
 - Cada ejecución informa del drift respecto a ese registro y deja el detalle en
   `<runtime>/estado/drift.json`.
 - Si un test falla, se adjuntan URL, tamaño de ventana, `ariaSnapshot` recortado, botones
