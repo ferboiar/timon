@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { baseDeConfiguracion, baseDelTexto, baseEfectiva, baseEsDePrueba, rutaConfiguracionBd } from '../../e2e/tests/helpers/bases.mjs';
+import { baseDeConfiguracion, baseDeReplica, baseDelTexto, baseEfectiva, baseEsDePrueba, esNumeroDeMigracion, rutaConfiguracionBd } from '../../e2e/tests/helpers/bases.mjs';
 
 // `necesitaBd` (scripts/lib/iteracion.mjs) marca como «con base» el fichero que nombre la base
 // real; se compone en dos trozos para que esta prueba, que no abre ninguna conexión, no la pida.
@@ -96,4 +96,34 @@ describe('baseEfectiva (O-24)', () => {
     test('si el fichero tampoco la tiene, la base queda vacía', () => {
         assert.equal(baseEfectiva(undefined, delFichero('')), '');
     });
+});
+
+// O-25: la réplica solo puede llamarse `*_e2e_test` y `migrar` solo acepta cuatro dígitos.
+describe('baseDeReplica (O-25)', () => {
+    // Ni espacios alrededor ni mayúsculas: se valida la cadena exacta que se va a usar.
+    for (const nombre of [undefined, null, '', '   ', REAL, REAL + '_test', 'algo_test', ' ' + REAL + '_e2e_test', REAL.toUpperCase() + '_E2E_TEST', 'e2e_test', 42]) {
+        test(`rechaza ${etiqueta(nombre)}`, () => {
+            assert.equal(baseDeReplica(nombre), false);
+        });
+    }
+
+    for (const nombre of [REAL + '_e2e_test', 'algo_e2e_test']) {
+        test(`acepta ${etiqueta(nombre)}`, () => {
+            assert.equal(baseDeReplica(nombre), true);
+        });
+    }
+});
+
+describe('esNumeroDeMigracion (O-25)', () => {
+    for (const valor of ['0011', '0007', '9999']) {
+        test(`acepta ${etiqueta(valor)}`, () => {
+            assert.equal(esNumeroDeMigracion(valor), true);
+        });
+    }
+
+    for (const valor of ['../0011', '11', '001', '00111', '0011\n', '', undefined, null, 11]) {
+        test(`rechaza ${etiqueta(valor)}`, () => {
+            assert.equal(esNumeroDeMigracion(valor), false);
+        });
+    }
 });

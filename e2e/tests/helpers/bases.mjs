@@ -33,6 +33,14 @@ export function baseEsDePrueba(nombre) {
     return limpio !== '' && limpio !== 'conta_hogar' && limpio.endsWith('_test');
 }
 
+/** Réplica E2E (O-25): nombre exacto `*_e2e_test`, sin normalizar, y migración de cuatro dígitos. */
+export function baseDeReplica(nombre) {
+    return typeof nombre === 'string' && /^[a-z][a-z0-9_]*_e2e_test$/.test(nombre) && baseEsDePrueba(nombre);
+}
+export function esNumeroDeMigracion(valor) {
+    return typeof valor === 'string' && /^\d{4}$/.test(valor);
+}
+
 /**
  * Base de la respuesta de `GET /api/db-config`.
  *

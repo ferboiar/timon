@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcrypt';
 import mysql from 'mysql2/promise';
 
+import { ejecutarMigracion, leerEnv } from './base-pruebas.mjs';
 import { segundos } from './tiempo.mjs';
 
 /** Duración del comando (F1), también si falla: `exit` es el único punto que corre siempre. */
@@ -42,54 +43,6 @@ const BASE = process.env.E2E_TEST_DB_NAME || 'conta_hogar_test';
 const RUTA_ENV_PRUEBAS = path.join(RAIZ, 'backend/test/.env.test');
 const RUTA_ENV_E2E = path.join(RAIZ, 'e2e/.env');
 const RUTA_CONFIG = process.argv[2] || path.join(RAIZ, 'e2e/.runtime-db-connection');
-
-/** Lee un fichero `CLAVE=valor` sin dependencias. */
-function leerEnv(ruta) {
-    const valores = {};
-
-    for (const linea of fs.readFileSync(ruta, 'utf8').split(/\r?\n/)) {
-        const limpia = linea.trim();
-
-        if (!limpia || limpia.startsWith('#')) continue;
-
-        const corte = limpia.indexOf('=');
-
-        if (corte > 0) valores[limpia.slice(0, corte)] = limpia.slice(corte + 1);
-    }
-
-    return valores;
-}
-
-/** Divide las migraciones por `DELIMITER`, como hace la suite del backend. */
-async function ejecutarMigracion(db, sql) {
-    if (!/^\s*DELIMITER\s/im.test(sql)) {
-        await db.query(sql);
-        return;
-    }
-
-    let delimitador = ';';
-    let acumulado = [];
-
-    for (const linea of sql.split('\n')) {
-        const texto = linea.replace(/\r$/, '');
-        const cambio = texto.match(/^\s*DELIMITER\s+(\S+)\s*$/i);
-
-        if (cambio) {
-            delimitador = cambio[1];
-            continue;
-        }
-
-        if (texto.trim() === '' || texto.trim().startsWith('--')) continue;
-
-        acumulado.push(texto);
-
-        if (texto.trimEnd().endsWith(delimitador)) {
-            const sentencia = acumulado.join('\n').trimEnd();
-            acumulado = [];
-            await db.query(sentencia.slice(0, sentencia.length - delimitador.length));
-        }
-    }
-}
 
 const pruebas = leerEnv(RUTA_ENV_PRUEBAS);
 const e2e = leerEnv(RUTA_ENV_E2E);
