@@ -152,15 +152,30 @@ Comandos: npm run e2e:trazabilidad, npm run e2e:validacionUsuarios y npm run e2e
 
 ## Servidores
 
-- Antes de ejecutar se comprueba `http://localhost:5173` y `http://localhost:3000`. Si
-  ambos responden (cualquier código HTTP cuenta), se reutilizan y no se tocan.
-- Si falta alguno, se comprueba **solo el nombre** de la base configurada en
-  `backend/src/db/.db_connection` (`E2E_BASES_PERMITIDAS=conta_hogar` por defecto) y se
-  arranca `npm run nas` en la raíz, en un grupo de procesos propio, con log en
-  `<runtime>/logs`.
-- Los specs de la pestaña **Base de Datos** necesitan una base `*_test` y un arranque manual
-  con `DB_CONFIG_PATH` (ver «Base de datos de las pruebas»). En ese caso la suite encuentra
-  5173 y 3000 ya levantados, los reutiliza y **no** comprueba `E2E_BASES_PERMITIDAS`.
+- La base **efectiva** se resuelve como en la aplicación (`configuracionEfectiva()` de
+  `backend/src/db/db_connection.mjs`): manda `DB_DATABASE` del entorno si está definida y no vacía;
+  si no, la del fichero de configuración, que es `DB_CONFIG_PATH` —resuelta desde la raíz del
+  repositorio, que es desde donde se arranca `npm run nas`— cuando está definida y
+  `backend/src/db/.db_connection` cuando no. Si ese fichero está cifrado (cabecera de git-crypt) se
+  descifra en memoria con `git-crypt smudge`, sin `unlock` y sin escribir nada. Si el entorno define
+  `DB_DATABASE`, el fichero no tiene por qué existir.
+- Esa base se comprueba **siempre**, antes de nada, contra `E2E_BASES_PERMITIDAS` (`conta_hogar` por
+  defecto), también cuando 5173 y 3000 ya están vivos y se reutilizan. Sin fichero y sin
+  `DB_DATABASE` en el entorno la suite falla aunque haya servidores vivos.
+- Con la aplicación arrancada a mano (`DB_CONFIG_PATH=<ruta> npm run nas`), exporta la **misma**
+  `DB_CONFIG_PATH` (o `DB_DATABASE`) al lanzar la suite; si no, la comprobación mira el fichero real
+  y rechaza la ejecución.
+- Antes de ejecutar se comprueba `http://localhost:5173` y `http://localhost:3000`. Si ambos
+  responden (cualquier código HTTP cuenta), se reutilizan y no se tocan; si falta alguno, se arranca
+  `npm run nas` en la raíz, en un grupo de procesos propio, con log en `<runtime>/logs`.
+- `E2E_ARRANCAR_SERVIDORES=0` es el escape: exige que front y back ya estén vivos y no arranca nada;
+  la comprobación de la base se hace igual.
+- Límite (S-30, #223): la señal es la **configuración**, no la conexión viva; ninguna ruta expone la
+  base del pool abierto. Además, la suite no lee `backend/.env`, que el backend carga con dotenv
+  (`backend/src/config/env.mjs`): si definiera `DB_DATABASE`, la aplicación lo usaría y la
+  comprobación no lo vería.
+- Los specs de la pestaña **Base de Datos** necesitan una base `*_test` y un arranque manual con
+  `DB_CONFIG_PATH` (ver «Base de datos de las pruebas»).
 - Al terminar se para **solo** lo que arrancó la suite (`SIGTERM` y, si hace falta,
   `SIGKILL` al grupo) y se verifica que 5173 y 3000 ya no escuchan.
 
@@ -214,9 +229,14 @@ que **no pueden ejecutarse contra la base de desarrollo**. El procedimiento es:
    **`E2E_CLONAR=1` tampoco copia rutinas ni eventos**, así que la réplica no tiene
    `generar_recibos_anio` y los casos que la ejecutan (la ejecución real de U-13 desde Ajustes)
    responden 500 hasta aplicar esa migración. Para verificar U-13 en pantalla sobre la réplica,
-   aplica la migración `0007` (recrea los procedimientos sin `DEFINER` y es idempotente) con los
-   servidores parados; después arranca la aplicación y ejecuta la suite como siempre. La réplica se
-   destruye al terminar.
+   aplica la migración `0011_recibos_anio_bloqueo_origen.sql` con los servidores parados: es un
+   `CREATE OR REPLACE` idempotente y deja el procedimiento con `LOCK IN SHARE MODE` (F-63, DC-75).
+   La `0007` **no** sirve para esto: define el mismo procedimiento sin ese bloqueo y la `0011` la
+   sustituye. La `0007` sí hace falta para los otros tres objetos que crea
+   (`realizar_mantenimiento_indices` y los eventos `indice_mantenimiento_mensual` y
+   `generar_recibos_anio_evento`), que la réplica no tiene, que el backend no invoca directamente
+   (solo los llama el evento horario) y que ninguna prueba de la réplica necesita. Después arranca
+   la aplicación y ejecuta la suite como siempre. La réplica se destruye al terminar.
 
 
 2. Arranca la aplicación apuntando a ese fichero, nunca al real:
@@ -294,6 +314,13 @@ raíz: 0 errores y 0 avisos `prettier/prettier`, porque la suite está formatead
 (DC-71). `npm run lint:e2e` es el comando de solo lectura. `npm run iter:previa` analiza los `e2e/` que
 cambian. El autoformato está en `npm run format:frontend`, que aplica `--fix` solo a `src` y `e2e`
 (DC-76); `npm run lint:frontend` ya no recorre el árbol ni reescribe ficheros.
+
+## Nota operativa: git y referencias (L20)
+
+No lances dos comandos `git` que escriban referencias en paralelo (`git pull` y `git fetch`, por
+ejemplo, en dos terminales). El síntoma es `unable to update local ref` y un `FETCH_HEAD` con dos
+entradas, y el `git pull --ff-only` siguiente muere con «fatal: Cannot fast-forward to multiple
+branches». Se arregla con `git fetch origin main` o borrando `FETCH_HEAD` antes de reintentar.
 
 ## Triage de fallos
 
