@@ -56,10 +56,17 @@ Los tres usan datos e2e_ y limpieza en afterAll/afterEach. Se ejecutan con npm r
   si falta o responde 401. `paginaSesion` es un fixture de test, así que `beforeAll` y `afterAll`
   también lo reciben ya revalidado.
 - Servidores: antes de ejecutar se comprueba `http://localhost:5173` y
-  `http://localhost:3000`. Si ya responden, se reutilizan y no se tocan; si falta alguno, se
-  comprueba **solo el nombre** de la base configurada en `backend/src/db/.db_connection`
-  (`E2E_BASES_PERMITIDAS=conta_hogar`) y se arranca `npm run nas` en un grupo de procesos
-  propio, que se detiene al terminar.
+  `http://localhost:3000` y, antes de nada, la base **efectiva**: manda `DB_DATABASE` del entorno si
+  está definida y no vacía; si no, la del fichero de configuración (`DB_CONFIG_PATH` resuelta desde
+  la raíz del repositorio o `backend/src/db/.db_connection`, descifrado en memoria), que se compara
+  **siempre** con `E2E_BASES_PERMITIDAS` (`conta_hogar` por defecto), también cuando los servidores
+  ya están vivos. Sin fichero y sin `DB_DATABASE` la suite falla aunque haya servidores vivos, y con
+  la aplicación arrancada a mano hay que exportar la misma `DB_CONFIG_PATH` (o `DB_DATABASE`) al
+  lanzar la suite. Si ya responden, se reutilizan y no se tocan; si falta alguno, se arranca
+  `npm run nas` en un grupo de procesos propio, que se detiene al terminar
+  (`E2E_ARRANCAR_SERVIDORES=0` exige que ya lo estén y no arranca nada). Límite (S-30, #223): la
+  señal es la configuración, no la conexión viva, y la suite no lee `backend/.env` (lo carga dotenv
+  en el backend, `config/env.mjs`).
 - Temporales: todo va a `/tmp/timon-e2e` (`E2E_RUNTIME_DIR`), con `TMPDIR` y la caché de
   transformación de Playwright redirigidos; no se escribe en la raíz de `/tmp` ni en el repo.
 - Arranque en frío (O-14): `scripts/setup.mjs` calienta Vite antes de la primera prueba en un contexto
