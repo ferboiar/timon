@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { baseDeConfiguracion, baseEsDePrueba } from '../../e2e/tests/helpers/bases.mjs';
+import { baseDeConfiguracion, baseDelTexto, baseEfectiva, baseEsDePrueba, rutaConfiguracionBd } from '../../e2e/tests/helpers/bases.mjs';
 
 // `necesitaBd` (scripts/lib/iteracion.mjs) marca como «con base» el fichero que nombre la base
 // real; se compone en dos trozos para que esta prueba, que no abre ninguna conexión, no la pida.
@@ -41,5 +41,59 @@ describe('baseDeConfiguracion (S-27)', () => {
         assert.equal(baseDeConfiguracion({ config: null }), '');
         assert.equal(baseDeConfiguracion({ config: { DB_DATABASE: 42 } }), '');
         assert.equal(baseDeConfiguracion(null), '');
+    });
+});
+
+// O-24: el arranque de la suite comprueba la base efectiva de la ejecución, no un fichero fijo.
+describe('rutaConfiguracionBd (O-24)', () => {
+    const RAIZ = '/repo';
+    const DEFECTO = '/repo/backend/src/db/.db_connection';
+
+    test('manda DB_CONFIG_PATH; la relativa se resuelve desde la raíz del repositorio', () => {
+        assert.equal(rutaConfiguracionBd('/tmp/conf', RAIZ, DEFECTO), '/tmp/conf');
+        assert.equal(rutaConfiguracionBd('conf/db_connection', RAIZ, DEFECTO), '/repo/conf/db_connection');
+    });
+
+    test('sin DB_CONFIG_PATH usa el fichero del repositorio', () => {
+        assert.equal(rutaConfiguracionBd(undefined, RAIZ, DEFECTO), DEFECTO);
+        assert.equal(rutaConfiguracionBd('', RAIZ, DEFECTO), DEFECTO);
+    });
+});
+
+describe('baseDelTexto (O-24)', () => {
+    test('lee la línea DB_DATABASE sin comillas ni espacios', () => {
+        assert.equal(baseDelTexto('DB_HOST=x\nDB_DATABASE=algo_test\n'), 'algo_test');
+        assert.equal(baseDelTexto('DB_DATABASE="algo_test"'), 'algo_test');
+        assert.equal(baseDelTexto('  DB_DATABASE = algo_test  '), 'algo_test');
+    });
+
+    test('devuelve vacío si no está o no hay texto', () => {
+        assert.equal(baseDelTexto('DB_HOST=x'), '');
+        assert.equal(baseDelTexto(''), '');
+        assert.equal(baseDelTexto(null), '');
+        assert.equal(baseDelTexto(undefined), '');
+    });
+});
+
+describe('baseEfectiva (O-24)', () => {
+    const delFichero = (base) => () => base;
+    const noLeer = () => {
+        throw new Error('el fichero no se debe leer');
+    };
+
+    // La precedencia es la de configuracionEfectiva(): con el entorno definido no se lee el fichero.
+    test('el entorno definido manda y el fichero no se lee', () => {
+        assert.equal(baseEfectiva('algo_test', noLeer), 'algo_test');
+        assert.equal(baseEfectiva('  algo_test  ', delFichero('')), 'algo_test');
+    });
+
+    test('el entorno vacío o ausente deja mandar al fichero', () => {
+        assert.equal(baseEfectiva('', delFichero('del_fichero_test')), 'del_fichero_test');
+        assert.equal(baseEfectiva('   ', delFichero('del_fichero_test')), 'del_fichero_test');
+        assert.equal(baseEfectiva(undefined, delFichero('del_fichero_test')), 'del_fichero_test');
+    });
+
+    test('si el fichero tampoco la tiene, la base queda vacía', () => {
+        assert.equal(baseEfectiva(undefined, delFichero('')), '');
     });
 });

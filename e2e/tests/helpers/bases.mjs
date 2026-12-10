@@ -8,7 +8,12 @@
  * Regla 30-tests: una prueba destructiva solo se ejecuta contra bases cuyo nombre termina en
  * `_test`. El nombre se lee de la configuración de la aplicación, no de una variable de entorno:
  * `E2E_DB_CONFIG` puede apuntar a cualquier base y por sí solo no demuestra nada.
+ *
+ * Aquí vive también la resolución del fichero de configuración y de la base efectiva (O-24):
+ * son reglas puras y las usan la comprobación de arranque (`e2e/scripts/servidores.mjs`) y la
+ * prueba del backend.
  */
+import path from 'node:path';
 
 /**
  * ¿Es `nombre` una base de pruebas?
@@ -43,4 +48,35 @@ export function baseDeConfiguracion(datos) {
     const nombre = config && typeof config === 'object' ? config.DB_DATABASE : '';
 
     return typeof nombre === 'string' ? nombre.trim() : '';
+}
+
+/**
+ * Ruta absoluta del fichero de configuración de la base de datos (S-03, O-24).
+ *
+ * Manda `DB_CONFIG_PATH`, como en `db_connection.mjs:21`; la relativa se resuelve desde la raíz
+ * del repositorio, que es desde donde arranca `npm run nas` la aplicación.
+ */
+export function rutaConfiguracionBd(configurada, raizRepo, rutaPorDefecto) {
+    return configurada ? path.resolve(raizRepo, configurada) : rutaPorDefecto;
+}
+
+/** `DB_DATABASE` del texto de un fichero de configuración; `''` si no está (S-03, O-24). */
+export function baseDelTexto(contenido) {
+    for (const linea of String(contenido ?? '').split(/\r?\n/)) {
+        const coincidencia = /^\s*DB_DATABASE\s*=\s*(.+?)\s*$/.exec(linea);
+
+        if (coincidencia) return coincidencia[1].replace(/^['"]|['"]$/g, '');
+    }
+
+    return '';
+}
+
+/**
+ * Base efectiva de la aplicación (S-03, O-24): manda el entorno si define `DB_DATABASE` y no está
+ * vacía, y entonces el fichero no se lee (no tiene por qué existir); si no, manda el fichero.
+ */
+export function baseEfectiva(delEntorno, leerDelFichero) {
+    const entorno = typeof delEntorno === 'string' ? delEntorno.trim() : '';
+
+    return entorno !== '' ? entorno : leerDelFichero();
 }
