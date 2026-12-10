@@ -264,6 +264,39 @@ válido para los specs de la pestaña Base de Datos.
 está definida, la aplicación lee y escribe ahí su configuración. Así las E2E no tocan
 `backend/src/db/.db_connection`.
 
+### Ciclo de la réplica (O-25)
+
+Las pasadas de control no repiten SQL suelto: `e2e/scripts/replica.mjs` envuelve el ciclo completo
+sobre `conta_hogar_e2e_test` (nombre por defecto; `E2E_TEST_DB_NAME` solo se acepta si termina en
+`_e2e_test` y casa `^[a-z][a-z0-9_]*_e2e_test$`, sin espacios ni mayúsculas). La guarda se aplica en
+la primera línea, antes de leer `backend/test/.env.test` o abrir ninguna conexión.
+
+```bash
+node e2e/scripts/replica.mjs crear          # delega en prepara-base-pruebas.mjs con E2E_CLONAR=1
+node e2e/scripts/replica.mjs migrar 0011    # una migración concreta, con su DELIMITER
+node e2e/scripts/replica.mjs estado         # solo lectura: también con una pasada en marcha
+node e2e/scripts/replica.mjs eliminar       # DROP + SCHEMATA = 0 + borra el fichero de credenciales
+```
+
+- `crear` escribe siempre el fichero de configuración en `/tmp/timon-e2e-db-connection`, nunca en
+  `e2e/.runtime-db-connection`, y **falla si la réplica ya existe**: no machaca la de una pasada
+  anterior. Tarda **28-45 s**; en entornos con límite de tiempo por comando, lánzalo con
+  `setsid nohup node e2e/scripts/replica.mjs crear > /tmp/timon-e2e-crear.log 2>&1 &` y sigue el
+  log. Si `crear` se interrumpe, la réplica queda a medias (tablas sin `users`) y se recupera con
+  `eliminar` y volviendo a `crear`.
+- `migrar <nnnn>` exige cuatro dígitos, una sola migración con ese prefijo y la réplica presente.
+- `estado` informa de la existencia, las sesiones por base de `information_schema.PROCESSLIST`, los
+  volcados `timon-clon-*.sql` y `*.cnf` de `os.tmpdir()`, el fichero de credenciales y 5173/3000.
+  Sin privilegio `PROCESS` solo se ven las sesiones propias y lo avisa: la lista no es fiable. Si
+  tu aplicación real está corriendo sobre `conta_hogar`, **sus sesiones aparecerán** aquí; lo
+  relevante es que ninguna sesión sea de la suite, que apunta a la réplica.
+- `eliminar` informa antes de borrar el fichero de credenciales (por eso puede decir «existe»): la
+  comprobación posterior es el `estado`. No para ningún servidor; solo avisa si 5173 o 3000
+  siguen en escucha.
+
+Los casos de la pestaña Base de Datos y el resto de la receta (servidores con `DB_CONFIG_PATH`,
+suite con `E2E_DB_CONFIG`) no cambian.
+
 ### Guarda de réplica (S-27, S-29)
 
 Ni `configuracionBd.spec.mjs` ni el caso U-13 de `verificacionesPendientesO10.spec.mjs` escriben a
