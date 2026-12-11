@@ -120,16 +120,22 @@ Comandos: npm run e2e:trazabilidad, npm run e2e:validacionUsuarios y npm run e2e
   con `viewport: null` (se respeta el tamaño de la ventana) y sin tocar el perfil del
   usuario. Al terminar se cierra el contexto y la pestaña; nunca se llama a
   `browser.close()`.
-- `auth.spec.mjs` usa su propio contexto, pero su `logout()` **sí** revoca el token de `E2E_USER`
-  en el servidor (`users.token_version`, S-04a/DC-62): desde ese momento la sesión compartida ya
-  no vale aunque su pestaña siga abierta.
-- `paginaSesion` es un fixture de test que entrega la pestaña de `contextoSesion` (worker) y
-  **revalida la sesión antes de cada uso** con `asegurarSesionViva()`: `GET /api/auth/verify`
-  desde Node, sin navegar si responde 200, y login limpio una sola vez si falta el token o
-  responde 401 (O-21). Por eso `beforeAll`/`afterAll` pueden pedirla aunque `auth.spec.mjs` ya
-  haya revocado la sesión.
-- El resto de specs comparten **una única sesión** por ejecución (`workers: 1`), creada por
-  `asegurarSesion()` la primera vez y revalidada en cada uso.
+- `auth.spec.mjs` cierra sesión con la cuenta `usuario_sesion` del plantel, no con `E2E_USER`: el
+  token del administrador **no se revoca nunca** (F4). El logout sigue incrementando
+  `users.token_version` de esa cuenta (S-04a/DC-62); por eso `usuario_sesion` solo se usa ahí y en F-54.
+- `paginaSesion` es un fixture de test que entrega la pestaña de `contextoSesion` (worker). Ya no
+  revalida la sesión en cada uso (`asegurarSesionViva` se retiró en F4): la sesión compartida del
+  administrador es la única y ningún test la revoca.
+- El resto de specs comparten **una única sesión de administrador** por ejecución (`workers: 1`),
+  tomada del `storageState` de la caché de sesiones (un solo login, en el primer fichero).
+- `sesiones` (worker) da una sesión por perfil del plantel con `storageState`: el primer uso de
+  cada perfil en la ejecución hace el único login (con «Recordarme», para que el token vaya a
+  `localStorage`) y los ficheros siguientes rehidratan el estado guardado en
+  `<runtime>/estado/sesiones-<marca>.json` (modo 600, nunca se imprime). Sin lanzador la clave es el
+  PID del proceso de Playwright (`process.ppid`), compartido por los workers de esa ejecución: cada
+  pasada usa su propio fichero y no hereda tokens de la anterior. La caché asume `workers: 1` y
+  `fullyParallel` desactivado, que es lo que fija `playwright.config.mjs`: los dos tests de
+  `auth.spec.mjs` que revocan `e2e_usuario_sesion` (logout y F-54) no deben ejecutarse en paralelo.
 - La ventana se maximiza por CDP al empezar y se restaura al terminar.
 
 ## Datos E2E
@@ -146,6 +152,15 @@ Comandos: npm run e2e:trazabilidad, npm run e2e:validacionUsuarios y npm run e2e
   `users.username` es `varchar(50)`) con correo `@e2e.invalid` y contraseña de un solo uso. Se borra
   en `afterAll` solo el usuario creado por la ejecución; los huérfanos con ese formato **solo se
   informan**, nunca se borran automáticamente (son cuentas, no categorías).
+- El plantel fijo (F4) son seis cuentas —`e2e_user_a`, `e2e_user_b`, `e2e_limited`, `e2e_mixto`,
+  `e2e_reader` y `e2e_usuario_sesion`— con correo `@e2e.invalid` y contraseñas en `e2e/.env`
+  (`E2E_ROL_*`). Las crea y verifica `e2e/scripts/sembrar-usuarios.mjs`, idempotente y con fallo
+  explicado si una cuenta se desvía del plan. No se borran: son datos de la suite, no restos.
+  Se ejecuta a mano antes de la suite, contra la base de pruebas:
+  `E2E_BASES_PERMITIDAS=<base> DB_CONFIG_PATH=<fichero> node e2e/scripts/sembrar-usuarios.mjs`.
+  Arranca los servidores si hacen falta y **para solo los que arrancó él**, para que el lanzador
+  los encuentre parados y publique `E2E_LOG_SERVIDOR` (lo necesita `g2` de `configuracionBd`); si ya
+  estaban vivos, no los toca.
 - Los recibos de prueba de U-15 siguen el formato exacto `e2e_trimestral_AAAAMMDD_HHMMSS` (30 caracteres, el máximo de `recibos.concepto`) y `e2e_bimestral_AAAAMMDD_HHMMSS` (29). Se crean desde la propia página, se borran por la interfaz y, si el test falla antes, se borran por API en `afterEach`.
 - Los datos de U-22, U-21 y O-10 usan prefijos cortos por el límite de 30 caracteres (`e2e_anual_`, `e2e_mensual_`, `e2e_f45_rec_`, `e2e_f44_rec_`, `e2e_f16_aho_`, `e2e_f16_ant_`, `e2e_dc30_aho_`, `e2e_f44_aho_`, `e2e_pag_rec_`, `e2e_gen_rec_`, `e2e_f39_ant_` y `e2e_f40_ant_`), seguidos de `AAAAMMDD_HHMMSS`. Se crean por API o por la interfaz y se borran por API en `afterEach`; los sucesores anuales de U-13 se borran del año más nuevo al más antiguo.
 - Los datos de U-27 y U-29 usan `e2e_u27_rec_AAAAMMDD_HHMMSS` (26 caracteres, el límite de `recibos.concepto` es 30) y una cuenta `e2e_u27_cta_AAAAMMDD_HHMMSS` (26; `cuentas.nombre` es `varchar(50)`). Se crean por API, se borran por API en `afterEach` y la limpieza comprueba que no quedan restos.
@@ -282,7 +297,7 @@ node e2e/scripts/replica.mjs eliminar       # DROP + SCHEMATA = 0 + borra el fic
   `e2e/.runtime-db-connection`, y **falla si la réplica ya existe**: no machaca la de una pasada
   anterior. Tarda **28-45 s**; en entornos con límite de tiempo por comando, lánzalo con
   `setsid nohup node e2e/scripts/replica.mjs crear > /tmp/timon-e2e-crear.log 2>&1 &` y sigue el
-  log. Si `crear` se interrumpe, la réplica queda a medias (tablas sin `users`) y se recupera con
+  log (es un temporal de una sola creación: **bórralo al terminar** con `rm -f /tmp/timon-e2e-crear.log`). Si `crear` se interrumpe, la réplica queda a medias (tablas sin `users`) y se recupera con
   `eliminar` y volviendo a `crear`.
 - `migrar <nnnn>` exige cuatro dígitos, una sola migración con ese prefijo y la réplica presente.
 - `estado` informa de la existencia, las sesiones por base de `information_schema.PROCESSLIST`, los

@@ -112,3 +112,40 @@ export function debeMaximizarVentana() {
 export function debeLimpiarHuerfanas() {
     return (process.env.E2E_LIMPIAR_HUERFANAS ?? '1') !== '0';
 }
+
+/**
+ * Los siete módulos con permiso, en el orden que usa `perms(...)`: cuentas, recibos,
+ * presupuestos, ahorros, anticipos, transacciones y categorías.
+ */
+export const PERMISOS = ['perm_cuentas', 'perm_recibos', 'perm_presupuestos', 'perm_ahorros', 'perm_anticipos', 'perm_transacciones', 'perm_categorias'];
+
+/** `E` = escritura, `L` = lectura, `N` = no. */
+const VALOR_PERMISO = { E: 'escritura', L: 'lectura', N: 'no' };
+
+/** Traduce las siete letras a `{ perm_* }` en el orden de `PERMISOS`. */
+const perms = (...letras) => Object.fromEntries(PERMISOS.map((clave, i) => [clave, VALOR_PERMISO[letras[i]]]));
+
+/**
+ * Plantel fijo de la suite (F4, DC-80), con los permisos de la tabla de C.1: `E` solo donde un
+ * spec escribe con ese perfil, y `N` solo en cuentas y categorías de `mixto` (U-18: los catálogos
+ * son compartidos y el GET sigue dando 200 por DC-49). El sembrador los verifica contra la API.
+ */
+export const PLANTEL = [
+    { clave: 'USER_A', usuario: 'e2e_user_a', rol: 'user', permisos: perms('E', 'E', 'L', 'E', 'E', 'L', 'L') },
+    { clave: 'USER_B', usuario: 'e2e_user_b', rol: 'user', permisos: perms('L', 'L', 'L', 'L', 'L', 'L', 'L') },
+    { clave: 'LIMITED', usuario: 'e2e_limited', rol: 'limited_user', permisos: perms('E', 'E', 'L', 'E', 'E', 'L', 'L') },
+    { clave: 'MIXTO', usuario: 'e2e_mixto', rol: 'user', permisos: perms('N', 'E', 'L', 'L', 'L', 'L', 'N') },
+    { clave: 'READER', usuario: 'e2e_reader', rol: 'reader', permisos: perms('L', 'L', 'L', 'L', 'L', 'L', 'L') },
+    { clave: 'SESION', usuario: 'e2e_usuario_sesion', rol: 'user', permisos: perms('L', 'L', 'L', 'L', 'L', 'L', 'L') }
+];
+
+/** Credenciales de un perfil del plantel (`E2E_ROL_<clave>_USER`/`_PASSWORD`; nunca se registran). */
+export function credencialesDeRol(clave) {
+    const usuario = process.env[`E2E_ROL_${clave}_USER`];
+    const password = process.env[`E2E_ROL_${clave}_PASSWORD`];
+
+    if (!usuario) throw new Error(`Falta E2E_ROL_${clave}_USER en e2e/.env`);
+    if (!password) throw new Error(`Falta E2E_ROL_${clave}_PASSWORD en e2e/.env`);
+
+    return { usuario, password };
+}
