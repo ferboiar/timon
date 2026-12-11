@@ -1,10 +1,9 @@
 /**
- * Servidor principal de la API para la aplicación Timón
+ * Composición de la API de Timón.
  *
- * Este archivo configura el servidor Express, registra los middlewares necesarios
- * como CORS y manejo de JSON, y establece las rutas para los diferentes módulos
- * de la API. Actúa como punto de entrada principal para todas las solicitudes HTTP
- * y coordina la comunicación entre los clientes y las funcionalidades del backend.
+ * Crea la aplicación Express con `crearApp()`: registra los middlewares (helmet, CORS y JSON),
+ * monta los routers de los módulos de la API y deja el manejador de errores el último.
+ * No abre ningún puerto: de eso se encarga `server.mjs`.
  *
  * @module app
  */
