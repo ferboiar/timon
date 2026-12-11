@@ -18,10 +18,10 @@
  */
 import { errors, expect, test } from '@playwright/test';
 
-import { credenciales, urlDe } from '../../scripts/entorno.mjs';
+import { credenciales, credencialesDeRol, urlDe } from '../../scripts/entorno.mjs';
 import { baseDeConfiguracion, baseEsDePrueba } from './bases.mjs';
 
-export { expect, credenciales, urlDe };
+export { expect, credenciales, credencialesDeRol, urlDe };
 
 /** Formato exacto de los nombres que crea esta suite. */
 export const PATRON_CATEGORIA_E2E = /^e2e_categoria_\d{8}_\d{6}$/;
@@ -75,7 +75,7 @@ export async function haySesion(page) {
  * (la primera navegación de un contexto nuevo puede tardar) y después se comprueba la URL
  * y el pie de página, no solo la ausencia de error.
  */
-export async function iniciarSesion(page, { usuario, password } = credenciales()) {
+export async function iniciarSesion(page, { usuario, password } = credenciales(), { recordar = false } = {}) {
     await page.goto(urlDe('/auth/login'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
     // 20 s, como el resto del fichero: los 5 s por defecto son demasiado justos para el
     // primer pintado del formulario en un contexto nuevo bajo carga (fallo visto en
@@ -84,85 +84,16 @@ export async function iniciarSesion(page, { usuario, password } = credenciales()
 
     await page.getByLabel('Usuario').fill(usuario);
     await page.getByPlaceholder('Contraseña').fill(password);
+    // F4: con «Recordarme» el token va a localStorage y `storageState` lo captura; sin él
+    // queda en sessionStorage, que `storageState` no rehidrata. El `for="rememberme1"` del
+    // label apunta al wrapper de PrimeVue, no al input: el checkbox se marca por su input.
+    if (recordar) await page.locator('#rememberme1 input[type=checkbox]').check();
 
     const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/auth/login') && r.request().method() === 'POST', { timeout: 30_000 }), page.getByRole('button', { name: 'Iniciar Sesión' }).click()]);
 
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
 
     return respuesta;
-}
-
-/**
- * Garantiza que la página tiene sesión, sin repetir el login si ya la tiene.
- *
- * Navega una sola vez a `/dashboard`: si el guard redirige a `/auth/login`, hace login;
- * si el pie muestra la sesión, no hace nada.
- */
-export async function asegurarSesion(page, credencialesUsuario = credenciales()) {
-    await page.goto(urlDe('/dashboard'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-
-    if (await haySesion(page)) {
-        return { loginHecho: false };
-    }
-
-    const respuesta = await iniciarSesion(page, credencialesUsuario);
-
-    if (respuesta.status() !== 200) {
-        throw new Error(`Login fallido con estado ${respuesta.status()}`);
-    }
-
-    await expect(page.locator('.layout-footer')).toContainText('logged in as');
-
-    return { loginHecho: true, usuario: credencialesUsuario.usuario };
-}
-
-/**
- * Revalida la sesión de la página y la rehace si el token ya no vale.
- *
- * `auth.spec.mjs` cierra sesión y el servidor incrementa `users.token_version` (S-04a, DC-62):
- * la pestaña compartida del worker sigue abierta, pero su token queda revocado y el guard la
- * manda al login. Se valida con `GET /api/auth/verify` desde Node, sin navegar si responde 200
- * (~5 ms), y solo se limpia el almacenamiento y se inicia sesión una vez cuando no hay token o
- * responde 401.
- */
-export async function asegurarSesionViva(page, credencialesUsuario = credenciales()) {
-    const token = await tokenDePagina(page);
-    let valido = false;
-
-    if (token) {
-        try {
-            const respuesta = await fetch(`${urlDeApi()}/api/auth/verify`, {
-                headers: { Authorization: `Bearer ${token}` },
-                // Sin límite, una conexión colgada bloquearía el hook que pide `paginaSesion`.
-                signal: AbortSignal.timeout(5_000)
-            });
-            valido = respuesta.ok;
-        } catch (error) {
-            // Un fallo de red no demuestra que el token esté revocado; el login de abajo lo resuelve o falla claro.
-            valido = false;
-        }
-    }
-
-    if (valido) return { loginHecho: false };
-
-    await page
-        .evaluate(() => {
-            localStorage.removeItem('token');
-            localStorage.removeItem('user');
-            sessionStorage.removeItem('token');
-            sessionStorage.removeItem('user');
-        })
-        .catch(() => {});
-
-    const respuesta = await iniciarSesion(page, credencialesUsuario);
-
-    if (respuesta.status() !== 200) {
-        throw new Error(`Login fallido con estado ${respuesta.status()}`);
-    }
-
-    await expect(page.locator('.layout-footer')).toContainText('logged in as');
-
-    return { loginHecho: true };
 }
 
 /**

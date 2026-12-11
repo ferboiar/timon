@@ -47,14 +47,14 @@ Los tres usan datos e2e_ y limpieza en afterAll/afterEach. Se ejecutan con npm r
 - Navegador: el Microsoft Edge real de un equipo remoto, gobernado por CDP
   (`chromium.connectOverCDP`). No se instalan navegadores en el contenedor y no se cierra Edge.
 - Aislamiento: un contexto propio por ejecución (`browser.newContext`) con `viewport: null`; la
-  ventana se maximiza por CDP y se restaura al terminar. `auth.spec.mjs` usa un contexto por test;
-  su `logout()` revoca el token de `E2E_USER` en el servidor (`users.token_version`, S-04a/DC-62),
-  así que la sesión compartida deja de valer aunque su pestaña siga abierta (O-21).
-- Sesión: una sola sesión compartida por ejecución (`workers: 1`). `asegurarSesion()` la crea la
-  primera vez y `asegurarSesionViva()` la revalida antes de cada uso de `paginaSesion`: un
-  `GET /api/auth/verify` desde Node, sin navegar si el token responde 200, y login limpio una vez
-  si falta o responde 401. `paginaSesion` es un fixture de test, así que `beforeAll` y `afterAll`
-  también lo reciben ya revalidado.
+  ventana se maximiza por CDP y se restaura al terminar. `auth.spec.mjs` usa un contexto por test y
+  cierra sesión con `e2e_usuario_sesion`: el token de `E2E_USER` **no se revoca nunca** (F4).
+- Sesión: una sola sesión de administrador por ejecución (`workers: 1`), tomada del `storageState`
+  de la caché de sesiones. `paginaSesion` entrega esa pestaña y ya no revalida en cada uso
+  (`asegurarSesionViva` se retiró en F4, O-21). El fixture `sesiones` da una sesión por perfil del
+  plantel con `storageState`, capturada una vez por ejecución en `<runtime>/estado/sesiones-<marca>.json`.
+  La caché asume `workers: 1` y `fullyParallel` desactivado: los dos tests de `auth.spec.mjs` que revocan
+  `e2e_usuario_sesion` (logout y F-54) no deben ejecutarse en paralelo.
 - Servidores: antes de ejecutar se comprueba `http://localhost:5173` y
   `http://localhost:3000` y, antes de nada, la base **efectiva**: manda `DB_DATABASE` del entorno si
   está definida y no vacía; si no, la del fichero de configuración (`DB_CONFIG_PATH` resuelta desde
@@ -98,6 +98,7 @@ npx playwright test --list        # los tests declarados, sin ejecutarlos
   `E2E_LIMPIAR_HUERFANAS=0` solo se informa.
 - La suite no borra ninguna otra categoría.
 - Los usuarios de prueba siguen el formato exacto `e2e_usuario_AAAAMMDD_HHMMSS` (26 caracteres; `users.username` es `varchar(50)`) con correo `…@e2e.invalid` (38 caracteres; `varchar(100)`) y una contraseña de un solo uso. Cada ejecución crea y borra solo su usuario; los huérfanos con ese formato solo se informan.
+- El plantel fijo (F4) son seis cuentas —`e2e_user_a`, `e2e_user_b`, `e2e_limited`, `e2e_mixto`, `e2e_reader` y `e2e_usuario_sesion`— con correo `@e2e.invalid` y contraseñas en `e2e/.env` (`E2E_ROL_*`). Las crea y verifica `e2e/scripts/sembrar-usuarios.mjs`, idempotente, con `conTiempo` y fallo explicado si una cuenta se desvía del plan; no se borran. Se invoca a mano antes de la suite contra la base de pruebas (`E2E_BASES_PERMITIDAS=<base> DB_CONFIG_PATH=<fichero> node e2e/scripts/sembrar-usuarios.mjs`); arranca los servidores si faltan y para solo los que arrancó él, para que el lanzador los encuentre parados y publique `E2E_LOG_SERVIDOR`.
 - Los recibos de prueba de U-15 siguen el formato exacto `e2e_trimestral_AAAAMMDD_HHMMSS` (30 caracteres, el máximo de `recibos.concepto`) y `e2e_bimestral_AAAAMMDD_HHMMSS` (29). Se crean desde la propia página, se borran por la interfaz y, si el test falla antes, se borran por API en `afterEach`. No se toca ningún otro recibo.
 - Los datos de U-21 y O-10 usan prefijos cortos por el límite de 30 caracteres: `e2e_f45_rec_` (27), `e2e_f44_rec_` (27), `e2e_f16_aho_` (27), `e2e_f16_ant_` (27), `e2e_dc30_aho_` (28), `e2e_f44_aho_` (27), `e2e_pag_rec_` (27), `e2e_gen_rec_` (27), `e2e_anual_` (25) y `e2e_mensual_` (27), seguidos de `AAAAMMDD_HHMMSS`. Se crean por API o por la interfaz y se borran por API en `afterEach`; los sucesores anuales de U-13 se borran del año más nuevo al más antiguo.
 - La prueba de conexión usa `POST /api/db-config/test`, que abre una conexión y la cierra: no escribe `.db_connection` ni crea `.db_connection.backup`, y el spec comprueba que no se emite ningún guardado ni restauración.

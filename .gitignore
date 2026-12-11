@@ -14,3 +14,6 @@ api-generator/typedoc.json
 **/.DS_Store
 backend/src/db/.db_connection*
 backup.sql
+# Runtime de la suite E2E: puede contener el fichero de sesiones con tokens
+timon-e2e/
+.timon-e2e/

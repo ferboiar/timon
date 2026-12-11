@@ -3,8 +3,8 @@
  * =========================================
  *
  * Usa la sesión compartida (`paginaSesion`): comprueba que la aplicación responde, que el
- * guard deja entrar con la sesión creada por `asegurarSesion` y que el layout autenticado
- * se pinta. Deducción: `src/router/index.js` (`/dashboard` protegido), `src/layout/AppLayout.vue`
+ * guard deja entrar con la sesión del administrador (caché de la fixture `sesiones`) y que el
+ * layout autenticado se pinta. Deducción: `src/router/index.js` (`/dashboard` protegido), `src/layout/AppLayout.vue`
  * (`<Toast />` y estructura `.layout-wrapper`) y `src/layout/AppFooter.vue` (`logged in as`).
  */
 import { test, expect } from './fixtures.mjs';

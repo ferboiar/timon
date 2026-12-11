@@ -14,11 +14,14 @@
  * - `src/composables/useAuth.js`: `logout()` limpia la sesión y va a `/auth/login`.
  *
  * Este spec usa `paginaAuth`: un contexto propio por test, aislado del perfil del usuario y
- * de la sesión compartida del resto de la suite.
+ * de la sesión compartida del resto de la suite. Cuentas (F4): `e2e_user_b` para la rama
+ * «el usuario existe y la contraseña no coincide», `e2e_reader` para el login válido y
+ * `e2e_usuario_sesion` solo en los dos tests que revocan (logout y F-54). `E2E_USER` no se usa
+ * aquí: su token no se revoca nunca.
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { credenciales, iniciarSesion, urlDe } from './helpers/timon.mjs';
+import { credencialesDeRol, iniciarSesion, urlDe } from './helpers/timon.mjs';
 
 test.describe('Autenticación', () => {
     test.afterEach(async ({ paginaAuth: page }, testInfo) => {
@@ -28,7 +31,7 @@ test.describe('Autenticación', () => {
     });
 
     test('rechaza un login con contraseña incorrecta', async ({ paginaAuth: page }) => {
-        const { usuario } = credenciales();
+        const { usuario } = credencialesDeRol('USER_B');
 
         await page.goto(urlDe('/auth/login'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
         await page.getByLabel('Usuario').fill(usuario);
@@ -56,7 +59,7 @@ test.describe('Autenticación', () => {
     });
 
     test('inicia sesión con credenciales válidas', async ({ paginaAuth: page }) => {
-        const { usuario, password } = credenciales();
+        const { usuario, password } = credencialesDeRol('READER');
 
         const respuesta = await iniciarSesion(page, { usuario, password });
 
@@ -76,7 +79,7 @@ test.describe('Autenticación', () => {
     });
 
     test('cierra sesión desde el menú de perfil', async ({ paginaAuth: page }) => {
-        const { usuario, password } = credenciales();
+        const { usuario, password } = credencialesDeRol('SESION');
 
         await iniciarSesion(page, { usuario, password });
         await expect(page.locator('.layout-topbar')).toBeVisible();
@@ -125,7 +128,7 @@ test.describe('Autenticación', () => {
     });
 
     test('una sola instancia de useAuth comparte estado e intervalo (F-54)', async ({ paginaAuth: page }) => {
-        const { usuario, password } = credenciales();
+        const { usuario, password } = credencialesDeRol('SESION');
 
         // Instrumenta los temporizadores antes de que cargue la aplicación: se cuentan los
         // intervalos de verificación de sesión, que `useAuth.js` fija en 5 minutos.
