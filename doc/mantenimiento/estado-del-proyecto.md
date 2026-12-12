@@ -64,6 +64,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-77 | Hoja de ruta activa en el relevo §0: cuando una serie ordenada de iteraciones se agrupa en una issue padre con sub-issues nativas en el Project, §0 puede enlazar únicamente a esa issue padre —sin copiar su tabla, estados, ramas ni PRs—; se edita solo al activarla y al cerrarla para poner o retirar ese enlace, y el avance intermedio lo marcan los `Closes` de cada PR (precisa DC-61 y DC-69). |
 | DC-78 | Guardas E2E con señal obligatoria: solo las pruebas destructivas (restauran, escriben configuración o generan datos fuera de `e2e_`) exigen base `*_test` antes de escribir. Fallan si la API no devuelve la base; se omiten, con el motivo visible, si el nombre no termina en `_test` o si la pantalla discrepa de ella. La señal es la configuración guardada y la pantalla solo contrasta (límite: S-30, severidad Medio). Sustituye el criterio de S-27. |
 | DC-79 | Medición de la E2E por prueba: reporter `list` y top-10 desde el JSON de Playwright, sin `reportSlowTests`; todo script propio imprime su duración, también al fallar; `.last-green.json` solo con la suite completa y sin filtros (F1). |
+| DC-82 | Bases de pruebas: lo nuevo conserva la base por defecto (con opción documentada para no hacerlo); la réplica E2E se borra y los tests existentes no se tocan (O-26). |
 
 
 
