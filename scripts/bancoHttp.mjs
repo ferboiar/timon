@@ -1,0 +1,293 @@
+/**
+ * Banco HTTP de las pruebas del backend (F3).
+ *
+ * Levanta la aplicación real (`crearApp()`) sobre una base propia acabada en `_http_test`, con
+ * usuarios propios y login real por HTTP en un puerto efímero (`listen(0)`). No consume la base de
+ * la suite ni la de la aplicación.
+ *
+ * Vive en `scripts/` y no en `backend/test/` porque, en Node 20, `node --test` ejecuta como
+ * fichero de prueba todo `.js`, `.cjs` y `.mjs` que cuelga de un directorio llamado `test`,
+ * también en subcarpetas.
+ *
+ * ## Opción `HTTP_BANCO_CONSERVAR`
+ *
+ * - **Valores**: `0` borra la base al empezar y al terminar. **Cualquier otro valor** —incluido el
+ *   ausente— se trata como el valor por defecto, sin avisar.
+ * - **Por defecto**: `1`, conservar.
+ * - **Efecto con `1`**: `conta_hogar_http_test` se conserva entre ejecuciones. Si existe y la tabla
+ *   centinela `banco_http_migraciones` coincide con las migraciones actuales (sha256 del contenido
+ *   ordenado, número y nombre de la última), se reutiliza: se vacían todas las tablas menos el
+ *   centinela y se resiembran los tres usuarios. Si no coincide, se borra y se recrea. Al cerrar no
+ *   se borra.
+ * - **Cuándo usarla**: siempre, salvo que necesites una base limpia de verdad (`0`).
+ * - **Riesgos**: dos ejecuciones simultáneas sobre la misma base se pisan; los eventos horarios que
+ *   crea la migración 0007 siguen vivos en la base conservada; para borrarla a mano:
+ *   `DROP DATABASE conta_hogar_http_test` con el usuario de pruebas.
+ *
+ * @module bancoHttp
+ */
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+
+import bcrypt from 'bcrypt';
+import mysql from 'mysql2/promise';
+
+/** Usuarios propios del banco: un administrador, un usuario normal y la víctima de un borrado. */
+export const USUARIOS = {
+    admin: { id: 1, username: 'http_admin', rol: 'admin' },
+    usuario: { id: 2, username: 'http_usuario', rol: 'user' },
+    victima: { id: 3, username: 'http_victima', rol: 'user' }
+};
+
+/** Base del banco: la de la suite con el sufijo `_http_test`, que siempre acaba en `_test`. */
+export const BASE = (process.env.TEST_DB_NAME ?? 'conta_hogar_test').replace(/_test$/, '') + '_http_test';
+
+/** Único patrón de base sobre el que se permite crear o borrar. */
+const BASE_PERMITIDA = /^[a-z0-9_]+_http_test$/;
+
+/**
+ * `HTTP_BANCO_CONSERVAR` (por defecto `1`): con `0` la base se borra al empezar y al terminar; con
+ * cualquier otro valor se conserva y se reutiliza. Los valores y riesgos están en la cabecera.
+ */
+const CONSERVAR = process.env.HTTP_BANCO_CONSERVAR !== '0';
+
+/** Tabla centinela con la huella de las migraciones aplicadas; si no coincide, la base se recrea. */
+const CENTINELA = 'banco_http_migraciones';
+
+/** Conexión administrativa (sin base) con las credenciales de la suite. */
+const conexion = {
+    host: process.env.TEST_DB_HOST ?? 'mariadb-test',
+    port: Number(process.env.TEST_DB_PORT ?? 3306),
+    user: process.env.TEST_DB_USER ?? 'root',
+    password: process.env.TEST_DB_PASSWORD ?? 'test_root_pw',
+    multipleStatements: true
+};
+
+/** Comprueba el destino antes de crear o borrar: nunca una base real. */
+function comprobarDestino() {
+    if (!BASE_PERMITIDA.test(BASE)) throw new Error(`Destino no permitido para el banco: ${BASE}`);
+}
+
+/** Divide las migraciones por `DELIMITER`, como el cliente de línea de comandos. */
+async function ejecutarMigracion(db, sql) {
+    if (!/^\s*DELIMITER\s/im.test(sql)) {
+        await db.query(sql);
+        return;
+    }
+
+    let delimitador = ';';
+    let acumulado = [];
+
+    for (const linea of sql.split('\n')) {
+        const texto = linea.replace(/\r$/, '');
+        const cambio = texto.match(/^\s*DELIMITER\s+(\S+)\s*$/i);
+
+        if (cambio) {
+            delimitador = cambio[1];
+            continue;
+        }
+
+        if (texto.trim() === '' || texto.trim().startsWith('--')) continue;
+
+        acumulado.push(texto);
+
+        if (texto.trimEnd().endsWith(delimitador)) {
+            const sentencia = acumulado.join('\n').trimEnd();
+            acumulado = [];
+            await db.query(sentencia.slice(0, sentencia.length - delimitador.length));
+        }
+    }
+}
+
+/**
+ * Lee las migraciones en orden y calcula su huella: sha256 del contenido, número y nombre de la
+ * última. La base conservada solo se reutiliza si su centinela guarda esta misma huella.
+ */
+async function leerMigraciones() {
+    const carpeta = new URL('../backend/src/db/migrations/', import.meta.url);
+    const nombres = (await readdir(carpeta)).filter((fichero) => fichero.endsWith('.sql')).sort();
+    const hash = createHash('sha256');
+    const ficheros = [];
+
+    for (const nombre of nombres) {
+        const sql = await readFile(new URL(nombre, carpeta), 'utf8');
+
+        hash.update(`${nombre}\n${sql}\n`);
+        ficheros.push({ nombre, sql });
+    }
+
+    return {
+        ficheros,
+        huella: { sha: hash.digest('hex'), total: nombres.length, ultima: nombres[nombres.length - 1] }
+    };
+}
+
+/** Devuelve una conexión a la base del banco si su centinela coincide con las migraciones actuales. */
+async function reutilizarBase(huella) {
+    let db = null;
+
+    try {
+        db = await mysql.createConnection({ ...conexion, database: BASE });
+        const [filas] = await db.query(`SELECT migraciones_sha, migraciones_total, ultima FROM ${mysql.escapeId(CENTINELA)}`);
+        const fila = filas[0];
+        const coincide =
+            fila &&
+            fila.migraciones_sha === huella.sha &&
+            Number(fila.migraciones_total) === huella.total &&
+            fila.ultima === huella.ultima;
+
+        if (coincide) return db;
+    } catch {
+        // Sin base o sin centinela: se recrea desde cero.
+    }
+
+    if (db) await db.end();
+
+    return null;
+}
+
+/** Vacía todas las tablas menos el centinela; las claves foráneas se desactivan solo durante el vaciado. */
+async function vaciarBase(db) {
+    comprobarDestino();
+
+    const [tablas] = await db.query(
+        `SELECT TABLE_NAME AS nombre FROM information_schema.TABLES
+          WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE' AND TABLE_NAME <> ?`,
+        [BASE, CENTINELA]
+    );
+
+    await db.query('SET FOREIGN_KEY_CHECKS = 0');
+
+    try {
+        for (const { nombre } of tablas) await db.query(`DELETE FROM ${mysql.escapeId(nombre)}`);
+    } finally {
+        await db.query('SET FOREIGN_KEY_CHECKS = 1');
+    }
+}
+
+/** Prepara la base: reutiliza la conservada si la huella coincide, o la crea desde cero. */
+async function prepararBase() {
+    comprobarDestino();
+
+    const { ficheros, huella } = await leerMigraciones();
+    let db = CONSERVAR ? await reutilizarBase(huella) : null;
+
+    if (db) {
+        await vaciarBase(db);
+    } else {
+        const admin = await mysql.createConnection(conexion);
+
+        try {
+            await admin.query(`DROP DATABASE IF EXISTS ${mysql.escapeId(BASE)}`);
+            await admin.query(`CREATE DATABASE ${mysql.escapeId(BASE)} CHARACTER SET utf8mb4 COLLATE utf8mb4_spanish_ci`);
+        } finally {
+            await admin.end();
+        }
+
+        db = await mysql.createConnection({ ...conexion, database: BASE });
+
+        for (const { sql } of ficheros) await ejecutarMigracion(db, sql);
+
+        await db.query(
+            `CREATE TABLE ${mysql.escapeId(CENTINELA)} (
+                migraciones_sha CHAR(64) NOT NULL,
+                migraciones_total INT UNSIGNED NOT NULL,
+                ultima VARCHAR(255) NOT NULL
+            )`
+        );
+        await db.query(
+            `INSERT INTO ${mysql.escapeId(CENTINELA)} (migraciones_sha, migraciones_total, ultima) VALUES (?, ?, ?)`,
+            [huella.sha, huella.total, huella.ultima]
+        );
+    }
+
+    // Contraseña de prueba generada en el proceso: sin literales de credenciales en el código.
+    // Se inserta por SQL con bcrypt, no por la ruta de alta, así que DC-51 no se aplica aquí.
+    const clave = randomUUID();
+
+    for (const usuario of Object.values(USUARIOS)) {
+        await db.query('INSERT INTO users (id, username, email, password, rol) VALUES (?, ?, ?, ?, ?)', [
+            usuario.id,
+            usuario.username,
+            `${usuario.username}@http.invalid`,
+            await bcrypt.hash(clave, 10),
+            usuario.rol
+        ]);
+    }
+
+    return { db, clave };
+}
+
+/**
+ * Abre el banco: base propia, aplicación real escuchando en un puerto libre y tokens del login.
+ *
+ * Si no puede crear la base, lanza: el banco nunca se omite.
+ *
+ * @returns {Promise<{origen: string, db: object, clave: string, tokens: object, cerrar: Function}>}
+ */
+export async function abrirBancoHttp() {
+    const { db, clave } = await prepararBase();
+
+    Object.assign(process.env, {
+        DB_HOST: conexion.host,
+        DB_PORT: String(conexion.port),
+        DB_USER: conexion.user,
+        DB_PASSWORD: conexion.password,
+        DB_DATABASE: BASE,
+        JWT_SECRET: process.env.JWT_SECRET || randomBytes(32).toString('hex'),
+        JWT_EXPIRATION: process.env.JWT_EXPIRATION || '1h'
+    });
+
+    const { crearApp } = await import('../backend/src/app.mjs');
+    const { closePool } = await import('../backend/src/db/db_connection.mjs');
+
+    const servidor = await new Promise((resolver) => {
+        const enCurso = crearApp().listen(0, () => resolver(enCurso));
+    });
+    const origen = 'http://127.0.0.1:' + servidor.address().port;
+
+    const tokens = {};
+
+    for (const [nombre, usuario] of Object.entries(USUARIOS)) {
+        const respuesta = await fetch(origen + '/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: usuario.username, password: clave })
+        });
+        const cuerpo = await respuesta.json().catch(() => null);
+
+        if (respuesta.status !== 200 || !cuerpo?.token) throw new Error(`El login real de ${nombre} falló con ${respuesta.status}`);
+
+        tokens[nombre] = cuerpo.token;
+    }
+
+    return {
+        origen,
+        db,
+        clave,
+        tokens,
+        /** Cierra servidor, conexiones y pool; borra la base solo con `HTTP_BANCO_CONSERVAR=0`. */
+        async cerrar() {
+            await new Promise((resolver) => {
+                servidor.close(resolver);
+                servidor.closeAllConnections?.();
+            });
+            await closePool();
+            await db.end();
+
+            // Por defecto la base se conserva para la siguiente ejecución; con HTTP_BANCO_CONSERVAR=0
+            // se borra aquí, tras la guarda de destino.
+            if (CONSERVAR) return;
+
+            comprobarDestino();
+
+            const admin = await mysql.createConnection(conexion);
+
+            try {
+                await admin.query(`DROP DATABASE IF EXISTS ${mysql.escapeId(BASE)}`);
+            } finally {
+                await admin.end();
+            }
+        }
+    };
+}
