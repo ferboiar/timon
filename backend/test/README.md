@@ -115,3 +115,17 @@ La prueba fija `process.env.DB_*` y `DB_CONFIG_PATH` sobre un fichero temporal: 
 ## Reparto al editar un pago (F-62)
 
 `repartoPagoEditado.test.mjs` (base `conta_hogar_f62_test`) comprueba que editar fecha e importe de un pago pendiente en la misma petición conserva el importe pedido y reparte solo entre las demás cuotas. No fija importes a mano: siembra dos anticipos idénticos, edita el de referencia conservando la fecha original y usa el resultado real del algoritmo como referencia. Las invariantes generales de suma y redondeo son de F-58 (#116).
+
+## Banco HTTP con usuarios propios (F3)
+
+`httpApi.test.mjs` es el **único** fichero del banco. Levanta la aplicación real (`crearApp()`) sobre una base propia, `conta_hogar_http_test` (la de `TEST_DB_NAME` con el sufijo `_http_test`, siempre acabada en `_test`), la crea desde cero aplicando las 11 migraciones, siembra tres usuarios propios de prueba y hace login real por HTTP con `listen(0)`. Si no puede crear la base, **falla**: no se omite. Se ejecuta con la misma preparación que la suite:
+
+```bash
+node scripts/comprobar-entorno-pruebas.mjs && node --env-file=backend/test/.env.test --test backend/test/httpApi.test.mjs
+```
+
+Un solo fichero porque `node --test` ejecuta los ficheros en paralelo y dos bancos con la misma base chocarían. Las contraseñas se generan en el proceso (`crypto.randomUUID()`) y se insertan por SQL con bcrypt: no pasan por `POST /api/users`, así que la política de DC-51 no se aplica como validación aquí. El arnés vive en `scripts/bancoHttp.mjs` y no en `backend/test/` porque, en Node 20, `node --test` trata como fichero de prueba todo `.js`, `.cjs` y `.mjs` que cuelga de un directorio llamado `test`, subcarpetas incluidas (`lib/internal/test_runner/runner.js` propaga `underTestDir`). Hay precedente de importar desde `scripts/`: `entornoPruebas.test.mjs`, `cifrado.test.mjs` e `iteracion.test.mjs`.
+
+Limitación aceptada: `iter:pruebas` empareja `scripts/*` por nombre base, así que un cambio en `scripts/bancoHttp.mjs` no selecciona `backend/test/httpApi.test.mjs`; es la misma limitación que ya existe con `scripts/comprobar-entorno-pruebas.mjs`. La base y sus eventos se borran al empezar (restos de una ejecución abortada) y al terminar.
+
+Para iterar una mutación sin pagar la creación de la base y las 11 migraciones, `HTTP_BANCO_REUTILIZAR=1` reutiliza `conta_hogar_http_test` si existe y la tabla centinela `banco_http_migraciones` confirma que están todas aplicadas (si el número no coincide, la base se recrea): se omiten `DROP`, `CREATE` y migraciones, se vacían los usuarios y se vuelven a sembrar, y el cierre **no** borra la base. Es solo para eso: sin la variable el banco se crea al empezar y se borra al terminar. Al acabar de iterar, borra `conta_hogar_http_test` a mano o ejecuta una vez sin la variable.
