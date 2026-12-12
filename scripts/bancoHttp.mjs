@@ -9,9 +9,24 @@
  * fichero de prueba todo `.js`, `.cjs` y `.mjs` que cuelga de un directorio llamado `test`,
  * también en subcarpetas.
  *
+ * ## Opción `HTTP_BANCO_CONSERVAR`
+ *
+ * - **Valores**: `0` borra la base al empezar y al terminar. **Cualquier otro valor** —incluido el
+ *   ausente— se trata como el valor por defecto, sin avisar.
+ * - **Por defecto**: `1`, conservar.
+ * - **Efecto con `1`**: `conta_hogar_http_test` se conserva entre ejecuciones. Si existe y la tabla
+ *   centinela `banco_http_migraciones` coincide con las migraciones actuales (sha256 del contenido
+ *   ordenado, número y nombre de la última), se reutiliza: se vacían todas las tablas menos el
+ *   centinela y se resiembran los tres usuarios. Si no coincide, se borra y se recrea. Al cerrar no
+ *   se borra.
+ * - **Cuándo usarla**: siempre, salvo que necesites una base limpia de verdad (`0`).
+ * - **Riesgos**: dos ejecuciones simultáneas sobre la misma base se pisan; los eventos horarios que
+ *   crea la migración 0007 siguen vivos en la base conservada; para borrarla a mano:
+ *   `DROP DATABASE conta_hogar_http_test` con el usuario de pruebas.
+ *
  * @module bancoHttp
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 
 import bcrypt from 'bcrypt';
@@ -31,13 +46,12 @@ export const BASE = (process.env.TEST_DB_NAME ?? 'conta_hogar_test').replace(/_t
 const BASE_PERMITIDA = /^[a-z0-9_]+_http_test$/;
 
 /**
- * Con `HTTP_BANCO_REUTILIZAR=1` la base se conserva entre ejecuciones: sin DROP, sin migraciones y
- * sin borrarla al cerrar. Solo para iterar mutaciones; sin la variable, el comportamiento es el de
- * siempre (se crea al empezar y se borra al terminar).
+ * `HTTP_BANCO_CONSERVAR` (por defecto `1`): con `0` la base se borra al empezar y al terminar; con
+ * cualquier otro valor se conserva y se reutiliza. Los valores y riesgos están en la cabecera.
  */
-const REUTILIZAR = process.env.HTTP_BANCO_REUTILIZAR === '1';
+const CONSERVAR = process.env.HTTP_BANCO_CONSERVAR !== '0';
 
-/** Tabla centinela con el número de migraciones aplicadas; si no coincide, la base se recrea. */
+/** Tabla centinela con la huella de las migraciones aplicadas; si no coincide, la base se recrea. */
 const CENTINELA = 'banco_http_migraciones';
 
 /** Conexión administrativa (sin base) con las credenciales de la suite. */
@@ -85,16 +99,44 @@ async function ejecutarMigracion(db, sql) {
     }
 }
 
+/**
+ * Lee las migraciones en orden y calcula su huella: sha256 del contenido, número y nombre de la
+ * última. La base conservada solo se reutiliza si su centinela guarda esta misma huella.
+ */
+async function leerMigraciones() {
+    const carpeta = new URL('../backend/src/db/migrations/', import.meta.url);
+    const nombres = (await readdir(carpeta)).filter((fichero) => fichero.endsWith('.sql')).sort();
+    const hash = createHash('sha256');
+    const ficheros = [];
 
-/** Devuelve una conexión a la base del banco si ya tiene aplicadas todas las migraciones. */
-async function reutilizarBase(total) {
+    for (const nombre of nombres) {
+        const sql = await readFile(new URL(nombre, carpeta), 'utf8');
+
+        hash.update(`${nombre}\n${sql}\n`);
+        ficheros.push({ nombre, sql });
+    }
+
+    return {
+        ficheros,
+        huella: { sha: hash.digest('hex'), total: nombres.length, ultima: nombres[nombres.length - 1] }
+    };
+}
+
+/** Devuelve una conexión a la base del banco si su centinela coincide con las migraciones actuales. */
+async function reutilizarBase(huella) {
     let db = null;
 
     try {
         db = await mysql.createConnection({ ...conexion, database: BASE });
-        const [filas] = await db.query(`SELECT aplicadas FROM ${mysql.escapeId(CENTINELA)}`);
+        const [filas] = await db.query(`SELECT migraciones_sha, migraciones_total, ultima FROM ${mysql.escapeId(CENTINELA)}`);
+        const fila = filas[0];
+        const coincide =
+            fila &&
+            fila.migraciones_sha === huella.sha &&
+            Number(fila.migraciones_total) === huella.total &&
+            fila.ultima === huella.ultima;
 
-        if (Number(filas[0]?.aplicadas) === total) return db;
+        if (coincide) return db;
     } catch {
         // Sin base o sin centinela: se recrea desde cero.
     }
@@ -104,18 +146,34 @@ async function reutilizarBase(total) {
     return null;
 }
 
-/** Crea la base del banco, aplica las migraciones y siembra los usuarios propios. */
+/** Vacía todas las tablas menos el centinela; las claves foráneas se desactivan solo durante el vaciado. */
+async function vaciarBase(db) {
+    comprobarDestino();
+
+    const [tablas] = await db.query(
+        `SELECT TABLE_NAME AS nombre FROM information_schema.TABLES
+          WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE' AND TABLE_NAME <> ?`,
+        [BASE, CENTINELA]
+    );
+
+    await db.query('SET FOREIGN_KEY_CHECKS = 0');
+
+    try {
+        for (const { nombre } of tablas) await db.query(`DELETE FROM ${mysql.escapeId(nombre)}`);
+    } finally {
+        await db.query('SET FOREIGN_KEY_CHECKS = 1');
+    }
+}
+
+/** Prepara la base: reutiliza la conservada si la huella coincide, o la crea desde cero. */
 async function prepararBase() {
     comprobarDestino();
 
-    const carpeta = new URL('../backend/src/db/migrations/', import.meta.url);
-    const migraciones = (await readdir(carpeta)).filter((fichero) => fichero.endsWith('.sql')).sort();
-    let db = REUTILIZAR ? await reutilizarBase(migraciones.length) : null;
+    const { ficheros, huella } = await leerMigraciones();
+    let db = CONSERVAR ? await reutilizarBase(huella) : null;
 
     if (db) {
-        // atajo: solo vacía `users`; si una ejecución deja filas dependientes, se corre sin
-        // HTTP_BANCO_REUTILIZAR=1 para recrear la base.
-        await db.query('DELETE FROM users');
+        await vaciarBase(db);
     } else {
         const admin = await mysql.createConnection(conexion);
 
@@ -128,12 +186,19 @@ async function prepararBase() {
 
         db = await mysql.createConnection({ ...conexion, database: BASE });
 
-        for (const fichero of migraciones) {
-            await ejecutarMigracion(db, await readFile(new URL(fichero, carpeta), 'utf8'));
-        }
+        for (const { sql } of ficheros) await ejecutarMigracion(db, sql);
 
-        await db.query(`CREATE TABLE ${mysql.escapeId(CENTINELA)} (aplicadas INT UNSIGNED NOT NULL)`);
-        await db.query(`INSERT INTO ${mysql.escapeId(CENTINELA)} (aplicadas) VALUES (?)`, [migraciones.length]);
+        await db.query(
+            `CREATE TABLE ${mysql.escapeId(CENTINELA)} (
+                migraciones_sha CHAR(64) NOT NULL,
+                migraciones_total INT UNSIGNED NOT NULL,
+                ultima VARCHAR(255) NOT NULL
+            )`
+        );
+        await db.query(
+            `INSERT INTO ${mysql.escapeId(CENTINELA)} (migraciones_sha, migraciones_total, ultima) VALUES (?, ?, ?)`,
+            [huella.sha, huella.total, huella.ultima]
+        );
     }
 
     // Contraseña de prueba generada en el proceso: sin literales de credenciales en el código.
@@ -201,7 +266,7 @@ export async function abrirBancoHttp() {
         db,
         clave,
         tokens,
-        /** Cierra servidor, pool y base: sin handles abiertos y sin dejar restos. */
+        /** Cierra servidor, conexiones y pool; borra la base solo con `HTTP_BANCO_CONSERVAR=0`. */
         async cerrar() {
             await new Promise((resolver) => {
                 servidor.close(resolver);
@@ -210,7 +275,9 @@ export async function abrirBancoHttp() {
             await closePool();
             await db.end();
 
-            if (REUTILIZAR) return; // con la variable la base se conserva para la siguiente ejecución
+            // Por defecto la base se conserva para la siguiente ejecución; con HTTP_BANCO_CONSERVAR=0
+            // se borra aquí, tras la guarda de destino.
+            if (CONSERVAR) return;
 
             comprobarDestino();
 
