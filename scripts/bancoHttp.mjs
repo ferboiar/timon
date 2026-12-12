@@ -32,9 +32,11 @@
  * coinciden con lo que hay ahora:
  * - **Migraciones**: sha256 de `nombre + contenido` de los `.sql` en orden, su número y el nombre de
  *   la última.
- * - **Esquema**: sha256 de columnas, índices, rutinas, eventos (incluido su `STATUS`) y disparadores
- *   leídos de `information_schema`; se calcula tras migrar y se recalcula antes de reutilizar, así que
- *   un DDL aplicado por un test obliga a recrear.
+ * - **Esquema**: sha256 de columnas, índices, restricciones (de clave, referencia y comprobación),
+ *   motor y collation de cada tabla, vistas, disparadores y de rutinas y eventos **con su
+ *   definición**, más `SELECT VERSION()`; se calcula tras migrar y se recalcula antes de reutilizar,
+ *   así que un DDL o una redefinición obligan a recrear. Quedan fuera el `DEFINER` y los campos que
+ *   cambian solos (`LAST_EXECUTED`, `CREATED`, `LAST_ALTERED`, `AUTO_INCREMENT`, `TABLE_ROWS`).
  * - **Arnés**: sha256 de este propio fichero, para que un cambio aquí —la rutina de migración, el
  *   collation del `CREATE DATABASE`— también obligue a recrear.
  *
@@ -43,6 +45,9 @@
  *
  * Los eventos que crean las migraciones se dejan **`DISABLED`** tras migrar: el banco no los prueba
  * —los cubre `generacionAnualIntegracion`— y su estado forma parte de la huella del esquema.
+ *
+ * Si la apertura falla a mitad, se cierran el servidor, el pool y la conexión y se relanza el error
+ * original; la base solo se borra en ese camino con `HTTP_BANCO_CONSERVAR=0`.
  *
  * ## Concurrencia
  *
@@ -154,8 +159,20 @@ async function leerMigraciones() {
     };
 }
 
-/** Consultas cuya huella detecta un DDL aplicado por un test (columnas, índices, rutinas, eventos y disparadores). */
+/**
+ * Consultas cuya huella detecta un DDL aplicado por un test o un objeto redefinido.
+ *
+ * `parametros` es cuántos marcadores lleva la consulta: 2 (`BASE`, `CENTINELA`), 1 (`BASE`) o 0.
+ * Fuera quedan a propósito el `DEFINER` y los campos que cambian solos entre lecturas
+ * (`LAST_EXECUTED`, `CREATED`, `LAST_ALTERED`, `AUTO_INCREMENT`, `TABLE_ROWS`).
+ */
 const CONSULTAS_ESQUEMA = {
+    servidor: { parametros: 0, sql: 'SELECT VERSION() AS version' },
+    tablas: {
+        parametros: 2,
+        sql: `SELECT TABLE_NAME, ENGINE, TABLE_COLLATION FROM information_schema.TABLES
+                WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE' AND TABLE_NAME <> ? ORDER BY TABLE_NAME`
+    },
     columnas: {
         parametros: 2,
         sql: `SELECT TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_TYPE, IS_NULLABLE, COALESCE(COLUMN_DEFAULT, '') AS COLUMN_DEFAULT, COLUMN_KEY, EXTRA, COALESCE(COLLATION_NAME, '') AS COLLATION_NAME
@@ -166,13 +183,35 @@ const CONSULTAS_ESQUEMA = {
         sql: `SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME, COALESCE(SUB_PART, 0) AS SUB_PART, INDEX_TYPE
                 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME <> ? ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX`
     },
+    restricciones: {
+        parametros: 2,
+        sql: `SELECT TABLE_NAME, CONSTRAINT_NAME, CONSTRAINT_TYPE FROM information_schema.TABLE_CONSTRAINTS
+                WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME <> ? ORDER BY TABLE_NAME, CONSTRAINT_TYPE, CONSTRAINT_NAME`
+    },
+    referencias: {
+        parametros: 2,
+        sql: `SELECT TABLE_NAME, CONSTRAINT_NAME, REFERENCED_TABLE_NAME, UPDATE_RULE, DELETE_RULE
+                FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME <> ? ORDER BY TABLE_NAME, CONSTRAINT_NAME`
+    },
+    comprobaciones: {
+        parametros: 2,
+        sql: `SELECT TABLE_NAME, CONSTRAINT_NAME, CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS
+                WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME <> ? ORDER BY CONSTRAINT_NAME`
+    },
     rutinas: {
         parametros: 1,
-        sql: `SELECT ROUTINE_NAME, ROUTINE_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ? ORDER BY ROUTINE_NAME, ROUTINE_TYPE`
+        sql: `SELECT ROUTINE_NAME, ROUTINE_TYPE, ROUTINE_DEFINITION FROM information_schema.ROUTINES
+                WHERE ROUTINE_SCHEMA = ? ORDER BY ROUTINE_NAME, ROUTINE_TYPE`
     },
     eventos: {
         parametros: 1,
-        sql: `SELECT EVENT_NAME, STATUS, INTERVAL_VALUE, INTERVAL_FIELD FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ? ORDER BY EVENT_NAME`
+        sql: `SELECT EVENT_NAME, STATUS, INTERVAL_VALUE, INTERVAL_FIELD, EVENT_DEFINITION FROM information_schema.EVENTS
+                WHERE EVENT_SCHEMA = ? ORDER BY EVENT_NAME`
+    },
+    vistas: {
+        parametros: 1,
+        sql: `SELECT TABLE_NAME, VIEW_DEFINITION, CHECK_OPTION, IS_UPDATABLE FROM information_schema.VIEWS
+                WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME`
     },
     disparadores: {
         parametros: 1,
@@ -184,9 +223,10 @@ const CONSULTAS_ESQUEMA = {
 /** Huella del esquema de la base del banco; el centinela queda fuera. */
 async function huellaEsquema(db) {
     const hash = createHash('sha256');
+    const argumentos = { 0: [], 1: [BASE], 2: [BASE, CENTINELA] };
 
     for (const [nombre, { sql, parametros }] of Object.entries(CONSULTAS_ESQUEMA)) {
-        const [filas] = await db.query(sql, parametros === 2 ? [BASE, CENTINELA] : [BASE]);
+        const [filas] = await db.query(sql, argumentos[parametros]);
 
         hash.update(`${nombre}\n`);
 
@@ -262,13 +302,66 @@ async function vaciarBase(db) {
     }
 }
 
-/** Prepara la base: reutiliza la conservada si las tres huellas coinciden, o la crea desde cero. */
+/** Borra la base del banco tras la guarda de destino. */
+async function borrarBase() {
+    comprobarDestino();
+
+    const admin = await mysql.createConnection(conexion);
+
+    try {
+        await admin.query(`DROP DATABASE IF EXISTS ${mysql.escapeId(BASE)}`);
+    } finally {
+        await admin.end();
+    }
+}
+
+/**
+ * Cierra lo que se haya abierto cuando la apertura falla y, con `HTTP_BANCO_CONSERVAR=0`, borra la
+ * base. Nunca oculta el error original: cada cierre avisa si falla y se sigue con el siguiente.
+ */
+async function cerrarTrasError({ servidor = null, cerrarPool = null, db = null } = {}) {
+    const cierres = [
+        ['servidor', () => servidor && new Promise((resolver) => { servidor.close(resolver); servidor.closeAllConnections?.(); })],
+        ['pool', () => cerrarPool && cerrarPool()],
+        ['conexión', () => db && db.end()],
+        ['base', () => !CONSERVAR && borrarBase()]
+    ];
+
+    for (const [nombre, cerrar] of cierres) {
+        try {
+            await cerrar();
+        } catch (error) {
+            console.error(`bancoHttp - cierre tras error (${nombre}): ${error.message}`);
+        }
+    }
+}
+
+/** Prepara la base y cierra lo que se haya abierto si algo falla; vuelve a lanzar el error original. */
 async function prepararBase() {
     comprobarDestino();
 
     const { ficheros, huella } = await leerMigraciones();
     const arnes = await huellaArnes();
+    let db = null;
+
+    try {
+        return await abrirBase({ ficheros, huella, arnes }, (conexionAbierta) => {
+            db = conexionAbierta;
+        });
+    } catch (error) {
+        await cerrarTrasError({ db });
+        throw error;
+    }
+}
+
+/**
+ * Cuerpo de `prepararBase()`: reutiliza la conservada si las tres huellas coinciden, o la crea desde
+ * cero, y siembra los usuarios. `recordar` recibe la conexión en cuanto existe.
+ */
+async function abrirBase({ ficheros, huella, arnes }, recordar) {
     let db = CONSERVAR ? await reutilizarBase({ ...huella, arnes }) : null;
+
+    recordar(db);
 
     if (db) {
         await vaciarBase(db);
@@ -283,6 +376,8 @@ async function prepararBase() {
         }
 
         db = await mysql.createConnection({ ...conexion, database: BASE });
+
+        recordar(db);
 
         for (const { sql } of ficheros) await ejecutarMigracion(db, sql);
 
@@ -328,7 +423,21 @@ async function prepararBase() {
  * @returns {Promise<{origen: string, db: object, clave: string, tokens: object, cerrar: Function}>}
  */
 export async function abrirBancoHttp() {
+    const abierto = { db: null, servidor: null, cerrarPool: null };
+
+    try {
+        return await abrirConApp(abierto);
+    } catch (error) {
+        await cerrarTrasError(abierto);
+        throw error;
+    }
+}
+
+/** Abre base y aplicación y deja en `abierto` lo que haya que cerrar si algo falla a mitad. */
+async function abrirConApp(abierto) {
     const { db, clave } = await prepararBase();
+
+    abierto.db = db;
 
     Object.assign(process.env, {
         DB_HOST: conexion.host,
@@ -341,11 +450,12 @@ export async function abrirBancoHttp() {
     });
 
     const { crearApp } = await import('../backend/src/app.mjs');
-    const { closePool } = await import('../backend/src/db/db_connection.mjs');
 
-    const servidor = await new Promise((resolver) => {
+    ({ closePool: abierto.cerrarPool } = await import('../backend/src/db/db_connection.mjs'));
+
+    const servidor = (abierto.servidor = await new Promise((resolver) => {
         const enCurso = crearApp().listen(0, () => resolver(enCurso));
-    });
+    }));
     const origen = 'http://127.0.0.1:' + servidor.address().port;
 
     const tokens = {};
@@ -374,22 +484,12 @@ export async function abrirBancoHttp() {
                 servidor.close(resolver);
                 servidor.closeAllConnections?.();
             });
-            await closePool();
+            await abierto.cerrarPool();
             await db.end();
 
             // Por defecto la base se conserva para la siguiente ejecución; con HTTP_BANCO_CONSERVAR=0
             // se borra aquí, tras la guarda de destino.
-            if (CONSERVAR) return;
-
-            comprobarDestino();
-
-            const admin = await mysql.createConnection(conexion);
-
-            try {
-                await admin.query(`DROP DATABASE IF EXISTS ${mysql.escapeId(BASE)}`);
-            } finally {
-                await admin.end();
-            }
+            if (!CONSERVAR) await borrarBase();
         }
     };
 }
