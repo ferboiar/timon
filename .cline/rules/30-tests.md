@@ -10,6 +10,8 @@ paths:
 
 - Pruebas destructivas solo contra bases cuyo nombre termina en `_test`, comprobando el destino;
   nunca `conta_hogar`. El sufijo no sustituye la comprobación.
+- Un test o arnés nuevo que cree una base de pruebas con datos inventados no la borra al terminar (DC-82):
+  se conserva y se reutiliza, con opción documentada para no hacerlo; la réplica E2E se borra y los tests existentes no se tocan.
 - Backend: `npm run test:backend:local` (credenciales cifradas de `backend/test/.env.test`, DC-46).
   Sin ese fichero, entrega el comando de `backend/test/README.md` y espera el resumen. No leas
   `.db_connection` para credenciales y no pidas ni escribas contraseñas en claro.

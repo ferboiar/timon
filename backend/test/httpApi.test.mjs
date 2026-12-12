@@ -1,6 +1,7 @@
 // F3: banco HTTP sobre la aplicación real (`crearApp()`) con usuarios propios, en su base
-// `conta_hogar_http_test`. Un solo fichero: `node --test` ejecuta los ficheros en paralelo y dos
-// bancos con la misma base chocarían. El arnés está en `scripts/bancoHttp.mjs`.
+// `conta_hogar_http_test`. Un solo fichero: `node --test` ejecuta los ficheros en paralelo solo si
+// `--test-concurrency` (por defecto `os.availableParallelism() - 1`) es mayor que 1; con 1 van en
+// serie, y dos bancos con la misma base chocarían en el primer caso. Arnés: `scripts/bancoHttp.mjs`.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 

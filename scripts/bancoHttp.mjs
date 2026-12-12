@@ -20,9 +20,35 @@
  *   centinela y se resiembran los tres usuarios. Si no coincide, se borra y se recrea. Al cerrar no
  *   se borra.
  * - **Cuándo usarla**: siempre, salvo que necesites una base limpia de verdad (`0`).
- * - **Riesgos**: dos ejecuciones simultáneas sobre la misma base se pisan; los eventos horarios que
- *   crea la migración 0007 siguen vivos en la base conservada; para borrarla a mano:
+ * - **Riesgos**: dos ejecuciones simultáneas sobre la misma base se pisan; para borrarla a mano:
  *   `DROP DATABASE conta_hogar_http_test` con el usuario de pruebas.
+ *
+ * Cualquier valor distinto de `0` y `1` se sigue tratando como el valor por defecto, pero se **avisa
+ * por stderr** para que no pase inadvertido.
+ *
+ * ## Qué decide que la base conservada sirva
+ *
+ * El centinela `banco_http_migraciones` guarda tres huellas, y la base solo se reutiliza si las tres
+ * coinciden con lo que hay ahora:
+ * - **Migraciones**: sha256 de `nombre + contenido` de los `.sql` en orden, su número y el nombre de
+ *   la última.
+ * - **Esquema**: sha256 de columnas, índices, rutinas, eventos (incluido su `STATUS`) y disparadores
+ *   leídos de `information_schema`; se calcula tras migrar y se recalcula antes de reutilizar, así que
+ *   un DDL aplicado por un test obliga a recrear.
+ * - **Arnés**: sha256 de este propio fichero, para que un cambio aquí —la rutina de migración, el
+ *   collation del `CREATE DATABASE`— también obligue a recrear.
+ *
+ * Al reutilizar se vacían todas las tablas menos el centinela y se reinician sus `AUTO_INCREMENT`
+ * (`TRUNCATE` solo en las que tienen filas o el contador por encima de 1; cuesta ~2 s por tabla).
+ *
+ * Los eventos que crean las migraciones se dejan **`DISABLED`** tras migrar: el banco no los prueba
+ * —los cubre `generacionAnualIntegracion`— y su estado forma parte de la huella del esquema.
+ *
+ * ## Concurrencia
+ *
+ * `node --test` ejecuta los ficheros en paralelo solo si `--test-concurrency` (por defecto
+ * `os.availableParallelism() - 1`) es mayor que 1; con 1 van en serie. Por eso el banco es un único
+ * fichero: dos bancos con la misma base se pisarían en máquinas con más núcleos.
  *
  * @module bancoHttp
  */
@@ -47,9 +73,15 @@ const BASE_PERMITIDA = /^[a-z0-9_]+_http_test$/;
 
 /**
  * `HTTP_BANCO_CONSERVAR` (por defecto `1`): con `0` la base se borra al empezar y al terminar; con
- * cualquier otro valor se conserva y se reutiliza. Los valores y riesgos están en la cabecera.
+ * cualquier otro valor se conserva y se reutiliza. Un valor distinto de `0` y `1` se trata como el
+ * valor por defecto y se avisa por stderr. Los valores y riesgos están en la cabecera.
  */
-const CONSERVAR = process.env.HTTP_BANCO_CONSERVAR !== '0';
+const VALOR_CONSERVAR = process.env.HTTP_BANCO_CONSERVAR;
+const CONSERVAR = VALOR_CONSERVAR !== '0';
+
+if (VALOR_CONSERVAR !== undefined && VALOR_CONSERVAR !== '0' && VALOR_CONSERVAR !== '1') {
+    console.warn(`bancoHttp - HTTP_BANCO_CONSERVAR="${VALOR_CONSERVAR}": se trata como el valor por defecto (1, conservar)`);
+}
 
 /** Tabla centinela con la huella de las migraciones aplicadas; si no coincide, la base se recrea. */
 const CENTINELA = 'banco_http_migraciones';
@@ -122,19 +154,75 @@ async function leerMigraciones() {
     };
 }
 
-/** Devuelve una conexión a la base del banco si su centinela coincide con las migraciones actuales. */
+/** Consultas cuya huella detecta un DDL aplicado por un test (columnas, índices, rutinas, eventos y disparadores). */
+const CONSULTAS_ESQUEMA = {
+    columnas: {
+        parametros: 2,
+        sql: `SELECT TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_TYPE, IS_NULLABLE, COALESCE(COLUMN_DEFAULT, '') AS COLUMN_DEFAULT, COLUMN_KEY, EXTRA, COALESCE(COLLATION_NAME, '') AS COLLATION_NAME
+                FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME <> ? ORDER BY TABLE_NAME, ORDINAL_POSITION`
+    },
+    indices: {
+        parametros: 2,
+        sql: `SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME, COALESCE(SUB_PART, 0) AS SUB_PART, INDEX_TYPE
+                FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME <> ? ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX`
+    },
+    rutinas: {
+        parametros: 1,
+        sql: `SELECT ROUTINE_NAME, ROUTINE_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ? ORDER BY ROUTINE_NAME, ROUTINE_TYPE`
+    },
+    eventos: {
+        parametros: 1,
+        sql: `SELECT EVENT_NAME, STATUS, INTERVAL_VALUE, INTERVAL_FIELD FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ? ORDER BY EVENT_NAME`
+    },
+    disparadores: {
+        parametros: 1,
+        sql: `SELECT TRIGGER_NAME, EVENT_MANIPULATION, EVENT_OBJECT_TABLE, ACTION_TIMING, ACTION_STATEMENT
+                FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ? ORDER BY TRIGGER_NAME`
+    }
+};
+
+/** Huella del esquema de la base del banco; el centinela queda fuera. */
+async function huellaEsquema(db) {
+    const hash = createHash('sha256');
+
+    for (const [nombre, { sql, parametros }] of Object.entries(CONSULTAS_ESQUEMA)) {
+        const [filas] = await db.query(sql, parametros === 2 ? [BASE, CENTINELA] : [BASE]);
+
+        hash.update(`${nombre}\n`);
+
+        for (const fila of filas) hash.update(`${JSON.stringify(fila)}\n`);
+    }
+
+    return hash.digest('hex');
+}
+
+/** Huella del propio arnés: un cambio aquí (collation, rutina de migración) obliga a recrear. */
+async function huellaArnes() {
+    return createHash('sha256').update(await readFile(new URL(import.meta.url), 'utf8')).digest('hex');
+}
+
+/** El banco no prueba los eventos (los cubre `generacionAnualIntegracion`): se dejan apagados. */
+async function desactivarEventos(db) {
+    const [eventos] = await db.query(`SELECT EVENT_NAME AS nombre FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ?`, [BASE]);
+
+    for (const { nombre } of eventos) await db.query(`ALTER EVENT ${mysql.escapeId(nombre)} DISABLE`);
+}
+
+/** Devuelve una conexión a la base del banco si sus tres huellas (migraciones, esquema y arnés) coinciden. */
 async function reutilizarBase(huella) {
     let db = null;
 
     try {
         db = await mysql.createConnection({ ...conexion, database: BASE });
-        const [filas] = await db.query(`SELECT migraciones_sha, migraciones_total, ultima FROM ${mysql.escapeId(CENTINELA)}`);
+        const [filas] = await db.query(`SELECT migraciones_sha, migraciones_total, ultima, esquema_sha, arnes_sha FROM ${mysql.escapeId(CENTINELA)}`);
         const fila = filas[0];
         const coincide =
             fila &&
             fila.migraciones_sha === huella.sha &&
             Number(fila.migraciones_total) === huella.total &&
-            fila.ultima === huella.ultima;
+            fila.ultima === huella.ultima &&
+            fila.esquema_sha === (await huellaEsquema(db)) &&
+            fila.arnes_sha === huella.arnes;
 
         if (coincide) return db;
     } catch {
@@ -146,12 +234,17 @@ async function reutilizarBase(huella) {
     return null;
 }
 
-/** Vacía todas las tablas menos el centinela; las claves foráneas se desactivan solo durante el vaciado. */
+/**
+ * Vacía todas las tablas menos el centinela y reinicia sus `AUTO_INCREMENT`.
+ *
+ * Las claves foráneas se desactivan solo durante el vaciado. Las tablas sin filas y con el contador
+ * ya en 1 no se tocan: `TRUNCATE` cuesta ~2 s por tabla en el servidor de pruebas.
+ */
 async function vaciarBase(db) {
     comprobarDestino();
 
     const [tablas] = await db.query(
-        `SELECT TABLE_NAME AS nombre FROM information_schema.TABLES
+        `SELECT TABLE_NAME AS nombre, AUTO_INCREMENT AS contador FROM information_schema.TABLES
           WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE' AND TABLE_NAME <> ?`,
         [BASE, CENTINELA]
     );
@@ -159,18 +252,23 @@ async function vaciarBase(db) {
     await db.query('SET FOREIGN_KEY_CHECKS = 0');
 
     try {
-        for (const { nombre } of tablas) await db.query(`DELETE FROM ${mysql.escapeId(nombre)}`);
+        for (const { nombre, contador } of tablas) {
+            const [[{ filas }]] = await db.query(`SELECT COUNT(*) AS filas FROM ${mysql.escapeId(nombre)}`);
+
+            if (filas > 0 || Number(contador) > 1) await db.query(`TRUNCATE TABLE ${mysql.escapeId(nombre)}`);
+        }
     } finally {
         await db.query('SET FOREIGN_KEY_CHECKS = 1');
     }
 }
 
-/** Prepara la base: reutiliza la conservada si la huella coincide, o la crea desde cero. */
+/** Prepara la base: reutiliza la conservada si las tres huellas coinciden, o la crea desde cero. */
 async function prepararBase() {
     comprobarDestino();
 
     const { ficheros, huella } = await leerMigraciones();
-    let db = CONSERVAR ? await reutilizarBase(huella) : null;
+    const arnes = await huellaArnes();
+    let db = CONSERVAR ? await reutilizarBase({ ...huella, arnes }) : null;
 
     if (db) {
         await vaciarBase(db);
@@ -188,16 +286,20 @@ async function prepararBase() {
 
         for (const { sql } of ficheros) await ejecutarMigracion(db, sql);
 
+        await desactivarEventos(db);
+
         await db.query(
             `CREATE TABLE ${mysql.escapeId(CENTINELA)} (
                 migraciones_sha CHAR(64) NOT NULL,
                 migraciones_total INT UNSIGNED NOT NULL,
-                ultima VARCHAR(255) NOT NULL
+                ultima VARCHAR(255) NOT NULL,
+                esquema_sha CHAR(64) NOT NULL,
+                arnes_sha CHAR(64) NOT NULL
             )`
         );
         await db.query(
-            `INSERT INTO ${mysql.escapeId(CENTINELA)} (migraciones_sha, migraciones_total, ultima) VALUES (?, ?, ?)`,
-            [huella.sha, huella.total, huella.ultima]
+            `INSERT INTO ${mysql.escapeId(CENTINELA)} (migraciones_sha, migraciones_total, ultima, esquema_sha, arnes_sha) VALUES (?, ?, ?, ?, ?)`,
+            [huella.sha, huella.total, huella.ultima, await huellaEsquema(db), arnes]
         );
     }
 
