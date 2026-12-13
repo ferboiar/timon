@@ -453,8 +453,13 @@ async function abrirConApp(abierto) {
 
     ({ closePool: abierto.cerrarPool } = await import('../backend/src/db/db_connection.mjs'));
 
-    const servidor = (abierto.servidor = await new Promise((resolver) => {
-        const enCurso = crearApp().listen(0, () => resolver(enCurso));
+    const servidor = (abierto.servidor = await new Promise((resolver, rechazar) => {
+        const enCurso = crearApp().listen(0, () => {
+            enCurso.off('error', rechazar);
+            resolver(enCurso);
+        });
+
+        enCurso.once('error', rechazar);
     }));
     const origen = 'http://127.0.0.1:' + servidor.address().port;
 
