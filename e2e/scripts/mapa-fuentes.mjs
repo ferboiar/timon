@@ -158,6 +158,8 @@ export const MAPA_FUENTES = {
     ],
     'tests/autorizacionSubrecursos.spec.mjs': [
         'src/views/pages/ListBills.vue',
+        'src/views/pages/Advances.vue',
+        'src/views/pages/Savings.vue',
         'src/router/index.js',
         'backend/src/middleware/auth.mjs',
         'backend/src/utils/autorizacion.mjs',

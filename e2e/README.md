@@ -36,6 +36,7 @@ chmod 600 .env
 cd e2e
 npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia
 npm run e2e -- --grep categorias   # argumentos para Playwright
+npx playwright test --list         # los 76 tests declarados en 22 ficheros, sin ejecutarlos
 ```
 
 Comprobación previa (obligatoria si el Edge es remoto):
@@ -101,7 +102,7 @@ no se conserva. `E2E_LOG_SERVIDOR` lo publica la propia suite con la ruta del lo
 | `tests/recibosCargaYCapitalizacion.spec.mjs` | Recibos: fallos de carga y capitalización del concepto (U-27, U-29; DC-31, DC-72); un 500 en `GET /api/recibos` al abrir la vista avisa «Error» y deja las tarjetas vacías, un 500 solo de la petición del año anterior al cambiar de año avisa y no conserva las filas del año anterior, y el concepto se ve capitalizado en la tarjeta, en la tabla de inactivos y en el desplegable de cuentas sin cambiar el valor guardado; crea y borra `e2e_u27_rec_…` y una cuenta `e2e_u27_cta_…` |
 | `tests/verificacionesPendientesO10.spec.mjs` | Verificaciones pendientes (O-10): reintento tras un 500 sin mutar el formulario en Ahorros y Anticipos (F-16), 409 al borrar un recibo con cargos pagados (DC-18, DC-21) y ejecución real desde Ajustes con la guarda de base `*_test` (U-13, S-27/S-29); datos `e2e_f16_aho_…`, `e2e_f16_ant_…`, `e2e_pag_rec_…` y `e2e_gen_rec_…` |
 | `tests/autorizacion.spec.mjs` | Autorización: matriz de roles, propiedad, privacidad y rutas de documentación (S-01, S-06, S-12); crea y borra usuarios, cuentas y recibos `e2e_` |
-| `tests/autorizacionSubrecursos.spec.mjs` | Subrecursos: un `limited_user` no edita pagos ni movimientos ajenos usando su propio padre (S-18); permisos mixtos: catálogos legibles y recibo creado (U-18, DC-49); crea y borra datos `e2e_sub_*` |
+| `tests/autorizacionSubrecursos.spec.mjs` | Subrecursos: un `limited_user` no guarda desde la pantalla un pago ni un movimiento ajenos (403, toast de error, importe y saldo sin cambiar; S-18); permisos mixtos: catálogos legibles y recibo creado (U-18, DC-49); crea y borra datos `e2e_sub_*` |
 | `tests/privacidad.spec.mjs` | Privacidad (`es_privado`, F-49, DC-75): el propietario marca y desmarca desde el diálogo en Recibos, Anticipos y Ahorros; el otro user y el reader no ven el registro y el control no existe en el DOM para ellos; el admin sí lo ve y lo cambia en registros ajenos; la API responde 403 `PRIVACIDAD_NO_PERMITIDA`; el candado aparece en las cinco tarjetas de Recibos y en las tablas de Anticipos y Ahorros; DC-30 al activar solo la privacidad; la ayuda se ve con ratón, teclado y clic con un solo tooltip; diálogo completo en 1366×768. Crea y borra datos `e2e_priv_*` |
 | `tests/documentacionVisor.spec.mjs` | Documentación: el diagrama nomnoml se dibuja y se repinta al cambiar de tema (U-24, DC-56), sin datos |
 | `tests/sesionCaducada.spec.mjs` | Sesión caducada: redirección al login con aviso y limpieza de almacenes (S-17, U-16), incluido el interceptor de `apiClient` (S-07), el consumo único del aviso (U-19) y la sesión que se mantiene ante un 500 de verificación (F-56), sin datos |
