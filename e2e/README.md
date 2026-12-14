@@ -165,6 +165,14 @@ Comandos: npm run e2e:validacionUsuarios y npm run e2e:borrados. Los dos declara
 - Los datos de U-22, U-21 y O-10 usan prefijos cortos por el límite de 30 caracteres (`e2e_anual_`, `e2e_mensual_`, `e2e_f45_rec_`, `e2e_f44_rec_`, `e2e_f16_aho_`, `e2e_f16_ant_`, `e2e_dc30_aho_`, `e2e_f44_aho_`, `e2e_pag_rec_`, `e2e_gen_rec_`, `e2e_f39_ant_` y `e2e_f40_ant_`), seguidos de `AAAAMMDD_HHMMSS`. Se crean por API o por la interfaz y se borran por API en `afterEach`; los sucesores anuales de U-13 se borran del año más nuevo al más antiguo.
 - Los datos de U-27 y U-29 usan `e2e_u27_rec_AAAAMMDD_HHMMSS` (26 caracteres, el límite de `recibos.concepto` es 30) y una cuenta `e2e_u27_cta_AAAAMMDD_HHMMSS` (26; `cuentas.nombre` es `varchar(50)`). Se crean por API, se borran por API en `afterEach` y la limpieza comprueba que no quedan restos.
 
+## Dónde buscar las pruebas de API y de utilidades
+
+Las E2E prueban la interfaz: el actor es el navegador. Una comprobación que solo mira lo que responde el servidor, sin una acción de usuario en pantalla, es una prueba de backend y no vive en `e2e/tests`:
+
+- Pruebas de API por HTTP (aplicación real y base propia `*_http_test`): `backend/test/httpApi.test.mjs`, con el arnés en `scripts/bancoHttp.mjs`.
+- Utilidades de esta suite (guarda de bases, preparación de la réplica): `backend/test/basePruebasE2E.test.mjs` y `backend/test/preparaBasePruebas.test.mjs`.
+- Se ejecutan con `npm run test:backend:local` desde la raíz del repositorio, no con `npm run e2e`. El porqué de no usar `e2e/tests/backend/` (Playwright recogería los `*.test.mjs` de su `testDir`) está en `doc/pruebas/e2e.md`.
+
 ## Servidores
 
 - La base **efectiva** se resuelve como en la aplicación (`configuracionEfectiva()` de

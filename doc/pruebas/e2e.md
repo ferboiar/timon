@@ -104,6 +104,17 @@ npx playwright test --list        # los 76 tests declarados en 22 ficheros, sin 
 - Bases desechables: una base creada para una verificación puntual lleva el sufijo **`_test`** (`conta_hogar_dump_test`, `conta_hogar_test`, …) y se elimina al terminar la comprobación. Nunca se usa `conta_hogar` para una prueba destructiva (regla 30-tests). El nombre lo elige `E2E_TEST_DB_NAME` en `e2e/scripts/prepara-base-pruebas.mjs` (por defecto `conta_hogar_test`) y debe terminar en `_test`. El ciclo completo sobre la réplica (`crear`, `migrar <nnnn>`, `estado` y `eliminar`) se ejecuta con `e2e/scripts/replica.mjs` (O-25): la guarda de nombre se aplica antes de leer credenciales, `estado` es de solo lectura y `eliminar` verifica `SCHEMATA = 0`, borra el fichero de credenciales e informa de volcados y puertos.
 - El volcado de `configuracionBd.spec.mjs` es una copia de los datos reales y no pasa por el disco: se queda en memoria y `e)` lo sube con `setInputFiles` (S-27). Los casos que guardan o restauran configuración (`b`, `e`, `g3` y `h3`) y el caso U-13 se omiten si la base en uso no termina en `_test` (`exigirBaseDePrueba`, S-27/S-29) y, si `GET /api/db-config` no devuelve la base, fallan en vez de omitirse; si la pantalla discrepa de la API, el caso se omite con el motivo visible; así que la línea base de omitidos es de 8 sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR` ni `E2E_DB_CONFIG`.
 
+## Dónde buscar las pruebas de API y de utilidades
+
+Las E2E prueban la interfaz: el actor es el navegador. Una comprobación que solo mira lo que responde el servidor, sin una acción de usuario en pantalla, es una prueba de backend y no entra en `e2e/tests`. Criterio de la serie #230: la API solo prepara datos y sesiones, limpia, hace de oráculo tras una acción de interfaz y captura peticiones con `page.on('request')`.
+
+| Qué | Dónde | Se ejecuta con |
+|---|---|---|
+| Pruebas de API por HTTP sobre la aplicación real (`crearApp()`) y una base propia `*_http_test` | `backend/test/httpApi.test.mjs`; arnés en `scripts/bancoHttp.mjs` | `npm run test:backend:local` |
+| Utilidades de la suite E2E: guarda de bases (`e2e/tests/helpers/bases.mjs`) y preparación de la réplica (`e2e/scripts/prepara-base-pruebas.mjs`) | `backend/test/basePruebasE2E.test.mjs` y `backend/test/preparaBasePruebas.test.mjs` | `npm run test:backend:local` |
+
+`backend/test/` es el directorio del ejecutor `node --test` (`npm run test:backend` y `test:backend:local`); `e2e/` es un paquete aparte con Playwright. Un `e2e/tests/backend/` no es viable: Playwright recoge por defecto los ficheros `*.test.mjs` de su `testDir` (`./tests`), así que mezclaría ejecutores, contaría en `npx playwright test --list` y arrancaría servidores y Edge por CDP sin necesidad. El arnés no está en `backend/test/` porque en Node 20 `node --test` trata como prueba todo `.mjs` bajo un directorio llamado `test`. El detalle del banco HTTP está en `backend/test/README.md`.
+
 ## Triage de fallos
 
 - `.last-green.json` (no versionado) guarda la rama, el HEAD y el `sha256` de los ficheros de
