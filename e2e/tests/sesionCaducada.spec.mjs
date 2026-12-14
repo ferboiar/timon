@@ -20,9 +20,9 @@
  * El token se construye en el navegador con `exp` en el pasado: el servidor lo rechaza por
  * firma y por caducidad. No se crea ni se borra ningún dato de la aplicación.
  */
-import { test, expect } from './fixtures.mjs';
+import { test, expect, estadoDePerfil } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { iniciarSesion, tokenDePagina, urlDe } from './helpers/timon.mjs';
+import { tokenDePagina, urlDe } from './helpers/timon.mjs';
 
 const RUTA_PROTEGIDA = '/pages/bills';
 
@@ -49,6 +49,15 @@ async function sembrarSesion(page, almacen) {
         },
         { almacen, token: tokenCaducado() }
     );
+}
+
+/** Deja en localStorage la sesión del administrador de la caché (un login por ejecución, F5). */
+async function entrarComoAdmin(page, conexion) {
+    const { origins } = await estadoDePerfil(conexion, 'ADMIN');
+    const items = origins.flatMap((origen) => origen.localStorage);
+
+    await page.goto(urlDe('/pages/notfound'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.evaluate((datos) => datos.forEach(({ name, value }) => localStorage.setItem(name, value)), items);
 }
 
 /** Estado de los dos almacenes del navegador. */
@@ -134,8 +143,8 @@ test.describe('Autenticación: sesión caducada (S-17)', () => {
         await comprobarCaducidad(page, { exigirAviso: false });
     });
 
-    test('el interceptor de apiClient avisa de la caducidad al recibir un 401 (S-07, U-16)', async ({ paginaAuth: page }) => {
-        await iniciarSesion(page);
+    test('el interceptor de apiClient avisa de la caducidad al recibir un 401 (S-07, U-16)', async ({ paginaAuth: page, conexion }) => {
+        await entrarComoAdmin(page, conexion);
         await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
         await expect(page.getByRole('button', { name: 'Actualizar' })).toBeVisible();
 
@@ -174,8 +183,8 @@ test.describe('Autenticación: sesión caducada (S-17)', () => {
         await expect(aviso).toBeHidden();
     });
 
-    test('un 500 de /api/auth/verify mantiene la sesión y muestra el error', async ({ paginaAuth: page }) => {
-        await iniciarSesion(page);
+    test('un 500 de /api/auth/verify mantiene la sesión y muestra el error', async ({ paginaAuth: page, conexion }) => {
+        await entrarComoAdmin(page, conexion);
 
         const tokenAntes = await tokenDePagina(page);
         expect(tokenAntes).toBeTruthy();
