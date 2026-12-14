@@ -64,7 +64,6 @@ export const MAPA_FUENTES = {
         'backend/src/utils/errorDeNegocio.mjs',
         'backend/src/db/migrations/0001_baseline.sql'
     ],
-    'tests/recibosTrazabilidad.spec.mjs': ['src/views/pages/ListBills.vue', 'src/service/BillService.js', 'backend/src/routes/recibos.mjs', 'backend/src/db/db_utils.mjs', 'backend/src/db/migrations/0006_trazabilidad_y_categoria_unica.sql'],
     'tests/usuariosValidacion.spec.mjs': [
         'src/views/pages/ProfileSettings.vue',
         'src/utils/validacionUsuarios.js',
@@ -159,6 +158,8 @@ export const MAPA_FUENTES = {
     ],
     'tests/autorizacionSubrecursos.spec.mjs': [
         'src/views/pages/ListBills.vue',
+        'src/views/pages/Advances.vue',
+        'src/views/pages/Savings.vue',
         'src/router/index.js',
         'backend/src/middleware/auth.mjs',
         'backend/src/utils/autorizacion.mjs',

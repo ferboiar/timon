@@ -139,18 +139,4 @@ test.describe('Borrados en uso y validación de cuerpos (F-10, F-43)', () => {
         const confirmacion = page.getByRole('dialog', { name: 'Confirmar' });
         if (await confirmacion.isVisible()) await confirmacion.getByRole('button', { name: 'No' }).click();
     });
-
-    test('los cuerpos de borrado inválidos responden 400 antes de la base', async ({ paginaSesion: page }) => {
-        const cuentas = await peticionApi(page, estado.api, { metodo: 'DELETE', ruta: '/api/cuentas', cuerpo: {} });
-        expect(cuentas.status).toBe(400);
-        expect(cuentas.datos?.error).toContain('accounts');
-
-        const ahorros = await peticionApi(page, estado.api, {
-            metodo: 'DELETE',
-            ruta: '/api/ahorros',
-            cuerpo: { savings: ['no-es-un-id'] }
-        });
-        expect(ahorros.status).toBe(400);
-        expect(ahorros.datos?.error).toContain('savings');
-    });
 });

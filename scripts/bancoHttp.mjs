@@ -17,7 +17,7 @@
  * - **Efecto con `1`**: `conta_hogar_http_test` se conserva entre ejecuciones. Si existe y la tabla
  *   centinela `banco_http_migraciones` coincide con las migraciones actuales (sha256 del contenido
  *   ordenado, número y nombre de la última), se reutiliza: se vacían todas las tablas menos el
- *   centinela y se resiembran los tres usuarios. Si no coincide, se borra y se recrea. Al cerrar no
+ *   centinela y se resiembran los seis usuarios descritos abajo. Si no coincide, se borra y se recrea. Al cerrar no
  *   se borra.
  * - **Cuándo usarla**: siempre, salvo que necesites una base limpia de verdad (`0`).
  * - **Riesgos**: dos ejecuciones simultáneas sobre la misma base se pisan; para borrarla a mano:
@@ -25,6 +25,14 @@
  *
  * Cualquier valor distinto de `0` y `1` se sigue tratando como el valor por defecto, pero se **avisa
  * por stderr** para que no pase inadvertido.
+ *
+ * ## Usuarios del banco
+ *
+ * Seis cuentas propias con contraseña generada en el proceso: `http_admin` (admin), `http_usuario`
+ * y `http_victima` (user), `http_limited` (`limited_user`), `http_reader` (`reader`) y `http_mixto`
+ * (user con lectura de presupuestos, ahorros, anticipos y transacciones, y `perm_cuentas` y
+ * `perm_categorias` en `no`, para DC-49/U-18). Los `perm_*` no indicados quedan en `escritura`, el
+ * valor por defecto del esquema; se insertan por SQL con bcrypt y no pasan por la ruta de alta.
  *
  * ## Qué decide que la base conservada sirva
  *
@@ -63,12 +71,35 @@ import { readdir, readFile } from 'node:fs/promises';
 import bcrypt from 'bcrypt';
 import mysql from 'mysql2/promise';
 
-/** Usuarios propios del banco: un administrador, un usuario normal y la víctima de un borrado. */
+/**
+ * Usuarios propios del banco. `limited`, `reader` y `mixto` existen para las filas movidas de F5 y
+ * para U-18/DC-49: `mixto` lee los catálogos compartidos aunque sus `perm_cuentas` y
+ * `perm_categorias` sean `no`.
+ */
 export const USUARIOS = {
     admin: { id: 1, username: 'http_admin', rol: 'admin' },
     usuario: { id: 2, username: 'http_usuario', rol: 'user' },
-    victima: { id: 3, username: 'http_victima', rol: 'user' }
+    victima: { id: 3, username: 'http_victima', rol: 'user' },
+    limited: { id: 4, username: 'http_limited', rol: 'limited_user' },
+    reader: { id: 5, username: 'http_reader', rol: 'reader' },
+    mixto: {
+        id: 6,
+        username: 'http_mixto',
+        rol: 'user',
+        permisos: {
+            perm_recibos: 'escritura',
+            perm_presupuestos: 'lectura',
+            perm_ahorros: 'lectura',
+            perm_anticipos: 'lectura',
+            perm_transacciones: 'lectura',
+            perm_categorias: 'no',
+            perm_cuentas: 'no'
+        }
+    }
 };
+
+/** Columnas `perm_*` que se siembran; las que no indique un usuario quedan en `escritura`. */
+const PERMISOS = ['perm_recibos', 'perm_presupuestos', 'perm_ahorros', 'perm_anticipos', 'perm_transacciones', 'perm_categorias', 'perm_cuentas'];
 
 /** Base del banco: la de la suite con el sufijo `_http_test`, que siempre acaba en `_test`. */
 export const BASE = (process.env.TEST_DB_NAME ?? 'conta_hogar_test').replace(/_test$/, '') + '_http_test';
@@ -403,12 +434,15 @@ async function abrirBase({ ficheros, huella, arnes }, recordar) {
     const clave = randomUUID();
 
     for (const usuario of Object.values(USUARIOS)) {
-        await db.query('INSERT INTO users (id, username, email, password, rol) VALUES (?, ?, ?, ?, ?)', [
+        const permisos = PERMISOS.map((columna) => usuario.permisos?.[columna] ?? 'escritura');
+
+        await db.query(`INSERT INTO users (id, username, email, password, rol, ${PERMISOS.join(', ')}) VALUES (?, ?, ?, ?, ?, ${PERMISOS.map(() => '?').join(', ')})`, [
             usuario.id,
             usuario.username,
             `${usuario.username}@http.invalid`,
             await bcrypt.hash(clave, 10),
-            usuario.rol
+            usuario.rol,
+            ...permisos
         ]);
     }
 

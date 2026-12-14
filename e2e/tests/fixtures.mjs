@@ -113,6 +113,38 @@ async function estadoDe(conexion, estados, clave) {
     return estados[clave];
 }
 
+/** Estado de sesión cacheado de un perfil (F4/F5): un login por perfil y ejecución. */
+export async function estadoDePerfil(conexion, clave) {
+    return estadoDe(conexion, leerSesiones(), clave);
+}
+
+/** Adaptador de la fixture: contexto por perfil; si la página nace en blanco, la lleva al origen. */
+export async function conPerfil(conexion, clave, funcion, opciones = {}) {
+    const storageState = await estadoDePerfil(conexion, clave);
+    const contexto = await conexion.newContext({ viewport: null, baseURL: baseUrl(), storageState, ...opciones });
+    const page = await contexto.newPage();
+
+    if (page.url() === 'about:blank') {
+        await page.goto('/favicon.ico', { waitUntil: 'commit', timeout: 45_000 });
+
+        let token = null;
+
+        try {
+            token = await page.evaluate(() => localStorage.getItem('token'));
+        } catch {
+            // Un documento de imagen puede no exponer localStorage; se usa la página de la app.
+        }
+
+        if (!token) await page.goto('/pages/notfound', { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    }
+
+    try {
+        return await funcion(page);
+    } finally {
+        await contexto.close().catch(() => {});
+    }
+}
+
 export const test = base.extend({
     /** Conexión CDP única por worker. */
     conexion: [

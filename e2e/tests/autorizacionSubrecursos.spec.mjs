@@ -10,14 +10,16 @@
  * - Las cuentas y categorías son compartidas, pero su lectura exige `perm_cuentas` y
  *   `perm_categorias`. `ListBills.vue` carga los catálogos por separado y avisa si fallan,
  *   sin romper la pantalla (U-18).
+ * - La interfaz no oculta los botones de editar un pago (`Advances.vue`) ni un movimiento
+ *   (`Savings.vue`) ajenos: el intento de guardar llega al servidor (403) y la pantalla
+ *   muestra el toast de error sin cambiar el importe ni el saldo (F5, DC-83).
  *
  * Datos: usuarios `e2e_sub_*`, anticipos, pagos, ahorros y movimientos `e2e_sub_*`.
  * Todo se borra con la sesión de administrador en `afterAll`.
  */
-import { test, expect } from './fixtures.mjs';
+import { test, expect, conPerfil } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { iniciarSesion, urlDe } from './helpers/timon.mjs';
-import { baseUrl } from '../scripts/entorno.mjs';
+import { urlDe } from './helpers/timon.mjs';
 
 const dos = (n) => String(n).padStart(2, '0');
 
@@ -32,7 +34,6 @@ const ANIO = String(new Date().getFullYear());
 const FIN = SUFIJO.slice(-6);
 
 const ROLES = {
-    limited: { username: `e2e_sub_limited_${SUFIJO}`, password: `E2e_${FIN}!aB3`, rol: 'limited_user' },
     mixto: { username: `e2e_sub_mixto_${SUFIJO}`, password: `E2e_${FIN}!aB3`, rol: 'user' }
 };
 
@@ -68,21 +69,6 @@ async function peticion(page, { metodo, ruta, cuerpo = null }) {
         },
         { api: estado.api, metodo, ruta, cuerpo }
     );
-}
-
-/** Abre un contexto aislado, inicia sesión con el usuario indicado y ejecuta la función. */
-async function conRol(conexion, usuario, funcion) {
-    const contexto = await conexion.newContext({ viewport: null, baseURL: baseUrl() });
-    const page = await contexto.newPage();
-
-    try {
-        const respuesta = await iniciarSesion(page, { usuario: usuario.username, password: usuario.password });
-        expect(respuesta.status(), `login de ${usuario.rol}`).toBe(200);
-
-        return await funcion(page);
-    } finally {
-        await contexto.close().catch(() => {});
-    }
 }
 
 /** Crea un usuario desde la sesión de administrador, con los permisos indicados. */
@@ -138,7 +124,7 @@ async function crearAnticipo(page, concepto) {
     return fila.id;
 }
 
-/** Crea un pago pendiente y devuelve su id. */
+/** Crea un pago pendiente y devuelve su fila. */
 async function crearPago(page, anticipoId, importe) {
     const cuentaId = await cuentaParaPago(page);
     const alta = await peticion(page, {
@@ -184,7 +170,7 @@ async function crearAhorro(page, concepto) {
     return fila.id;
 }
 
-/** Crea un movimiento y devuelve su id. */
+/** Crea un movimiento y devuelve su fila. */
 async function crearMovimiento(page, ahorroId, importe) {
     const alta = await peticion(page, {
         metodo: 'POST',
@@ -199,6 +185,26 @@ async function crearMovimiento(page, ahorroId, importe) {
     expect(movimientos.datos.length, 'el movimiento debe existir').toBe(1);
 
     return movimientos.datos[0];
+}
+
+/** Fila de la tabla principal que contiene el texto indicado. */
+function filaPorTexto(page, texto) {
+    return page.locator('table tbody tr').filter({ hasText: texto }).first();
+}
+
+/** Fila de expansión con la tabla de pagos o de movimientos del registro indicado. */
+function expansionDe(page, texto) {
+    return page.locator('tr.p-datatable-row-expansion').filter({ hasText: texto }).first();
+}
+
+/** Respuestas de la API a los POST de la ruta indicada que dispara la pantalla. */
+function observarPost(page, ruta) {
+    const respuestas = [];
+    page.on('response', (respuesta) => {
+        if (respuesta.request().method() === 'POST' && new URL(respuesta.url()).pathname === ruta) respuestas.push(respuesta);
+    });
+
+    return respuestas;
 }
 
 test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18)', () => {
@@ -218,7 +224,6 @@ test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18
         const usuarios = await peticion(page, { metodo: 'GET', ruta: '/api/users' });
         expect(usuarios.status, 'la sesión E2E debe ser administradora').toBe(200);
 
-        await crearUsuario(page, ROLES.limited);
         await crearUsuario(page, ROLES.mixto, { perm_recibos: 'escritura', perm_cuentas: 'no', perm_categorias: 'no' });
     });
 
@@ -242,63 +247,8 @@ test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18
         }
     });
 
-    test('limited_user no edita un pago ajeno usando su propio anticipo como padre', async ({ conexion, paginaSesion: pageAdmin }) => {
-        const anticipoAdmin = await crearAnticipo(pageAdmin, nombre('ant_admin'));
-        const pagoAdmin = await crearPago(pageAdmin, anticipoAdmin, 10);
-
-        let intento = null;
-
-        await conRol(conexion, ROLES.limited, async (page) => {
-            const anticipoLimited = await crearAnticipo(page, nombre('ant_limited'));
-            const cuentaId = await cuentaParaPago(page);
-
-            intento = await peticion(page, {
-                metodo: 'POST',
-                ruta: '/api/anticipos/pagos',
-                cuerpo: {
-                    id: pagoAdmin.id,
-                    anticipo_id: anticipoLimited,
-                    importe: 999,
-                    fecha: `${ANIO}-06-30`,
-                    tipo: 'regular',
-                    estado: 'pendiente',
-                    cuenta_destino_id: cuentaId
-                }
-            });
-        });
-
-        expect(intento.status, intento.texto).toBe(403);
-
-        const pagosAdmin = await peticion(pageAdmin, { metodo: 'GET', ruta: `/api/anticipos/${anticipoAdmin}/pagos` });
-        expect(pagosAdmin.status).toBe(200);
-        expect(Number(pagosAdmin.datos[0].importe), 'el pago ajeno no cambia').toBe(Number(pagoAdmin.importe));
-    });
-
-    test('limited_user no edita un movimiento ajeno usando su propio ahorro como padre', async ({ conexion, paginaSesion: pageAdmin }) => {
-        const ahorroAdmin = await crearAhorro(pageAdmin, nombre('aho_admin'));
-        const movimientoAdmin = await crearMovimiento(pageAdmin, ahorroAdmin, 10);
-
-        let intento = null;
-
-        await conRol(conexion, ROLES.limited, async (page) => {
-            const ahorroLimited = await crearAhorro(page, nombre('aho_limited'));
-
-            intento = await peticion(page, {
-                metodo: 'POST',
-                ruta: '/api/ahorros/movimientos',
-                cuerpo: { id: movimientoAdmin.id, ahorro_id: ahorroLimited, importe: 999, fecha: `${ANIO}-06-30`, tipo: 'regular' }
-            });
-        });
-
-        expect(intento.status, intento.texto).toBe(403);
-
-        const movimientosAdmin = await peticion(pageAdmin, { metodo: 'GET', ruta: `/api/ahorros/${ahorroAdmin}/movimientos` });
-        expect(movimientosAdmin.status).toBe(200);
-        expect(Number(movimientosAdmin.datos[0].importe), 'el movimiento ajeno no cambia').toBe(Number(movimientoAdmin.importe));
-    });
-
     test('permisos mixtos: los catálogos compartidos se leen y el recibo se crea (U-18, DC-49)', async ({ conexion }) => {
-        await conRol(conexion, ROLES.mixto, async (page) => {
+        await conPerfil(conexion, 'MIXTO', async (page) => {
             const recibos = await peticion(page, { metodo: 'GET', ruta: `/api/recibos?periodicidad=trimestral&a%C3%B1o=${ANIO}` });
             expect(recibos.status).toBe(200);
 
@@ -342,30 +292,108 @@ test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18
         });
     });
 
-    test('un usuario borrado recibe 401 y no 500 (F-51)', async ({ conexion, paginaSesion: pageAdmin }) => {
-        const usuario = { username: `e2e_sub_borrado_${SUFIJO}`, password: `E2e_${FIN}!aB3`, rol: 'user' };
+    test('un limited_user no guarda el pago ajeno: aviso y el importe no cambia (S-18)', async ({ paginaSesion: pageAdmin, sesiones }) => {
+        const concepto = nombre('ant_ajeno');
+        const anticipo = await crearAnticipo(pageAdmin, concepto);
+        const pago = await crearPago(pageAdmin, anticipo, 10);
 
-        const alta = await peticion(pageAdmin, {
-            metodo: 'POST',
-            ruta: '/api/users',
-            cuerpo: { username: usuario.username, email: `${usuario.username}@e2e.invalid`, password: usuario.password, rol: usuario.rol }
-        });
-        expect(alta.status, alta.texto).toBe(201);
+        const { pagina } = await sesiones.nueva('LIMITED');
+        const respuestas = observarPost(pagina, '/api/anticipos/pagos');
 
-        const id = (await peticion(pageAdmin, { metodo: 'GET', ruta: '/api/users' })).datos?.find((u) => u.username === usuario.username)?.id;
-        expect(id, 'id del usuario temporal').toBeTruthy();
+        await pagina.goto(urlDe('/pages/advances'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
 
-        await conRol(conexion, usuario, async (page) => {
-            expect((await peticion(page, { metodo: 'GET', ruta: '/api/recibos' })).status).toBe(200);
+        const fila = filaPorTexto(pagina, concepto);
+        await expect(fila).toBeVisible({ timeout: 20_000 });
+        await fila.locator('button[aria-expanded]').click();
 
-            const borrado = await peticion(pageAdmin, { metodo: 'DELETE', ruta: '/api/users', cuerpo: { userIds: [id] } });
-            expect(borrado.status, borrado.texto).toBe(200);
+        const filaPago = expansionDe(pagina, concepto).locator('table tbody tr').first();
+        await expect(filaPago).toContainText('10,00', { timeout: 20_000 });
+        await filaPago.locator('button:has(.pi-pencil)').click();
 
-            // F-51: el token sigue siendo válido, pero su usuario ya no existe: 401, no 500
-            const respuesta = await peticion(page, { metodo: 'GET', ruta: '/api/cuentas' });
-            expect(respuesta.status, respuesta.texto).toBe(401);
-            expect(respuesta.datos?.message).toBe('Token inválido o expirado');
-            expect(respuesta.texto).not.toContain('desconocido');
-        });
+        const dialogo = pagina.getByRole('dialog', { name: 'Detalle del pago' });
+        await expect(dialogo).toBeVisible();
+        await dialogo.getByRole('spinbutton').fill('999');
+        // El InputNumber emite el modelo al perder el foco; con eso aparece además el aviso sobre
+        // los botones, que desplaza Guardar: se espera a que el pie esté estable antes de pulsarlo.
+        await dialogo.getByRole('spinbutton').blur();
+        await expect(dialogo.getByText('¡Atención! Al modificar el importe del pago')).toBeVisible();
+        await dialogo.getByRole('button', { name: 'Guardar' }).click();
+
+        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
+        expect(respuestas[0].status(), 'la API debe rechazar la edición del pago ajeno').toBe(403);
+
+        const aviso = pagina.locator('.p-toast-message').filter({ hasText: 'Error al guardar el pago' });
+        await expect(aviso).toBeVisible({ timeout: 20_000 });
+
+        await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(dialogo).toBeHidden();
+
+        // En pantalla, tras recargar: el pago sigue con su importe
+        await pagina.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
+        const filaTras = filaPorTexto(pagina, concepto);
+        await expect(filaTras).toBeVisible({ timeout: 20_000 });
+        await filaTras.locator('button[aria-expanded]').click();
+        await expect(expansionDe(pagina, concepto).locator('table tbody tr').first()).toContainText('10,00', { timeout: 20_000 });
+
+        const pagos = await peticion(pageAdmin, { metodo: 'GET', ruta: `/api/anticipos/${anticipo}/pagos` });
+        expect(pagos.status, pagos.texto).toBe(200);
+        expect(Number(pagos.datos[0].importe), 'el pago ajeno no cambia').toBe(Number(pago.importe));
+    });
+
+    test('un limited_user no guarda un movimiento ajeno: aviso y el saldo no cambia (S-18)', async ({ paginaSesion: pageAdmin, sesiones }) => {
+        const concepto = nombre('aho_ajeno');
+        const ahorro = await crearAhorro(pageAdmin, concepto);
+        const movimiento = await crearMovimiento(pageAdmin, ahorro, 10);
+
+        const { pagina } = await sesiones.nueva('LIMITED');
+        const respuestas = observarPost(pagina, '/api/ahorros/movimientos');
+
+        await pagina.goto(urlDe('/pages/savings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
+
+        const fila = filaPorTexto(pagina, concepto);
+        await expect(fila).toBeVisible({ timeout: 20_000 });
+        await expect(fila, 'la columna Ahorrado muestra el saldo').toContainText('10,00');
+        await fila.locator('button[aria-expanded]').click();
+
+        const filaMovimiento = expansionDe(pagina, concepto).locator('table tbody tr').first();
+        await expect(filaMovimiento).toContainText('10,00', { timeout: 20_000 });
+        await filaMovimiento.locator('button:has(.pi-pencil)').click();
+
+        const dialogo = pagina.getByRole('dialog', { name: 'Detalle del movimiento' });
+        await expect(dialogo).toBeVisible();
+        await dialogo.getByRole('spinbutton').fill('999');
+        // El InputNumber emite el modelo al perder el foco.
+        await dialogo.getByRole('spinbutton').blur();
+        await dialogo.getByRole('button', { name: 'Guardar' }).click();
+
+        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
+        expect(respuestas[0].status(), 'la API debe rechazar la edición del movimiento ajeno').toBe(403);
+
+        // El resumen del toast es solo «Error»: se filtra por el detalle, que nombra el guardado
+        const aviso = pagina.locator('.p-toast-message').filter({ hasText: 'Error al guardar el movimiento' });
+        await expect(aviso).toBeVisible({ timeout: 20_000 });
+
+        await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(dialogo).toBeHidden();
+
+        await pagina.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
+        const filaTras = filaPorTexto(pagina, concepto);
+        await expect(filaTras).toBeVisible({ timeout: 20_000 });
+        await expect(filaTras, 'el saldo no cambia en pantalla').toContainText('10,00');
+        await filaTras.locator('button[aria-expanded]').click();
+        await expect(expansionDe(pagina, concepto).locator('table tbody tr').first()).toContainText('10,00', { timeout: 20_000 });
+
+        const lista = await peticion(pageAdmin, { metodo: 'GET', ruta: '/api/ahorros' });
+        expect(lista.status, lista.texto).toBe(200);
+        const filaAhorro = (lista.datos ?? []).find((filaApi) => filaApi.id === ahorro);
+        expect(Number(filaAhorro?.ahorrado), 'el saldo no cambia').toBe(10);
+
+        const movimientos = await peticion(pageAdmin, { metodo: 'GET', ruta: `/api/ahorros/${ahorro}/movimientos` });
+        expect(movimientos.status, movimientos.texto).toBe(200);
+        expect(Number(movimientos.datos[0].importe), 'el movimiento ajeno no cambia').toBe(Number(movimiento.importe));
     });
 });

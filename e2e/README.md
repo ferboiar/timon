@@ -36,6 +36,7 @@ chmod 600 .env
 cd e2e
 npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia
 npm run e2e -- --grep categorias   # argumentos para Playwright
+npx playwright test --list         # los 76 tests declarados en 22 ficheros, sin ejecutarlos
 ```
 
 Comprobación previa (obligatoria si el Edge es remoto):
@@ -81,7 +82,7 @@ no se conserva. `E2E_LOG_SERVIDOR` lo publica la propia suite con la ruta del lo
 | `scripts/setup.mjs` / `scripts/teardown.mjs` | `globalSetup` y `globalTeardown` de Playwright (entorno y parada ordenada) |
 | `scripts/ultimo-verde.mjs` | Guarda y compara `.last-green.json` para el triage |
 | `scripts/mapa-fuentes.mjs` | Mapa spec → ficheros de Timón que justifican cada aserción |
-| `scripts/lista-specs.mjs` | `npm run e2e:lista`: catálogo de los 23 specs y sus fuentes; falla si falta alguno |
+| `scripts/lista-specs.mjs` | `npm run e2e:lista`: catálogo de los 22 specs y sus fuentes; falla si falta alguno |
 | `scripts/tiempo.mjs` | `conTiempo`: duración de los scripts propios, también cuando fallan |
 | `tests/fixtures.mjs` | Conexión CDP, contexto aislado de auth y contexto de sesión compartida |
 | `tests/helpers/timon.mjs` | `asegurarSesion`, login, navegación y CRUD de categorías |
@@ -101,18 +102,17 @@ no se conserva. `E2E_LOG_SERVIDOR` lo publica la propia suite con la ruta del lo
 | `tests/recibosCargaYCapitalizacion.spec.mjs` | Recibos: fallos de carga y capitalización del concepto (U-27, U-29; DC-31, DC-72); un 500 en `GET /api/recibos` al abrir la vista avisa «Error» y deja las tarjetas vacías, un 500 solo de la petición del año anterior al cambiar de año avisa y no conserva las filas del año anterior, y el concepto se ve capitalizado en la tarjeta, en la tabla de inactivos y en el desplegable de cuentas sin cambiar el valor guardado; crea y borra `e2e_u27_rec_…` y una cuenta `e2e_u27_cta_…` |
 | `tests/verificacionesPendientesO10.spec.mjs` | Verificaciones pendientes (O-10): reintento tras un 500 sin mutar el formulario en Ahorros y Anticipos (F-16), 409 al borrar un recibo con cargos pagados (DC-18, DC-21) y ejecución real desde Ajustes con la guarda de base `*_test` (U-13, S-27/S-29); datos `e2e_f16_aho_…`, `e2e_f16_ant_…`, `e2e_pag_rec_…` y `e2e_gen_rec_…` |
 | `tests/autorizacion.spec.mjs` | Autorización: matriz de roles, propiedad, privacidad y rutas de documentación (S-01, S-06, S-12); crea y borra usuarios, cuentas y recibos `e2e_` |
-| `tests/autorizacionSubrecursos.spec.mjs` | Subrecursos: un `limited_user` no edita pagos ni movimientos ajenos usando su propio padre (S-18); permisos mixtos: catálogos legibles y recibo creado (U-18, DC-49); crea y borra datos `e2e_sub_*` |
+| `tests/autorizacionSubrecursos.spec.mjs` | Subrecursos: un `limited_user` no guarda desde la pantalla un pago ni un movimiento ajenos (403, toast de error, importe y saldo sin cambiar; S-18); permisos mixtos: catálogos legibles y recibo creado (U-18, DC-49); crea y borra datos `e2e_sub_*` |
 | `tests/privacidad.spec.mjs` | Privacidad (`es_privado`, F-49, DC-75): el propietario marca y desmarca desde el diálogo en Recibos, Anticipos y Ahorros; el otro user y el reader no ven el registro y el control no existe en el DOM para ellos; el admin sí lo ve y lo cambia en registros ajenos; la API responde 403 `PRIVACIDAD_NO_PERMITIDA`; el candado aparece en las cinco tarjetas de Recibos y en las tablas de Anticipos y Ahorros; DC-30 al activar solo la privacidad; la ayuda se ve con ratón, teclado y clic con un solo tooltip; diálogo completo en 1366×768. Crea y borra datos `e2e_priv_*` |
 | `tests/documentacionVisor.spec.mjs` | Documentación: el diagrama nomnoml se dibuja y se repinta al cambiar de tema (U-24, DC-56), sin datos |
 | `tests/sesionCaducada.spec.mjs` | Sesión caducada: redirección al login con aviso y limpieza de almacenes (S-17, U-16), incluido el interceptor de `apiClient` (S-07), el consumo único del aviso (U-19) y la sesión que se mantiene ante un 500 de verificación (F-56), sin datos |
 
 ## Specs de la Fase A (F-50, F-42, F-10, F-43)
 
-- tests/recibosTrazabilidad.spec.mjs: un user edita un recibo público del admin; comprueba que propietario_id no cambia, que modificado_por es el user y que updated_at avanza. Usa datos e2e_traz_* y espera más de un segundo entre alta y edición.
 - tests/usuariosValidacion.spec.mjs: la pantalla deshabilita Guardar con correo o contraseña inválidos; la API responde 400; la edición acepta contraseña omitida y valida la que llegue (F-42, DC-51).
 - tests/borradosEnUso.spec.mjs: una categoría y una cuenta usadas por un recibo responden 409 con mensaje de negocio; los cuerpos de borrado inválidos de cuentas y ahorros responden 400 (F-10, F-43).
 
-Comandos: npm run e2e:trazabilidad, npm run e2e:validacionUsuarios y npm run e2e:borrados. Los tres declaran timeout de 180 s y se ejecutan con --repeat-each=2 en la verificación de la Fase A.
+Comandos: npm run e2e:validacionUsuarios y npm run e2e:borrados. Los dos declaran timeout de 180 s y se ejecutan con --repeat-each=2 en la verificación de la Fase A.
 
 ## Aislamiento y sesión
 
