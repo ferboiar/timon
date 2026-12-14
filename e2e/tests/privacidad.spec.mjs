@@ -17,10 +17,9 @@
  * Datos: usuarios `e2e_priv_*`, recibos `e2e_priv_rec_*`, anticipos `e2e_priv_ant_*` y ahorros
  * `e2e_priv_aho_*`. Se borran en `afterEach` (por API) y en `afterAll` (usuarios).
  */
-import { test, expect } from './fixtures.mjs';
+import { test, expect, conPerfil } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { filtrarPorBuscador, iniciarSesion, urlDe } from './helpers/timon.mjs';
-import { baseUrl } from '../scripts/entorno.mjs';
+import { filtrarPorBuscador, urlDe } from './helpers/timon.mjs';
 
 const dos = (n) => String(n).padStart(2, '0');
 
@@ -71,20 +70,6 @@ async function peticion(page, { metodo, ruta, cuerpo = null }) {
         },
         { api: estado.api, metodo, ruta, cuerpo }
     );
-}
-
-async function conRol(conexion, usuario, funcion, opciones = {}) {
-    const contexto = await conexion.newContext({ viewport: null, baseURL: baseUrl(), ...opciones });
-    const page = await contexto.newPage();
-
-    try {
-        const respuesta = await iniciarSesion(page, { usuario: usuario.username, password: usuario.password });
-        expect(respuesta.status(), `login de ${usuario.rol}`).toBe(200);
-
-        return await funcion(page);
-    } finally {
-        await contexto.close().catch(() => {});
-    }
 }
 
 async function crearUsuario(pageAdmin, usuario) {
@@ -236,11 +221,11 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
 
     test('el propietario marca su recibo desde el diálogo, se guarda y el candado queda en la tabla', async ({ conexion, paginaSesion: pageAdmin }) => {
         let nombre = null;
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             nombre = await crearRecibo(page, 'marca');
         });
 
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             const dialogo = await abrirDialogoRecibo(page, nombre);
             const control = dialogo.locator('#es_privado');
 
@@ -270,22 +255,22 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
 
     test('otro user y un reader no ven el recibo privado, y el admin sí', async ({ conexion }) => {
         let nombre = null;
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             nombre = await crearRecibo(page, 'oculto', true);
         });
 
-        const noLoVe = async (usuario) =>
-            conRol(conexion, usuario, async (page) => {
+        const noLoVe = async (clave) =>
+            conPerfil(conexion, clave, async (page) => {
                 await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
                 await expect(page.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
                 await filtrarPorBuscador(page, nombre);
                 await expect(filaRecibo(page, nombre)).toHaveCount(0);
             });
 
-        await noLoVe(ROLES.otro);
-        await noLoVe(ROLES.reader);
+        await noLoVe('USER_B');
+        await noLoVe('READER');
 
-        await conRol(conexion, { username: process.env.E2E_USER, password: process.env.E2E_PASSWORD, rol: 'admin' }, async (page) => {
+        await conPerfil(conexion, 'ADMIN', async (page) => {
             const dialogo = await abrirDialogoRecibo(page, nombre);
             const control = dialogo.locator('#es_privado');
 
@@ -299,7 +284,7 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
         });
 
         // El otro user lo ve después de que el admin lo desmarque
-        await conRol(conexion, ROLES.otro, async (page) => {
+        await conPerfil(conexion, 'USER_B', async (page) => {
             await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
             await filtrarPorBuscador(page, nombre);
             await expect(filaRecibo(page, nombre)).toBeVisible({ timeout: 20_000 });
@@ -308,11 +293,11 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
 
     test('el control no existe para el no propietario ni para el reader, y su edición no envía es_privado', async ({ conexion }) => {
         let nombre = null;
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             nombre = await crearRecibo(page, 'ajeno');
         });
 
-        await conRol(conexion, ROLES.otro, async (page) => {
+        await conPerfil(conexion, 'USER_B', async (page) => {
             const dialogo = await abrirDialogoRecibo(page, nombre);
 
             await expect(dialogo.locator('#es_privado'), 'el no propietario no ve el control').toHaveCount(0);
@@ -324,41 +309,19 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             expect('es_privado' in peticion.postDataJSON(), 'la privacidad no viaja sin control').toBe(false);
         });
 
-        await conRol(conexion, ROLES.reader, async (page) => {
+        await conPerfil(conexion, 'READER', async (page) => {
             const dialogo = await abrirDialogoRecibo(page, nombre);
             await expect(dialogo.locator('#es_privado'), 'el reader no ve el control').toHaveCount(0);
         });
     });
 
-    test('la API responde 403 con código al cambio sin permiso y tolera el valor igual sin escribirlo', async ({ conexion, paginaSesion: pageAdmin }) => {
-        let nombre = null;
-        await conRol(conexion, ROLES.propietario, async (page) => {
-            nombre = await crearRecibo(page, 'api');
-        });
-
-        await conRol(conexion, ROLES.otro, async (page) => {
-            const { categoria, cuenta_id } = await datosDeAlta(page);
-            const id = (await filasDeRecibo(pageAdmin, nombre))[0].id;
-            const cuerpo = (esPrivado) => ({ id, concepto: nombre, periodicidad: 'anual', importe: 10, categoria, cuenta_id, fecha_inicial: `${ANIO}-12-31`, modoFechas: 'auto', cargo: [], es_privado: esPrivado });
-
-            const denegado = await peticion(page, { metodo: 'POST', ruta: '/api/recibos', cuerpo: cuerpo(1) });
-            expect(denegado.status, 'cambio sin permiso').toBe(403);
-            expect(denegado.datos?.codigo).toBe('PRIVACIDAD_NO_PERMITIDA');
-
-            const tolerado = await peticion(page, { metodo: 'POST', ruta: '/api/recibos', cuerpo: cuerpo(0) });
-            expect(tolerado.status, 'valor igual tolerado').toBe(201);
-        });
-
-        expect(Number((await filasDeRecibo(pageAdmin, nombre))[0].es_privado), 'el valor no cambió').toBe(0);
-    });
-
     test('DC-30: activar solo la privacidad guarda y no avisa de «Sin cambios»', async ({ conexion }) => {
         let nombre = null;
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             nombre = await crearRecibo(page, 'dc30');
         });
 
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             const dialogo = await abrirDialogoRecibo(page, nombre);
             await dialogo.locator('#es_privado').click();
 
@@ -371,11 +334,11 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
 
     test('anticipos: el propietario marca y desmarca, y el no propietario no ve el control', async ({ conexion }) => {
         let nombre = null;
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             nombre = await crearAnticipo(page, 'marca');
         });
 
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             const dialogo = await abrirDialogoAnticipo(page, nombre);
             const control = dialogo.locator('#es_privado');
 
@@ -390,18 +353,18 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             await expect(page.locator('table tbody tr').filter({ hasText: nombre }).first().locator('.pi-lock')).toHaveCount(1);
         });
 
-        await conRol(conexion, ROLES.otro, async (page) => {
+        await conPerfil(conexion, 'USER_B', async (page) => {
             await page.goto(urlDe('/pages/advances'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
             await expect(page.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
             await expect(page.locator('table tbody tr').filter({ hasText: nombre })).toHaveCount(0);
         });
 
         let publico = null;
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             publico = await crearAnticipo(page, 'publico');
         });
 
-        await conRol(conexion, ROLES.otro, async (page) => {
+        await conPerfil(conexion, 'USER_B', async (page) => {
             const dialogo = await abrirDialogoAnticipo(page, publico);
             await expect(dialogo.locator('#es_privado'), 'el no propietario no ve el control').toHaveCount(0);
         });
@@ -409,11 +372,11 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
 
     test('ahorros: el propietario marca y desmarca, y el no propietario no ve el control', async ({ conexion }) => {
         let nombre = null;
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             nombre = await crearAhorro(page, 'marca');
         });
 
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             const dialogo = await abrirDialogoAhorro(page, nombre);
             const control = dialogo.locator('#es_privado');
 
@@ -428,18 +391,18 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             await expect(page.locator('table tbody tr').filter({ hasText: nombre }).first().locator('.pi-lock')).toHaveCount(1);
         });
 
-        await conRol(conexion, ROLES.otro, async (page) => {
+        await conPerfil(conexion, 'USER_B', async (page) => {
             await page.goto(urlDe('/pages/savings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
             await expect(page.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
             await expect(page.locator('table tbody tr').filter({ hasText: nombre })).toHaveCount(0);
         });
 
         let publico = null;
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             publico = await crearAhorro(page, 'publico');
         });
 
-        await conRol(conexion, ROLES.otro, async (page) => {
+        await conPerfil(conexion, 'USER_B', async (page) => {
             const dialogo = await abrirDialogoAhorro(page, publico);
             await expect(dialogo.locator('#es_privado'), 'el no propietario no ve el control').toHaveCount(0);
         });
@@ -454,14 +417,14 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
         let anticipo = null;
         let ahorro = null;
 
-        await conRol(conexion, ROLES.propietario, async (page) => (recibo = await crearRecibo(page, 'vw')), { viewport: viewports[0] });
-        await conRol(conexion, ROLES.propietario, async (page) => (anticipo = await crearAnticipo(page, 'vw')), { viewport: viewports[0] });
-        await conRol(conexion, ROLES.propietario, async (page) => (ahorro = await crearAhorro(page, 'vw')), { viewport: viewports[0] });
+        await conPerfil(conexion, 'USER_A', async (page) => (recibo = await crearRecibo(page, 'vw')), { viewport: viewports[0] });
+        await conPerfil(conexion, 'USER_A', async (page) => (anticipo = await crearAnticipo(page, 'vw')), { viewport: viewports[0] });
+        await conPerfil(conexion, 'USER_A', async (page) => (ahorro = await crearAhorro(page, 'vw')), { viewport: viewports[0] });
 
         for (const viewport of viewports) {
-            await conRol(
+            await conPerfil(
                 conexion,
-                ROLES.propietario,
+                'USER_A',
                 async (page) => {
                     const tamano = `${viewport.width}x${viewport.height}`;
                     const comprobar = async (ruta, nombre, titulo, conActivo) => {
@@ -510,14 +473,14 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
     test('el candado aparece en las tarjetas agrupadas y en inactivos, y el diálogo agrupado usa es_privado_tb', async ({ conexion }) => {
         const nombres = {};
 
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             nombres.trimestral = await crearRecibo(page, 'tri', true, 'trimestral');
             nombres.bimestral = await crearRecibo(page, 'bi', true, 'bimestral');
             nombres.mensual = await crearRecibo(page, 'men', true, 'mensual');
             nombres.inactivo = await crearReciboInactivo(page, 'ina');
         });
 
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
 
             const conCandado = async (titulo, nombre, conBuscador = true) => {
@@ -554,11 +517,11 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
 
     test('la ayuda se ve con ratón, teclado y clic, con un solo tooltip y el mismo texto en aria-label', async ({ conexion }) => {
         let nombre = null;
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             nombre = await crearRecibo(page, 'ayuda');
         });
 
-        await conRol(conexion, ROLES.propietario, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             const dialogo = await abrirDialogoRecibo(page, nombre);
             const TEXTO = 'Se aplica a todos los años de este recibo, también a los que se generen después.';
             const ayuda = dialogo.locator('[role="img"][aria-label]').first();

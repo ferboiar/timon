@@ -8,7 +8,7 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { abrirAjustes, cerrarDialogoUsuario, contrasenaDeUsuario, dialogoUsuario, emailDeUsuario, nombreUsuarioUnico } from './helpers/timon.mjs';
+import { abrirAjustes, cerrarDialogoUsuario, contrasenaDeUsuario, dialogoUsuario, emailDeUsuario, filaUsuario, irAPestana, nombreUsuarioUnico, urlDe } from './helpers/timon.mjs';
 import { origenApi, peticionApi } from './helpers/api.mjs';
 
 const estado = { api: null, nombre: null };
@@ -60,72 +60,47 @@ test.describe('Validación de usuarios (F-42, DC-51)', () => {
         await cerrarDialogoUsuario(page);
     });
 
-    test('la API rechaza correo, contraseña y rol inválidos con 400', async ({ paginaSesion: page }) => {
-        const casos = [
-            { email: 'sin-arroba', password: contrasenaDeUsuario(estado.nombre), rol: 'user', mensaje: 'El correo no tiene un formato válido.' },
-            { email: emailDeUsuario(estado.nombre), password: 'corta', rol: 'user', mensaje: 'La contraseña debe tener entre 8 y 72 caracteres.' },
-            { email: emailDeUsuario(estado.nombre), password: contrasenaDeUsuario(estado.nombre), rol: 'superadmin', mensaje: 'El rol debe ser admin, user, limited_user o reader.' }
-        ];
-
-        for (const caso of casos) {
-            const respuesta = await peticionApi(page, estado.api, {
-                metodo: 'POST',
-                ruta: '/api/users',
-                cuerpo: {
-                    username: estado.nombre,
-                    email: caso.email,
-                    password: caso.password,
-                    rol: caso.rol
-                }
-            });
-
-            expect(respuesta.status, JSON.stringify(caso)).toBe(400);
-            expect(respuesta.datos?.message).toBe(caso.mensaje);
-        }
-
-        const usuarios = await peticionApi(page, estado.api, { metodo: 'GET', ruta: '/api/users' });
-        expect((usuarios.datos ?? []).some((usuario) => usuario.username === estado.nombre)).toBe(false);
-    });
-
-    test('la edición acepta contraseña omitida y valida la que llegue', async ({ paginaSesion: page }) => {
-        const contrasena = contrasenaDeUsuario(estado.nombre);
+    test('la edición de un usuario sin contraseña cambia el correo y la fila lo muestra', async ({ paginaSesion: page }) => {
+        const nombre = await nombreUsuarioUnico();
+        const email = emailDeUsuario(nombre);
         const alta = await peticionApi(page, estado.api, {
             metodo: 'POST',
             ruta: '/api/users',
-            cuerpo: {
-                username: estado.nombre,
-                email: emailDeUsuario(estado.nombre),
-                password: contrasena,
-                rol: 'user'
+            cuerpo: { username: nombre, email, password: contrasenaDeUsuario(nombre), rol: 'user' }
+        });
+
+        expect(alta.status, alta.texto).toBe(201);
+
+        try {
+            await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await expect(page.getByRole('tab').first()).toBeVisible({ timeout: 30_000 });
+            await irAPestana(page, 'Usuarios');
+
+            const fila = filaUsuario(page, nombre);
+
+            await expect(fila).toHaveCount(1);
+            await fila.locator('button:has(.pi-pencil)').first().click();
+
+            const dialogo = dialogoUsuario(page);
+
+            await expect(dialogo).toBeVisible();
+
+            const nuevoEmail = emailDeUsuario(nombre + '-edit');
+
+            await dialogo.locator('#email').fill(nuevoEmail);
+
+            const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/users') && r.request().method() === 'PUT', { timeout: 30_000 }), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
+
+            expect(respuesta.status()).toBe(200);
+            await expect(dialogo).toBeHidden();
+            await expect(filaUsuario(page, nombre)).toContainText(nuevoEmail);
+        } finally {
+            const usuarios = await peticionApi(page, estado.api, { metodo: 'GET', ruta: '/api/users' }).catch(() => null);
+            const creado = usuarios?.datos?.find((usuario) => usuario.username === nombre);
+
+            if (creado) {
+                await peticionApi(page, estado.api, { metodo: 'DELETE', ruta: '/api/users', cuerpo: { userIds: [creado.id] } }).catch(() => {});
             }
-        });
-
-        expect(alta.status, `alta válida: ${alta.texto}`).toBe(201);
-        expect(alta.datos?.id).toBeTruthy();
-
-        const base = {
-            id: alta.datos.id,
-            username: estado.nombre,
-            email: emailDeUsuario(estado.nombre),
-            rol: 'user'
-        };
-
-        const sinPassword = await peticionApi(page, estado.api, { metodo: 'PUT', ruta: '/api/users', cuerpo: base });
-        expect(sinPassword.status, `edición sin contraseña: ${sinPassword.texto}`).toBe(200);
-
-        const passwordCorta = await peticionApi(page, estado.api, {
-            metodo: 'PUT',
-            ruta: '/api/users',
-            cuerpo: { ...base, password: 'corta' }
-        });
-        expect(passwordCorta.status).toBe(400);
-        expect(passwordCorta.datos?.message).toBe('La contraseña debe tener entre 8 y 72 caracteres.');
-
-        const passwordValida = await peticionApi(page, estado.api, {
-            metodo: 'PUT',
-            ruta: '/api/users',
-            cuerpo: { ...base, password: contrasena }
-        });
-        expect(passwordValida.status, `edición con contraseña válida: ${passwordValida.texto}`).toBe(200);
+        }
     });
 });

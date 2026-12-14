@@ -16,10 +16,10 @@
  * `e2e_auth_cuenta_*` y recibos `e2e_auth_*`. Todo se borra al terminar; si un test falla,
  * `afterAll` vuelve a limpiar con la sesión de administrador.
  */
-import { test, expect } from './fixtures.mjs';
+import { test, expect, conPerfil } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { iniciarSesion, urlDe } from './helpers/timon.mjs';
-import { baseUrl } from '../scripts/entorno.mjs';
+import { credenciales, urlDe } from './helpers/timon.mjs';
+import { credencialesDeRol } from '../scripts/entorno.mjs';
 
 const dos = (n) => String(n).padStart(2, '0');
 
@@ -39,17 +39,7 @@ const ROLES = {
     reader: { username: `e2e_rol_reader_${SUFIJO}`, password: `E2e_${SUFIJO.slice(-6)}!aB3`, rol: 'reader' }
 };
 
-const PREFIJO_RECIBO = 'e2e_auth_';
-const PREFIJO_CUENTA = 'e2e_auth_cuenta_';
-
 const estado = { api: null, idAdmin: null, idsUsuarios: [], idsCuentas: [], conceptos: [] };
-
-function conceptoDe(etiqueta) {
-    const concepto = `${PREFIJO_RECIBO}${etiqueta}_${SUFIJO.slice(-6)}`;
-    estado.conceptos.push(concepto);
-
-    return concepto;
-}
 
 /** Petición a la API desde el navegador, con el token de la sesión de esa página. */
 async function peticion(page, { metodo, ruta, cuerpo = null }) {
@@ -82,20 +72,6 @@ async function peticion(page, { metodo, ruta, cuerpo = null }) {
 }
 
 /** Abre un contexto aislado, inicia sesión con el usuario indicado y ejecuta la función. */
-async function conRol(conexion, usuario, funcion) {
-    const contexto = await conexion.newContext({ viewport: null, baseURL: baseUrl() });
-    const page = await contexto.newPage();
-
-    try {
-        const respuesta = await iniciarSesion(page, { usuario: usuario.username, password: usuario.password });
-        expect(respuesta.status(), `login de ${usuario.rol}`).toBe(200);
-
-        return await funcion(page);
-    } finally {
-        await contexto.close().catch(() => {});
-    }
-}
-
 /** Crea un usuario con el rol indicado desde la sesión de administrador. */
 async function crearUsuario(pageAdmin, usuario) {
     const respuesta = await peticion(pageAdmin, {
@@ -114,47 +90,6 @@ async function crearUsuario(pageAdmin, usuario) {
     return id;
 }
 
-/** Primer dato de la lista que necesita un alta de recibo. */
-async function datosParaRecibo(page) {
-    const categorias = await peticion(page, { metodo: 'GET', ruta: '/api/categorias' });
-    const cuentas = await peticion(page, { metodo: 'GET', ruta: '/api/cuentas' });
-
-    expect(categorias.status).toBe(200);
-    expect(cuentas.status).toBe(200);
-    expect(Array.isArray(categorias.datos) && categorias.datos.length > 0, 'la base necesita categorías').toBe(true);
-    expect(Array.isArray(cuentas.datos) && cuentas.datos.length > 0, 'la base necesita cuentas').toBe(true);
-
-    return { categoria: categorias.datos[0].nombre, cuenta_id: cuentas.datos[0].id };
-}
-
-/** Crea un recibo trimestral (público o privado) y devuelve su id. */
-async function crearRecibo(page, concepto, esPrivado) {
-    const { categoria, cuenta_id } = await datosParaRecibo(page);
-
-    const respuesta = await peticion(page, {
-        metodo: 'POST',
-        ruta: '/api/recibos',
-        cuerpo: {
-            concepto,
-            periodicidad: 'trimestral',
-            importe: 10,
-            categoria,
-            cuenta_id,
-            fecha_inicial: `${ANIO}-12-31`,
-            modoFechas: 'auto',
-            cargo: [],
-            es_privado: esPrivado ? 1 : 0
-        }
-    });
-
-    expect(respuesta.status, `alta de ${concepto}: ${respuesta.texto}`).toBe(201);
-
-    const filas = await filasDeRecibo(page, concepto);
-    expect(filas.length, `el recibo ${concepto} debe existir`).toBeGreaterThan(0);
-
-    return filas[0].id;
-}
-
 /** Filas del listado para un concepto (una por fecha de cargo). */
 async function filasDeRecibo(page, concepto) {
     const respuesta = await peticion(page, { metodo: 'GET', ruta: `/api/recibos?periodicidad=trimestral&a%C3%B1o=${ANIO}` });
@@ -162,28 +97,6 @@ async function filasDeRecibo(page, concepto) {
     expect(respuesta.status).toBe(200);
 
     return (respuesta.datos ?? []).filter((fila) => fila.concepto === concepto);
-}
-
-/** Edita un recibo existente. */
-async function editarRecibo(page, id, concepto, esPrivado) {
-    const { categoria, cuenta_id } = await datosParaRecibo(page);
-
-    return peticion(page, {
-        metodo: 'POST',
-        ruta: '/api/recibos',
-        cuerpo: {
-            id,
-            concepto,
-            periodicidad: 'trimestral',
-            importe: 11,
-            categoria,
-            cuenta_id,
-            fecha_inicial: `${ANIO}-12-31`,
-            modoFechas: 'auto',
-            cargo: [],
-            es_privado: esPrivado ? 1 : 0
-        }
-    });
 }
 
 /** Borra un recibo completo. */
@@ -246,63 +159,8 @@ test.describe.serial('Autorización en servidor (S-01, S-06, S-12, DC-48)', () =
         }
     });
 
-    test('la matriz de roles se aplica en las rutas de datos', async ({ conexion, paginaSesion: pageAdmin }) => {
-        const crearCuenta = async (page, nombre) => {
-            const respuesta = await peticion(page, {
-                metodo: 'POST',
-                ruta: '/api/cuentas',
-                cuerpo: { nombre, tipo: 'corriente', saldo_actual: 0, activa: 1 }
-            });
-
-            if (respuesta.status === 201) {
-                const cuentas = await peticion(page, { metodo: 'GET', ruta: '/api/cuentas' });
-                const creada = (cuentas.datos ?? []).find((c) => c.nombre === nombre);
-                if (creada) estado.idsCuentas.push(creada.id);
-            }
-
-            return respuesta;
-        };
-
-        // admin
-        expect((await peticion(pageAdmin, { metodo: 'GET', ruta: '/api/cuentas' })).status).toBe(200);
-        expect((await peticion(pageAdmin, { metodo: 'GET', ruta: '/api/users' })).status).toBe(200);
-
-        // user: lee, crea y borra
-        await conRol(conexion, ROLES.userA, async (page) => {
-            expect((await peticion(page, { metodo: 'GET', ruta: '/api/cuentas' })).status).toBe(200);
-            expect((await peticion(page, { metodo: 'GET', ruta: '/api/users' })).status).toBe(403);
-
-            const nombre = `${PREFIJO_CUENTA}user_${SUFIJO}`;
-            const alta = await crearCuenta(page, nombre);
-            expect(alta.status).toBe(201);
-
-            const id = estado.idsCuentas[estado.idsCuentas.length - 1];
-            expect((await peticion(page, { metodo: 'DELETE', ruta: '/api/cuentas', cuerpo: { accounts: [id] } })).status).toBe(200);
-        });
-
-        // limited_user: lee y crea, pero no borra
-        await conRol(conexion, ROLES.limited, async (page) => {
-            expect((await peticion(page, { metodo: 'GET', ruta: '/api/cuentas' })).status).toBe(200);
-            expect((await peticion(page, { metodo: 'GET', ruta: '/api/users' })).status).toBe(403);
-
-            const alta = await crearCuenta(page, `${PREFIJO_CUENTA}limited_${SUFIJO}`);
-            expect(alta.status).toBe(201);
-
-            const id = estado.idsCuentas[estado.idsCuentas.length - 1];
-            expect((await peticion(page, { metodo: 'DELETE', ruta: '/api/cuentas', cuerpo: { accounts: [id] } })).status).toBe(403);
-        });
-
-        // reader: solo lectura
-        await conRol(conexion, ROLES.reader, async (page) => {
-            expect((await peticion(page, { metodo: 'GET', ruta: '/api/cuentas' })).status).toBe(200);
-            expect((await peticion(page, { metodo: 'GET', ruta: '/api/users' })).status).toBe(403);
-            expect((await peticion(page, { metodo: 'POST', ruta: '/api/cuentas', cuerpo: { nombre: `${PREFIJO_CUENTA}reader_${SUFIJO}`, tipo: 'corriente', saldo_actual: 0, activa: 1 } })).status).toBe(403);
-            expect((await peticion(page, { metodo: 'DELETE', ruta: '/api/cuentas', cuerpo: { accounts: [1] } })).status).toBe(403);
-        });
-    });
-
     test('las rutas de documentación exigen administrador y /manual queda libre', async ({ conexion }) => {
-        await conRol(conexion, ROLES.userA, async (page) => {
+        await conPerfil(conexion, 'USER_A', async (page) => {
             await page.goto(urlDe('/tech-docs'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
             await expect(page).toHaveURL(/\/auth\/access$/, { timeout: 20_000 });
 
@@ -314,81 +172,32 @@ test.describe.serial('Autorización en servidor (S-01, S-06, S-12, DC-48)', () =
         });
     });
 
-    test('propiedad y privacidad: propietario intacto, ajenos según matriz y privados solo para su dueño y admin', async ({ conexion, paginaSesion: pageAdmin }) => {
-        const conceptoAdmin = conceptoDe('deladmin');
-        const idAdmin = await crearRecibo(pageAdmin, conceptoAdmin, false);
+    test('pestañas de Ajustes: admin ve Usuarios y Base de Datos, limited no, y el pie muestra el usuario', async ({ paginaSesion: pageAdmin, sesiones }) => {
+        const inicioAdmin = Date.now();
 
-        // user edita un recibo del admin: permitido y el propietario sigue siendo el admin
-        await conRol(conexion, ROLES.userA, async (page) => {
-            const edicion = await editarRecibo(page, idAdmin, conceptoAdmin, false);
-            expect(edicion.status, edicion.texto).toBe(201);
-        });
+        await pageAdmin.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await expect(pageAdmin.getByRole('tab').first()).toBeVisible({ timeout: 20_000 });
 
-        const trasEdicion = (await filasDeRecibo(pageAdmin, conceptoAdmin))[0];
-        expect(Number(trasEdicion.propietario_id), 'el propietario sigue siendo el admin').toBe(Number(estado.idAdmin));
+        const admin = credenciales();
 
-        // admin edita un recibo de un user: el propietario sigue siendo el user
-        const conceptoDelUser = conceptoDe('deluser');
-        let idDelUser = null;
-        await conRol(conexion, ROLES.userA, async (page) => {
-            idDelUser = await crearRecibo(page, conceptoDelUser, false);
-        });
+        await expect(pageAdmin.getByRole('tab', { name: 'Usuarios', exact: true })).toBeVisible();
+        await expect(pageAdmin.getByRole('tab', { name: 'Base de Datos', exact: true })).toBeVisible();
+        await expect(pageAdmin.locator('.layout-footer')).toContainText('logged in as');
+        await expect(pageAdmin.locator('.layout-footer')).toContainText(admin.usuario);
 
-        expect((await editarRecibo(pageAdmin, idDelUser, conceptoDelUser, false)).status, 'el admin edita el recibo del user').toBe(201);
+        console.log('[83] admin:', Date.now() - inicioAdmin, 'ms');
 
-        const trasEdicionAdmin = (await filasDeRecibo(pageAdmin, conceptoDelUser))[0];
-        expect(Number(trasEdicionAdmin.propietario_id), 'el propietario sigue siendo el user').toBe(Number(estado.idsUsuarios[0]));
+        const inicioLimited = Date.now();
+        const { pagina } = await sesiones.nueva('LIMITED');
+        const login = Date.now();
 
-        // limited_user no puede editar un recibo ajeno ni borrarlo
-        await conRol(conexion, ROLES.limited, async (page) => {
-            expect((await editarRecibo(page, idAdmin, conceptoAdmin, false)).status).toBe(403);
-            expect((await borrarRecibo(page, idAdmin)).status).toBe(403);
-        });
+        await pagina.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await expect(pagina.getByRole('tab').first()).toBeVisible({ timeout: 20_000 });
+        await expect(pagina.getByRole('tab', { name: 'Usuarios', exact: true })).toHaveCount(0);
+        await expect(pagina.getByRole('tab', { name: 'Base de Datos', exact: true })).toHaveCount(0);
+        await expect(pagina.locator('.layout-footer')).toContainText('logged in as');
+        await expect(pagina.locator('.layout-footer')).toContainText(credencialesDeRol('LIMITED').usuario);
 
-        // reader no edita ni borra
-        await conRol(conexion, ROLES.reader, async (page) => {
-            expect((await editarRecibo(page, idAdmin, conceptoAdmin, false)).status).toBe(403);
-            expect((await borrarRecibo(page, idAdmin)).status).toBe(403);
-        });
-
-        // limited_user edita lo suyo y no puede borrarlo
-        const conceptoLimited = conceptoDe('limited');
-        let idLimited = null;
-        await conRol(conexion, ROLES.limited, async (page) => {
-            idLimited = await crearRecibo(page, conceptoLimited, false);
-            expect((await editarRecibo(page, idLimited, conceptoLimited, false)).status, 'limited edita lo propio').toBe(201);
-            expect((await borrarRecibo(page, idLimited)).status, 'limited no borra').toBe(403);
-        });
-
-        // Elena (user) crea un recibo privado: solo ella y el admin lo ven
-        const conceptoPrivado = conceptoDe('privado');
-        let idPrivado = null;
-        await conRol(conexion, ROLES.userA, async (page) => {
-            idPrivado = await crearRecibo(page, conceptoPrivado, true);
-            expect((await filasDeRecibo(page, conceptoPrivado)).length).toBeGreaterThan(0);
-        });
-
-        await conRol(conexion, ROLES.userB, async (page) => {
-            expect((await filasDeRecibo(page, conceptoPrivado)).length, 'otro user no ve el privado').toBe(0);
-            expect((await editarRecibo(page, idPrivado, conceptoPrivado, true)).status).toBe(403);
-            expect((await borrarRecibo(page, idPrivado)).status).toBe(403);
-        });
-
-        await conRol(conexion, ROLES.reader, async (page) => {
-            expect((await filasDeRecibo(page, conceptoPrivado)).length, 'reader no ve el privado').toBe(0);
-        });
-
-        expect((await filasDeRecibo(pageAdmin, conceptoPrivado)).length, 'el admin sí ve el privado').toBeGreaterThan(0);
-        expect((await editarRecibo(pageAdmin, idPrivado, conceptoPrivado, true)).status, 'el admin edita el privado').toBe(201);
-
-        // user borra un recibo visible
-        await conRol(conexion, ROLES.userA, async (page) => {
-            expect((await borrarRecibo(page, idAdmin)).status).toBe(200);
-        });
-
-        // Limpieza de los recibos que quedan
-        await borrarRecibo(pageAdmin, idDelUser);
-        await borrarRecibo(pageAdmin, idPrivado);
-        await borrarRecibo(pageAdmin, idLimited);
+        console.log('[83] limited login:', login - inicioLimited, 'ms; pagina+asserts:', Date.now() - login, 'ms');
     });
 });

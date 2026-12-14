@@ -64,7 +64,6 @@ export const MAPA_FUENTES = {
         'backend/src/utils/errorDeNegocio.mjs',
         'backend/src/db/migrations/0001_baseline.sql'
     ],
-    'tests/recibosTrazabilidad.spec.mjs': ['src/views/pages/ListBills.vue', 'src/service/BillService.js', 'backend/src/routes/recibos.mjs', 'backend/src/db/db_utils.mjs', 'backend/src/db/migrations/0006_trazabilidad_y_categoria_unica.sql'],
     'tests/usuariosValidacion.spec.mjs': [
         'src/views/pages/ProfileSettings.vue',
         'src/utils/validacionUsuarios.js',
