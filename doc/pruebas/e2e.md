@@ -22,8 +22,8 @@ del despliegue.
 | `tests/recibosCargaYCapitalizacion.spec.mjs` | Recibos: un fallo de carga y un cambio de año no pierden lo escrito en el formulario (U-27) y la capitalización del pendiente de un anticipo al guardar (U-29) |
 | `tests/guardadoYNormalizacion.spec.mjs` | Guardar sin cambios y normalización (U-21): cuenta las peticiones con `page.route` y comprueba que guardar un recibo o un ahorro sin tocar nada no envía ninguna (DC-30) y que pasar solo el modo de fechas a automático sí envía una con `modoFechas: auto` (F-45); edita un concepto a mayúsculas y da de alta un ahorro en mayúsculas y exige minúsculas exactas en la API, comparando la pantalla sin distinguir mayúsculas (F-44). Datos `e2e_f45_rec_*`, `e2e_f44_rec_*`, `e2e_dc30_aho_*` y `e2e_f44_aho_*` |
 | `tests/verificacionesPendientesO10.spec.mjs` | Verificaciones pendientes (O-10): un 500 simulado en Ahorros y Anticipos deja el diálogo y sus fechas intactos y el segundo guardado envía la misma fecha (F-16); el borrado de un recibo con cargos pagados muestra el 409 y no borra (DC-18, DC-21); la ejecución real desde Ajustes (vista previa de hoy, «Generar ahora», 200) exige que la base en uso termine en `_test` (U-13, S-27/S-29). Datos `e2e_f16_aho_*`, `e2e_f16_ant_*`, `e2e_pag_rec_*` y `e2e_gen_rec_*` |
-| `tests/autorizacion.spec.mjs` | Autorización (S-01, S-06, S-12, DC-48): crea usuarios `e2e_rol_*` (user, limited_user y reader) y comprueba la matriz sobre `/api/cuentas` y `/api/users`, las rutas de documentación con administrador y que un recibo privado solo lo ven su dueño y el admin; limpia usuarios, cuentas y recibos `e2e_` |
-| `tests/autorizacionSubrecursos.spec.mjs` | Autorización de subrecursos y permisos mixtos (S-18, U-18): un `limited_user` intenta editar un pago y un movimiento ajenos enviando su propio padre (403 y fila ajena intacta), y un usuario con `perm_recibos = escritura` pero sin permisos de cuentas ni categorías carga los catálogos (DC-49), abre Recibos y crea un recibo; crea y borra usuarios, anticipos, pagos, ahorros y movimientos `e2e_sub_*` |
+| `tests/autorizacion.spec.mjs` | Autorización de interfaz (DC-48): pestañas de Ajustes por rol (admin ve Usuarios y Base de Datos; LIMITED no) y pie con el usuario; rutas de documentación con administrador y /manual libre. La matriz completa de roles está en el banco HTTP |
+| `tests/autorizacionSubrecursos.spec.mjs` | Permisos mixtos (U-18, DC-49): un usuario con `perm_recibos = escritura` pero sin permisos de cuentas ni categorías carga los catálogos, abre Recibos y crea un recibo; el 403 de pago y movimiento ajenos está en el banco |
 | `tests/privacidad.spec.mjs` | Privacidad (`es_privado`, F-49, DC-75): marca y desmarca desde el diálogo en Recibos, Anticipos y Ahorros; visibilidad entre roles (propietario, otro user, reader y admin); el control no existe en el DOM para quien no puede cambiarla; el admin cambia registros ajenos; 403 `PRIVACIDAD_NO_PERMITIDA` en la API; candado en las siete tablas y `es_privado_tb` en el diálogo agrupado; DC-30; ayuda con un solo tooltip en ratón, teclado y clic; diálogo en 1366×768. Datos `e2e_priv_*` |
 | `tests/documentacionVisor.spec.mjs` | Documentación: el diagrama nomnoml de `doc/db/schema/presupuestos.md` se dibuja y se vuelve a pintar al cambiar de tema (U-24, DC-56). No crea ni borra datos: solo lee el DOM |
 | `tests/configuracionBd.spec.mjs` | Pestaña Base de Datos (S-02, S-03, DC-06): valores guardados con las contraseñas vacías, obligatorios y puerto, tooltip del usuario de mantenimiento, dos columnas y una sola en pantalla pequeña, guardado sin cambiar la contraseña, respaldo descargable, 413 por encima de 100 MB, restauración con copia previa, CA TLS (g1-g3) y usuario de mantenimiento (h1-h3). 14 casos; solo sobre la réplica con `DB_CONFIG_PATH` (DC-59). Desde S-27 los casos que guardan o restauran configuración (b, e, g3 y h3) se omiten si la base en uso no termina en `_test`, y el volcado de f) se queda en memoria y no llega a disco. Desde S-29 la guarda es `exigirBaseDePrueba` (`e2e/tests/helpers/timon.mjs`), compartida con U-13, y falla si la API no devuelve la base en vez de omitirse; la discrepancia entre pantalla y API se sigue omitiendo |
@@ -36,11 +36,10 @@ de la interfaz; cada spec documenta en comentarios de qué fichero de Timón sal
 
 | Spec | Qué valida |
 |---|---|
-| tests/recibosTrazabilidad.spec.mjs | Un user edita un recibo público del admin: propietario_id intacto, modificado_por = user y updated_at avanza (F-50, DC-50). Datos e2e_traz_* |
 | tests/usuariosValidacion.spec.mjs | Validación de usuarios en pantalla y API, edición sin contraseña y con contraseña inválida (F-42, DC-51) |
 | tests/borradosEnUso.spec.mjs | Categoría y cuenta en uso responden 409; cuerpos de borrado inválidos responden 400 (F-10, F-43) |
 
-Los tres usan datos e2e_ y limpieza en afterAll/afterEach. Se ejecutan con npm run e2e:trazabilidad, npm run e2e:validacionUsuarios y npm run e2e:borrados.
+Los dos usan datos e2e_ y limpieza en afterAll/afterEach. Se ejecutan con npm run e2e:validacionUsuarios y npm run e2e:borrados.
 
 ## Cómo se ejecuta
 
@@ -83,7 +82,7 @@ Comandos (desde `e2e/`, tras `npm ci`):
 npm run e2e                       # suite completa
 npm run e2e -- tests/auth.spec.mjs
 npm run e2e -- --grep categorias
-npm run e2e:lista                 # catálogo: los 23 specs y sus fuentes (falla si falta alguno)
+npm run e2e:lista                 # catálogo: los 22 specs y sus fuentes (falla si falta alguno)
 npx playwright test --list        # los tests declarados, sin ejecutarlos
 ```
 
