@@ -8,12 +8,13 @@
  *    de transformación de Playwright a `<runtime>/cache`
  *    (`PLAYWRIGHT_TRANSFORM_CACHE_DIR`, soportado en Playwright 1.65).
  * 3. Ejecuta Playwright y propaga su código de salida.
- * 4. Al terminar siempre: para los servidores arrancados por la suite, borra el estado y
- *    los diagnósticos de esta ejecución, vacía `tmp/`, rota `logs/` y guarda el último
- *    verde si todo pasó.
+ * 4. Al terminar siempre: para los servidores arrancados por la suite, conserva una copia del
+ *    JSON de resultados, vacía `tmp/`, borra el estado y los diagnósticos de esta ejecución,
+ *    rota `logs/` (últimos 5) y guarda el último verde si todo pasó.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -71,6 +72,10 @@ async function comprobarCdp() {
 
 /** Prepara el directorio de ejecución y devuelve el entorno del hijo. */
 function prepararRuntime() {
+    // Los logs y diagnósticos pueden llevar datos reales: el runtime queda solo para su usuario.
+    fs.mkdirSync(dirRuntime(), { recursive: true, mode: 0o700 });
+    fs.chmodSync(dirRuntime(), 0o700);
+
     for (const subdirectorio of SUBDIRECTORIOS) {
         fs.mkdirSync(rutaRuntime(subdirectorio), { recursive: true });
     }
@@ -118,19 +123,16 @@ export function limpiarDiagnosticoDeEstaEjecucion(marca, base = dirRuntime()) {
     return true;
 }
 
-/** Deja los últimos `LOGS_A_CONSERVAR` ficheros de log y borra el resto. */
-function rotarLogs() {
-    const directorio = rutaRuntime('logs');
-
+/** Deja los últimos `LOGS_A_CONSERVAR` logs `servidor-<marca ISO>.log`; al llegar el sexto retira el más antiguo. */
+export function rotarLogs(directorio = rutaRuntime('logs')) {
     if (!fs.existsSync(directorio)) return;
 
     const ordenados = fs
         .readdirSync(directorio)
-        .filter((nombre) => nombre.endsWith('.log'))
-        .map((nombre) => ({ nombre, mtime: fs.statSync(path.join(directorio, nombre)).mtimeMs }))
-        .sort((a, b) => b.mtime - a.mtime);
+        .filter((nombre) => nombre.startsWith('servidor-') && nombre.endsWith('.log'))
+        .sort();
 
-    for (const { nombre } of ordenados.slice(LOGS_A_CONSERVAR)) {
+    for (const nombre of ordenados.slice(0, -LOGS_A_CONSERVAR)) {
         fs.rmSync(path.join(directorio, nombre), { force: true });
     }
 }
@@ -151,7 +153,7 @@ function rutaCliPlaywright() {
 /** Ejecuta Playwright con el entorno preparado. */
 function ejecutarPlaywright(entorno, { conJson }) {
     return new Promise((resolver, rechazar) => {
-        const argumentos = [rutaCliPlaywright(), 'test', ...(conJson ? [...ARGUMENTOS, '--reporter=list', '--reporter=json'] : ARGUMENTOS)];
+        const argumentos = [rutaCliPlaywright(), 'test', ...ARGUMENTOS, ...(conJson ? ['--add-reporter', 'json'] : [])];
         const opciones = { cwd: DIR_E2E, stdio: 'inherit', env: conJson ? { ...entorno, PLAYWRIGHT_JSON_OUTPUT_NAME: rutaResultados() } : entorno };
         const hijo = spawn(process.execPath, argumentos, opciones);
 
@@ -207,6 +209,18 @@ function topLentas() {
     }
 }
 
+/** Copia el JSON de resultados a `os.tmpdir()/timon-e2e-tiempos` antes de vaciar `tmp/` (O-32). */
+export function conservarResultados(nombre = process.env.E2E_NOMBRE_PASADA, origen = rutaResultados(), directorio = path.join(os.tmpdir(), 'timon-e2e-tiempos')) {
+    if (!fs.existsSync(origen) || fs.statSync(origen).size === 0) return null;
+
+    fs.mkdirSync(directorio, { recursive: true, mode: 0o700 });
+    const ruta = path.join(directorio, `${path.basename(nombre || `resultados-${MARCA}`).replace(/\.json$/, '')}.json`);
+    fs.copyFileSync(origen, ruta);
+    fs.chmodSync(ruta, 0o600);
+
+    return ruta;
+}
+
 /** Limpieza final: siempre, también con fallos. */
 async function limpiar({ codigo, inicio, entorno, conFiltro }) {
     try {
@@ -227,16 +241,16 @@ async function limpiar({ codigo, inicio, entorno, conFiltro }) {
         console.log('[lanzador] ejecución filtrada: NO se guarda e2e/.last-green.json (solo con la suite completa).');
     }
 
-    if (codigo === 0) {
-        // Si todo pasó, el log del servidor de esta ejecución no aporta: se borra.
-        for (const nombre of fs.readdirSync(rutaRuntime('logs'))) {
-            if (nombre.startsWith('servidor-') && nombre.includes(entorno.E2E_MARCA_EJECUCION)) {
-                fs.rmSync(path.join(rutaRuntime('logs'), nombre), { force: true });
-            }
-        }
-    } else {
+    if (codigo !== 0) {
         console.warn(`[lanzador] ejecución con fallos: se conservan logs y diagnósticos de ${entorno.E2E_MARCA_EJECUCION}`);
         console.warn(`[lanzador] revisa ${rutaRuntime('logs')} y ${rutaRuntime('artifacts')}`);
+    }
+
+    try {
+        const copia = conservarResultados();
+        if (copia) console.log(`[lanzador] resultados conservados en ${copia}`);
+    } catch (error) {
+        console.warn(`[lanzador] no se pudo conservar el JSON de resultados: ${error.message}`);
     }
 
     vaciar(rutaRuntime('tmp'));
@@ -257,8 +271,8 @@ async function limpiar({ codigo, inicio, entorno, conFiltro }) {
 async function principal() {
     const inicio = Date.now();
     const conFiltro = ARGUMENTOS.length > 0;
-    // El JSON solo se añade si el usuario no eligió reporter; con `--list` no hay resultados.
-    const conJson = !ARGUMENTOS.some((argumento) => argumento.startsWith('--reporter')) && !ARGUMENTOS.includes('--list');
+    // El JSON se añade siempre salvo con `--list` y salvo que el usuario ya pida el reporter `json`.
+    const conJson = !ARGUMENTOS.includes('--list') && !/--reporter[= ]\S*json/.test(ARGUMENTOS.join(' '));
     let codigo = 1;
     let entorno = null;
 
