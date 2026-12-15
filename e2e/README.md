@@ -30,6 +30,12 @@ chmod 600 .env
 `dotenv` no sobrescribe variables ya definidas: si el portátil exporta `E2E_CDP_URL` y
 `E2E_BASE_URL` antes de ejecutar, esas tienen prioridad sobre el fichero.
 
+`E2E_BASE_URL_BACKUP` (opcional, O-33): URL de respaldo del front tal como la ve el Edge. Al
+empezar, el calentamiento comprueba desde el navegador que llega a `E2E_BASE_URL`; si no llega y la
+de respaldo responde, fija la de respaldo para el resto de la ejecución (los workers heredan
+`process.env`) y lo avisa con `[base-url]` sin imprimir las URLs. Si ninguna de las dos responde,
+avisa y se sigue con `E2E_BASE_URL` como hasta ahora. Sin la variable, el comportamiento no cambia.
+
 ## Ejecución
 
 ```bash

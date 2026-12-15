@@ -12,9 +12,16 @@ import { cerrarSesionPorCaducidad, rutaLoginPorCaducidad } from '@/utils/sesion'
 import axios from 'axios';
 
 // URL base para todas las peticiones API.
-// Si `VITE_API_URL` no está definida, se usa el mismo host que sirve la página en el puerto 3000:
+// `VITE_API_URL` se incrusta en el build y en producción es obligatoria (O-01, #127): sin ella el
+// módulo falla de forma explícita en vez de apuntar a una URL equivocada.
+// En desarrollo, si está vacía o falta, se usa el mismo host que sirve la página en el puerto 3000:
 // así funciona sirva la página la IP que sea (LAN, VPN o respaldo) sin un reenvío local.
-export const API_BASE_URL = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:3000`;
+const urlApiDesarrollo = () => `http://${window.location.hostname}:3000`;
+export const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? urlApiDesarrollo() : '');
+
+if (!API_BASE_URL) {
+    throw new Error('Falta VITE_API_URL en el build de producción (O-01, #127): define el origen público de la API.');
+}
 
 // Instancia centralizada de axios con configuración común
 export const apiClient = axios.create({

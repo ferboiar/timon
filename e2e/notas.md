@@ -28,9 +28,9 @@ E2E_PASSWORD=<borrado>
 
 ## URL de la API del front
 
-`src/config/api.js` usa `VITE_API_URL` y, si está vacía o falta (`/workspaces/timon/.env` la deja
-vacía), deduce la API del host que sirve la página: `http://<hostname>:3000`. Así funciona con
-cualquiera de las dos redes sin tocar el portátil:
+`src/config/api.js` usa `VITE_API_URL` si está definida. En desarrollo, si está vacía o falta
+(`/workspaces/timon/.env` la deja vacía), deduce la API del host que sirve la página:
+`http://<hostname>:3000`. Así funciona con cualquiera de las dos redes sin tocar el portátil:
 
 - Con VPN: `E2E_BASE_URL_BACKUP` (`10.0.1.66`) y la API en `10.0.1.66:3000`.
 - Sin VPN: `E2E_BASE_URL` (`192.168.0.166`) y la API en `192.168.0.166:3000`.
@@ -38,8 +38,11 @@ cualquiera de las dos redes sin tocar el portátil:
 No hace falta `portproxy` para el puerto 3000 en el portátil. Si existe uno antiguo, se borra con
 `netsh interface portproxy delete v4tov4 listenaddress=127.0.0.1 listenport=3000`. El backend debe
 tener en `CORS_ALLOWED_NETWORKS` las redes de ambos orígenes de página (la de `192.168.0.0/24` y la
-de `10.0.1.0/24`), porque la API está en otro puerto que la página. Si se define `VITE_API_URL` (en
-`.env`, `.env.local` o el entorno), manda sobre la deducción.
+de `10.0.1.0/24`), porque la API está en otro puerto que la página. En un build de producción sin
+`VITE_API_URL` el front falla de forma explícita al cargarse (O-01,
+[#127](https://github.com/ferboiar/timon/issues/127)): hay que definirla en el build con el origen
+público de la API. Si se define `VITE_API_URL` (en `.env`, `.env.local` o el entorno), manda sobre la
+deducción.
 
 ## Puertos (importante)
 
