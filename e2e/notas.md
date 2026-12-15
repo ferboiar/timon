@@ -15,13 +15,31 @@ npm run nas
 ```bash
 E2E_CDP_URL=http://10.0.1.2:9222
 E2E_BASE_URL=http://192.168.0.166:5173
+E2E_BASE_URL_BACKUP=http://10.0.1.66:5173
 E2E_USER=<borrado>
 E2E_PASSWORD=<borrado>
 ```
 
 - `E2E_CDP_URL`: endpoint CDP visto desde el contenedor (puerto del portproxy, 9222).
-- `E2E_BASE_URL`: URL de la aplicación en desarrollo.
+- `E2E_BASE_URL`: URL de la aplicación en desarrollo en la LAN del NAS (sin VPN).
+- `E2E_BASE_URL_BACKUP`: URL de la aplicación en la red del portátil (VPN); el calentamiento la usa si
+  `E2E_BASE_URL` no responde desde Edge (O-33).
 - `E2E_USER` / `E2E_PASSWORD`: usuario de pruebas.
+
+## URL de la API del front
+
+`src/config/api.js` usa `VITE_API_URL` y, si está vacía o falta (`/workspaces/timon/.env` la deja
+vacía), deduce la API del host que sirve la página: `http://<hostname>:3000`. Así funciona con
+cualquiera de las dos redes sin tocar el portátil:
+
+- Con VPN: `E2E_BASE_URL_BACKUP` (`10.0.1.66`) y la API en `10.0.1.66:3000`.
+- Sin VPN: `E2E_BASE_URL` (`192.168.0.166`) y la API en `192.168.0.166:3000`.
+
+No hace falta `portproxy` para el puerto 3000 en el portátil. Si existe uno antiguo, se borra con
+`netsh interface portproxy delete v4tov4 listenaddress=127.0.0.1 listenport=3000`. El backend debe
+tener en `CORS_ALLOWED_NETWORKS` las redes de ambos orígenes de página (la de `192.168.0.0/24` y la
+de `10.0.1.0/24`), porque la API está en otro puerto que la página. Si se define `VITE_API_URL` (en
+`.env`, `.env.local` o el entorno), manda sobre la deducción.
 
 ## Puertos (importante)
 

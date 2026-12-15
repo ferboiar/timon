@@ -11,8 +11,10 @@
 import { cerrarSesionPorCaducidad, rutaLoginPorCaducidad } from '@/utils/sesion';
 import axios from 'axios';
 
-// URL base para todas las peticiones API
-export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+// URL base para todas las peticiones API.
+// Si `VITE_API_URL` no está definida, se usa el mismo host que sirve la página en el puerto 3000:
+// así funciona sirva la página la IP que sea (LAN, VPN o respaldo) sin un reenvío local.
+export const API_BASE_URL = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:3000`;
 
 // Instancia centralizada de axios con configuración común
 export const apiClient = axios.create({

@@ -77,7 +77,7 @@ Además, mantiene `rememberedUser` en localStorage incluso cuando no se marca "R
 ## Seguridad
 
 - No almacena la contraseña en ningún medio de almacenamiento
-- Usa fetch contra VITE_API_URL; HTTPS depende del despliegue, no está impuesto por el componente
+- Usa `API_BASE_URL` (`VITE_API_URL` o, si está vacía, `http://<host-de-la-página>:3000`); HTTPS depende del despliegue, no está impuesto por el componente
 - Elimina tokens solo cuando el servidor confirma un 401; los fallos técnicos no borran la sesión
 - Separa los tokens de sesión y permanentes en diferentes almacenamientos
 - Validación en servidor antes de aceptar el token
