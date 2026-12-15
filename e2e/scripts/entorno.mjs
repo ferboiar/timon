@@ -72,6 +72,23 @@ export function urlDe(ruta) {
     return new URL(ruta, raiz.endsWith('/') ? raiz : `${raiz}/`).toString();
 }
 
+/** URL de respaldo del front (O-33), opcional: solo se usa si `E2E_BASE_URL` no responde desde el navegador. */
+export function baseUrlRespaldo() {
+    return process.env.E2E_BASE_URL_BACKUP || null;
+}
+
+/**
+ * Elige la URL del front que alcanza el navegador (O-33): la principal si responde; si no, la de
+ * respaldo (si está definida, es distinta y responde). `sonda(url)` resuelve `true` si el navegador
+ * llega a esa URL. Devuelve `{ url, conmutada }`; `url` es `null` si ninguna responde.
+ */
+export async function elegirBaseUrl(sonda, principal = baseUrl(), respaldo = baseUrlRespaldo()) {
+    if (await sonda(principal)) return { url: principal, conmutada: false };
+    if (respaldo && respaldo !== principal && (await sonda(respaldo))) return { url: respaldo, conmutada: true };
+
+    return { url: null, conmutada: false };
+}
+
 /** Credenciales del usuario E2E (nunca se registran). */
 export function credenciales() {
     const usuario = process.env.E2E_USER;

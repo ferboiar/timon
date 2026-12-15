@@ -11,7 +11,7 @@
  */
 import { chromium } from '@playwright/test';
 
-import { baseUrl, credenciales, rutaRuntime } from './entorno.mjs';
+import { baseUrl, baseUrlRespaldo, credenciales, elegirBaseUrl, rutaRuntime } from './entorno.mjs';
 import { asegurarServidores } from './servidores.mjs';
 import { conTiempo } from './tiempo.mjs';
 import { iniciarSesion } from '../tests/helpers/timon.mjs';
@@ -44,6 +44,46 @@ async function calentarPagina(pagina, { ruta, selector }) {
     await pagina.locator(selector).first().waitFor({ state: 'visible', timeout: PLAZO_CALENTAMIENTO });
 }
 
+/** Plazo de la sonda de alcance (O-33): solo espera la respuesta del front, no su compilación. */
+const PLAZO_SONDA = 15_000;
+
+/** ¿Llega el navegador al front en `url`? Cualquier respuesta HTTP cuenta; la compilación de Vite la cubre el calentamiento. */
+async function llegaElNavegador(navegador, url) {
+    let contexto = null;
+
+    try {
+        contexto = await navegador.newContext({ viewport: null });
+        const pagina = await contexto.newPage();
+
+        await pagina.goto(new URL('/auth/login', url).toString(), { waitUntil: 'commit', timeout: PLAZO_SONDA });
+
+        return true;
+    } catch {
+        return false;
+    } finally {
+        await contexto?.close().catch(() => {});
+    }
+}
+
+/**
+ * Si hay `E2E_BASE_URL_BACKUP` y `E2E_BASE_URL` no responde desde el navegador, usa la de respaldo
+ * en el resto de la ejecución (O-33). Los workers heredan `process.env` y tanto la configuración como
+ * `baseUrl()` lo leen al cargarse. No se imprimen las URLs.
+ */
+async function elegirFront(navegador) {
+    const { url, conmutada } = await elegirBaseUrl((candidata) => llegaElNavegador(navegador, candidata));
+
+    if (!url) {
+        console.warn('[base-url] ni E2E_BASE_URL ni E2E_BASE_URL_BACKUP responden desde el navegador; se sigue con E2E_BASE_URL.');
+        return;
+    }
+
+    if (conmutada) {
+        process.env.E2E_BASE_URL = url;
+        console.warn('[base-url] E2E_BASE_URL no responde desde el navegador: se usa E2E_BASE_URL_BACKUP en el resto de la ejecución.');
+    }
+}
+
 /**
  * Compila y monta las rutas del calentamiento antes de la primera prueba.
  *
@@ -67,6 +107,8 @@ async function calentar() {
         console.warn(`[calentamiento] no se pudo conectar al Edge: ${error.message}`);
         return;
     }
+
+    if (baseUrlRespaldo()) await elegirFront(navegador);
 
     for (let intento = 1; intento <= INTENTOS_CALENTAMIENTO; intento += 1) {
         let contexto = null;
