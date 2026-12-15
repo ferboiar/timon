@@ -44,6 +44,14 @@ CORS_ALLOWED_NETWORKS=192.168.0.0/24
 
 La conexión a la base de datos no se configura aquí, sino en `backend/src/db/.db_connection` ([db_utilsConn](../db/db_utilsConn.md)).
 
+## Frontend (`VITE_API_URL`)
+
+Archivo: `src/config/api.js`. `API_BASE_URL` usa `VITE_API_URL` si está definida. En desarrollo
+(`npm run nas`, Vite) sin ella se deduce `http://<host-de-la-página>:3000`; en un build de producción
+sin `VITE_API_URL` el módulo falla de forma explícita. `VITE_API_URL` se incrusta en el build y no se
+lee al arrancar el servidor: en un despliegue con HTTPS o proxy inverso hay que definirla en el build
+con el origen público de la API (O-01, [#127](https://github.com/ferboiar/timon/issues/127)).
+
 ## Referencias
 
 - [Middleware de autenticación](../middleware/auth.md)

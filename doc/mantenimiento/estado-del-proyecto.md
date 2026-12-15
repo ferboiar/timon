@@ -65,6 +65,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-78 | Guardas E2E con señal obligatoria: solo las pruebas destructivas (restauran, escriben configuración o generan datos fuera de `e2e_`) exigen base `*_test` antes de escribir. Fallan si la API no devuelve la base; se omiten, con el motivo visible, si el nombre no termina en `_test` o si la pantalla discrepa de ella. La señal es la configuración guardada y la pantalla solo contrasta (límite: S-30, severidad Medio). Sustituye el criterio de S-27. |
 | DC-79 | Medición de la E2E por prueba: reporter `list` y top-10 desde el JSON de Playwright, sin `reportSlowTests`; todo script propio imprime su duración, también al fallar; `.last-green.json` solo con la suite completa y sin filtros (F1). |
 | DC-82 | Bases de pruebas: lo nuevo conserva la base por defecto (con opción documentada para no hacerlo); la réplica E2E se borra y los tests existentes no se tocan (O-26). |
+| DC-84 | Respaldo de la URL del front en la E2E (conmuta si la principal no responde; si ninguna, avisa y sigue) y `API_BASE_URL` deducida del host de la página solo en desarrollo; en producción `VITE_API_URL` es obligatoria y sin ella falla (O-33, O-01). |
 
 
 
