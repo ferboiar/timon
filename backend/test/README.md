@@ -4,7 +4,7 @@ Usan `node:test` y una base MariaDB con la configuración de referencia (`doc/ma
 
 ## Qué hay en esta carpeta y qué no
 
-`backend/test/` es el directorio del ejecutor `node --test`: todo `*.test.mjs` de aquí se ejecuta con `npm run test:backend` o `npm run test:backend:local`. Incluye las pruebas de API por HTTP (`httpApi.test.mjs`) y las de las utilidades de la suite E2E (`basePruebasE2E.test.mjs`, `preparaBasePruebas.test.mjs`). Las pruebas de interfaz con Playwright viven en `e2e/tests`; por qué no se mezclan y dónde buscar cada cosa está en `doc/pruebas/e2e.md` (sección «Dónde buscar las pruebas de API y de utilidades»).
+`backend/test/` es el directorio del ejecutor `node --test`: todo `*.test.mjs` de aquí se ejecuta con `npm run test:backend` o `npm run test:backend:local`. Incluye las pruebas de API por HTTP (`httpApi.test.mjs`) y las de las utilidades de la suite E2E (`basePruebasE2E.test.mjs`, `preparaBasePruebas.test.mjs`, `lanzadorE2E.test.mjs`). Las pruebas de interfaz con Playwright viven en `e2e/tests`; por qué no se mezclan y dónde buscar cada cosa está en `doc/pruebas/e2e.md` (sección «Dónde buscar las pruebas de API y de utilidades»).
 
 ## Opción A: tu MariaDB existente (la usada en la fase 0)
 

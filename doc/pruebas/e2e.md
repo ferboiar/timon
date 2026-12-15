@@ -67,7 +67,11 @@ Los dos usan datos e2e_ y limpieza en afterAll/afterEach. Se ejecutan con npm ru
   señal es la configuración, no la conexión viva, y la suite no lee `backend/.env` (lo carga dotenv
   en el backend, `config/env.mjs`).
 - Temporales: todo va a `/tmp/timon-e2e` (`E2E_RUNTIME_DIR`), con `TMPDIR` y la caché de
-  transformación de Playwright redirigidos; no se escribe en la raíz de `/tmp` ni en el repo.
+  transformación de Playwright redirigidos; no se escribe en la raíz de `/tmp` ni en el repo. El
+  directorio se crea con modo 700 y los logs con 600; se conservan siempre los 5 últimos logs del
+  servidor (rotación por nombre de creación, también tras verdes y filtradas). El JSON de resultados
+  se copia a `os.tmpdir()/timon-e2e-tiempos/` (`resultados-<marca>.json` o `$E2E_NOMBRE_PASADA.json`)
+  antes de vaciar `tmp/`, también con `--reporter`; con `--list` no se genera.
 - Arranque en frío (O-14): `scripts/setup.mjs` calienta Vite antes de la primera prueba en un contexto
   desechable por CDP (`/auth/login` con el formulario montado, sesión iniciada y las pestañas de
   `/settings` visibles), con hasta tres intentos porque los servidores acaban de arrancar. `retries`
@@ -111,7 +115,7 @@ Las E2E prueban la interfaz: el actor es el navegador. Una comprobación que sol
 | Qué | Dónde | Se ejecuta con |
 |---|---|---|
 | Pruebas de API por HTTP sobre la aplicación real (`crearApp()`) y una base propia `*_http_test` | `backend/test/httpApi.test.mjs`; arnés en `scripts/bancoHttp.mjs` | `npm run test:backend:local` |
-| Utilidades de la suite E2E: guarda de bases (`e2e/tests/helpers/bases.mjs`) y preparación de la réplica (`e2e/scripts/prepara-base-pruebas.mjs`) | `backend/test/basePruebasE2E.test.mjs` y `backend/test/preparaBasePruebas.test.mjs` | `npm run test:backend:local` |
+| Utilidades de la suite E2E: guarda de bases (`e2e/tests/helpers/bases.mjs`), preparación de la réplica (`e2e/scripts/prepara-base-pruebas.mjs`) y lanzador (`e2e/lanzador.mjs`) | `backend/test/basePruebasE2E.test.mjs`, `backend/test/preparaBasePruebas.test.mjs` y `backend/test/lanzadorE2E.test.mjs` | `npm run test:backend:local` |
 
 `backend/test/` es el directorio del ejecutor `node --test` (`npm run test:backend` y `test:backend:local`); `e2e/` es un paquete aparte con Playwright. Un `e2e/tests/backend/` no es viable: Playwright recoge por defecto los ficheros `*.test.mjs` de su `testDir` (`./tests`), así que mezclaría ejecutores, contaría en `npx playwright test --list` y arrancaría servidores y Edge por CDP sin necesidad. El arnés no está en `backend/test/` porque en Node 20 `node --test` trata como prueba todo `.mjs` bajo un directorio llamado `test`. El detalle del banco HTTP está en `backend/test/README.md`.
 

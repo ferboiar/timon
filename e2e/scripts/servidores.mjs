@@ -176,7 +176,8 @@ async function arrancarSiHaceFalta() {
 
     fs.mkdirSync(path.dirname(rutaLog), { recursive: true });
 
-    const descriptor = fs.openSync(rutaLog, 'a');
+    // Puede llevar trazas de datos reales: legible solo por su usuario.
+    const descriptor = fs.openSync(rutaLog, 'a', 0o600);
     const hijo = spawn('npm', ['run', 'nas'], {
         cwd: RAIZ_REPO,
         detached: true,
