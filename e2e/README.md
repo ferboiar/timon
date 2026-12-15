@@ -55,13 +55,15 @@ El lanzador (`lanzador.mjs`):
 
 1. Comprueba el Edge por CDP **antes de nada**, con tres intentos; si no responde, aborta con el
    motivo en vez de pagar el arranque y fallar en la primera prueba.
-2. Crea el directorio de ejecución (`/tmp/timon-e2e` por defecto, `E2E_RUNTIME_DIR`).
+2. Crea el directorio de ejecución (`/tmp/timon-e2e` por defecto, `E2E_RUNTIME_DIR`) con modo `700`.
 3. Exporta `TMPDIR`, `TMP` y `TEMP` a `<runtime>/tmp` y
    `PLAYWRIGHT_TRANSFORM_CACHE_DIR` a `<runtime>/cache`.
-4. Ejecuta Playwright heredando la salida y propagando el código de salida, con el reporter `list` y
-   un JSON de resultados que después se resume en las **10 pruebas más lentas**.
-5. Al terminar siempre: para los servidores que haya arrancado la suite, vacía `tmp/`,
-   borra `diagnostico/ejecucion-*` y `estado/`, rota `logs/` (últimos 5) y guarda
+4. Ejecuta Playwright heredando la salida y propagando el código de salida, con el reporter `list` (o el
+   que pida el usuario) y un JSON de resultados añadido con `--add-reporter json`, que después se
+   resume en las **10 pruebas más lentas**.
+5. Al terminar siempre: para los servidores que haya arrancado la suite, conserva una copia del JSON
+   de resultados, vacía `tmp/`, borra `estado/` y la carpeta de diagnóstico de esta ejecución solo si
+   fue verde, rota `logs/` (siempre los 5 últimos, también tras verdes o pasadas filtradas) y guarda
    `.last-green.json` **solo si la ejecución fue la suite completa, sin filtros**.
 6. Imprime la duración de la suite, de la limpieza y del total con `[tiempo]`, también cuando falla.
 
@@ -73,9 +75,23 @@ setsid nohup npm run e2e > /tmp/e2e.log 2>&1 &
 tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas al final
 ```
 
-El JSON de resultados se escribe en `<runtime>/tmp/resultados.json` y se lee antes de vaciar `tmp/`;
-no se conserva. `E2E_LOG_SERVIDOR` lo publica la propia suite con la ruta del log que crea, así que
-`g2` de `configuracionBd` no depende de que se exporte a mano.
+### Logs y resultados
+
+- `logs/` conserva **siempre los 5 últimos** ficheros `servidor-<marca ISO>.log` (también tras verdes,
+  filtradas y fallidas): al llegar el sexto se borra el más antiguo. El orden es por nombre, que es la
+  marca de creación; la pasada en curso cuenta.
+- El directorio de ejecución se crea con modo `700` y los logs nuevos con `600`, porque pueden contener
+  trazas sobre datos reales de la réplica.
+- El JSON de resultados se escribe en `<runtime>/tmp/resultados.json` (también cuando se pasa
+  `--reporter`; con `--list` no hay resultados) y, antes de vaciar `tmp/`, se copia a
+  `os.tmpdir()/timon-e2e-tiempos/` (`/tmp/timon-e2e-tiempos` en Linux) como `resultados-<marca>.json`
+  o `<E2E_NOMBRE_PASADA>.json` si se define. Si el usuario pide `--reporter=json`, el JSON va a ese
+  fichero. Las copias no se rotan (~130 KB por pasada). Si la copia falla, se avisa y la limpieza
+  continúa.
+- No se admiten dos ejecuciones concurrentes: comparten `<runtime>` (logs, `tmp/resultados.json`,
+  `estado/`).
+- `E2E_LOG_SERVIDOR` lo publica la propia suite con la ruta del log que crea, así que `g2` de
+  `configuracionBd` no depende de que se exporte a mano.
 
 ## Estructura
 
@@ -428,6 +444,10 @@ carga inicial. Ver la sección «Aislamiento y sesión».
 
 - Si `E2E_BASE_URL` no responde, la suite falla en `page.goto`
   (`net::ERR_EMPTY_RESPONSE` / `net::ERR_CONNECTION_RESET`).
+- Si el Edge remoto acumula contextos colgados o el front está frío, el primer `goto` puede agotar la
+  espera (S-37, #241); antes de una pasada de control, comprueba que el Edge no tiene contextos
+  colgados y que el front es accesible desde el host. El calentamiento de `scripts/setup.mjs` cubre
+  el arranque en frío.
 - El ancho de la ventana cambia qué disparador del menú de perfil existe: el test cubre la
   vía directa y el botón de tres puntos.
 - Algunos selectores dependen de textos y de la estructura actual de Timón; el mapa de

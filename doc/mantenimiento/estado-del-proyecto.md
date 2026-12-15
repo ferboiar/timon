@@ -66,6 +66,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-79 | Medición de la E2E por prueba: reporter `list` y top-10 desde el JSON de Playwright, sin `reportSlowTests`; todo script propio imprime su duración, también al fallar; `.last-green.json` solo con la suite completa y sin filtros (F1). |
 | DC-82 | Bases de pruebas: lo nuevo conserva la base por defecto (con opción documentada para no hacerlo); la réplica E2E se borra y los tests existentes no se tocan (O-26). |
 | DC-84 | Respaldo de la URL del front en la E2E (conmuta si la principal no responde; si ninguna, avisa y sigue) y `API_BASE_URL` deducida del host de la página solo en desarrollo; en producción `VITE_API_URL` es obligatoria y sin ella falla (O-33, O-01). |
+| DC-85 | Logs y resultados de la E2E: se conservan siempre los 5 últimos logs del servidor ordenados por nombre de creación (runtime 700, logs 600) y el JSON de resultados se copia a `os.tmpdir()/timon-e2e-tiempos/` antes de vaciar `tmp/`, también con `--reporter` y salvo `--list` (S-34, O-32). |
 
 
 
