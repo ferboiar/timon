@@ -67,8 +67,9 @@ async function llegaElNavegador(navegador, url) {
 
 /**
  * Si hay `E2E_BASE_URL_BACKUP` y `E2E_BASE_URL` no responde desde el navegador, usa la de respaldo
- * en el resto de la ejecución (O-33). Los workers heredan `process.env` y tanto la configuración como
- * `baseUrl()` lo leen al cargarse. No se imprimen las URLs.
+ * en el resto de la ejecución (O-33). Los workers heredan `process.env` y `baseUrl()` se lee en
+ * ellos; `use.baseURL` de la configuración se evalúa antes del setup y no cambia (los contextos de
+ * `fixtures.mjs` pasan `baseURL` explícito). No se imprimen las URLs.
  */
 async function elegirFront(navegador) {
     const { url, conmutada } = await elegirBaseUrl((candidata) => llegaElNavegador(navegador, candidata));
