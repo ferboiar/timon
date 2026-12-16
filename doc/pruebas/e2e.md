@@ -154,3 +154,79 @@ cualquier secreto que pretenda viajar en claro.
 
 El detalle operativo (variables, comandos, rotación de logs y diagnóstico) está en
 `e2e/README.md` del repositorio.
+
+## Medición de líneas y duplicación
+
+Las líneas de `e2e/` son un indicador del tamaño del código, no un objetivo. El objetivo de la serie
+[#230](https://github.com/ferboiar/timon/issues/230) es refactorizar y simplificar los algoritmos
+para que la suite haga lo mismo con menos complejidad, sin perder funcionalidad, cobertura ni
+fiabilidad y sin aumentar el tiempo de ejecución. Solo se retira código cuando se ha refactorizado y
+simplificado, nunca para llegar a una cifra. El suelo de 7.478 es una referencia histórica que se
+decide en F6, no una meta. Cualquier recorte futuro mantiene las 76 pruebas y sus comprobaciones,
+simplifica el algoritmo y no baja la fiabilidad ni sube el tiempo; borrar comprobaciones, comentarios
+útiles o casos para llegar a una cifra no lo cumple.
+
+### Criterio oficial C1 (DC-86)
+
+Líneas físicas de los `.mjs` versionados bajo `e2e/` en un commit, nunca en el árbol de trabajo:
+entran specs, `tests/fixtures.mjs`, `tests/helpers/*.mjs`, `scripts/*.mjs`, `lanzador.mjs` y
+`playwright.config.mjs`, con blancos, comentarios, JSDoc e importaciones. Quedan fuera lo no
+versionado, `node_modules`, `README.md`, `notas.md`, `.env*`, `package*.json`, `.gitignore` y los
+artefactos del runtime. Las cuatro pruebas de backend del lanzador (396 líneas) no cuentan: se
+ejecutan con `node --test` y pesan en el recuento del backend. En `8a16e92`: 41 ficheros y 9.002
+líneas.
+
+```bash
+git ls-files 'e2e/*.mjs' 'e2e/**/*.mjs' | xargs wc -l | tail -1
+```
+
+### Complemento C1b: código efectivo
+
+Líneas sin blancos ni comentarios; solo informativo, para no incentivar borrar comentarios. Es una
+aproximación por regex: no distingue `//` ni `/*` dentro de una cadena, circunstancia que no altera
+el total en estos ficheros. En `8a16e92`: 5.698 de 9.002 (el 36,7 % son blancos y comentarios).
+
+```bash
+node <<'EOF'
+const { execSync } = require('node:child_process'); const fs = require('node:fs');
+let cod = 0;
+for (const f of execSync("git ls-files 'e2e/*.mjs' 'e2e/**/*.mjs'").toString().trim().split('\n')) {
+    let blq = false;
+    for (const raw of fs.readFileSync(f, 'utf8').split('\n')) {
+        let l = raw.replace(/\/\/.*$/, '');
+        if (blq) { const i = l.indexOf('*/'); if (i < 0) continue; l = l.slice(i + 2); blq = false; }
+        if (/\/\*/.test(l)) { const i = l.indexOf('/*'); const j = l.indexOf('*/', i); if (j < 0) { blq = true; l = l.slice(0, i); } else l = l.slice(0, i) + l.slice(j + 2); }
+        if (l.replace(/\s+/g, '') !== '') cod++;
+    }
+}
+console.log('codigo', cod);
+EOF
+```
+
+### Duplicación
+
+Se mide con un único método aplicado igual a los dos commits que se comparan: líneas retirables de
+las funciones locales repetidas de los specs, de sus constantes y patrones de módulo repetidos y de
+los bloques de hook (`afterEach`, `beforeEach`, `afterAll`) con la misma forma normalizada; de cada
+grupo se resta la copia más pequeña. El detector es también una aproximación por regex (equilibrio
+de llaves y paréntesis), y se aplica igual a los dos commits, que es lo que exige la comparación.
+En `c82802b` da 1.447 y en `8a16e92` 1.378 (funciones 1.157 → 1.108, constantes 74 → 59, hooks 216 →
+211): 69 líneas de avance, el 4,8 % del retirable medido y el 3,9 % del techo antiguo de 1.768. Para
+llegar al suelo haría falta el 91,2 % del retirable en la base (1.320 / 1.447) y el 110,6 % en HEAD
+(1.524 / 1.378); es una métrica descriptiva, no una meta.
+
+```bash
+for C in c82802b HEAD; do COMMIT=$C node <<'EOF'
+const { execSync } = require('node:child_process');
+const c = process.env.COMMIT, N = (l) => l.replace(/\/\/.*$/, '').replace(/\s+/g, ' ').trim();
+const forma = (b) => b.replace(/(["'`])[\s\S]*?\1/g, 'S').replace(/\b(?!async|await|if|else|return|const|let|for|of|in|new|true|false|null|undefined|this|typeof|try|catch|finally|throw)[A-Za-z_$][\w$]*\b/g, 'I').replace(/\s+/g, ' ');
+const G = { funcion: {}, constante: {}, hook: {} }, specs = execSync(`git ls-tree -r --name-only ${c} e2e/tests`).toString().trim().split('\n').filter((x) => x.endsWith('.spec.mjs'));
+for (const f of specs) { const L = execSync(`git show ${c}:${f}`).toString().split('\n');
+  for (let i = 0; i < L.length; i++) { const t = L[i].trim(), mf = /^(?:export )?(?:async )?function (\w+)/.exec(t), md = /^(?:const|let) (\w+)/.exec(L[i]), mh = /^test\.(?:afterEach|beforeEach|afterAll)\s*\(/.exec(t); if (!mf && !md && !mh) continue;
+    let p = 0, l = 0, j = i; for (; j < L.length; j++) { for (const ch of N(L[j])) { if (ch === '(') p++; if (ch === ')') p--; if (ch === '{') l++; if (ch === '}') l--; } if (mh ? (p <= 0 && l <= 0 && j > i) : mf ? (l === 0 && j > i) : (l <= 0 && p <= 0 && N(L[j]).endsWith(';'))) break; }
+    const k = mf ? 'funcion' : md ? 'constante' : 'hook'; (G[k][k === 'hook' ? forma(L.slice(i, j + 1).join('\n')) : (mf || md)[1]] ??= []).push(j - i + 1); } }
+const r = {}; for (const k of Object.keys(G)) { r[k] = 0; for (const a of Object.values(G[k])) if (a.length > 1) r[k] += a.reduce((x, y) => x + y, 0) - Math.min(...a); }
+console.log(c, 'retirable', JSON.stringify(r), 'total', Object.values(r).reduce((x, y) => x + y, 0));
+EOF
+done
+```
