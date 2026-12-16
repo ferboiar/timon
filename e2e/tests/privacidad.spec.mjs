@@ -17,21 +17,21 @@
  * Datos: plantel fijo (F4), recibos `e2e_priv_rec_*` / `e2e_priv_ina_*`, anticipos
  * `e2e_priv_ant_*` y ahorros `e2e_priv_aho_*`. Se borran en `afterEach` y `afterAll` (por API).
  */
-import { test, expect, conPerfil } from './fixtures.mjs';
+import { test, expect, conPerfil, estadoDePerfil } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { origenApi, peticionApi } from './helpers/api.mjs';
+import { clienteDeEstado, origenApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre as nombreE2E } from './helpers/datos.mjs';
 import { urlDe } from './helpers/timon.mjs';
 import { abrirFila, cerrarDialogos, fila as filaUi, filas as filasUi, filtrar, tarjeta } from './helpers/ui.mjs';
 
 const ANIO = String(new Date().getFullYear());
-const estado = { api: null };
+const estado = { api: null, pedirUserA: null, alta: null };
 const registro = crearRegistro();
 
 /** Primer dato de la lista que necesita un alta. */
-async function datosDeAlta(page) {
-    const categorias = await peticionApi(page, estado.api, { metodo: 'GET', ruta: '/api/categorias' });
-    const cuentas = await peticionApi(page, estado.api, { metodo: 'GET', ruta: '/api/cuentas' });
+async function datosDeAlta(pedir) {
+    const categorias = await pedir('GET', '/api/categorias');
+    const cuentas = await pedir('GET', '/api/cuentas');
 
     expect(categorias.status).toBe(200);
     expect(cuentas.status).toBe(200);
@@ -42,19 +42,25 @@ async function datosDeAlta(page) {
 }
 
 /** Crea un recibo (anual por defecto) del usuario que hace la petición. */
-async function crearRecibo(page, etiqueta, esPrivado = false, periodicidad = 'anual') {
+async function crearRecibo(pedir, etiqueta, esPrivado = false, periodicidad = 'anual') {
     const nombre = await nombreE2E(`e2e_priv_rec_${etiqueta}`, LIMITES.recibos, { marca: 'corta' });
-    const { categoria, cuenta_id } = await datosDeAlta(page);
+    const { categoria, cuenta_id } = estado.alta;
 
-    const respuesta = await peticionApi(page, estado.api, {
-        metodo: 'POST',
-        ruta: '/api/recibos',
-        cuerpo: { concepto: nombre, periodicidad, importe: 10, categoria, cuenta_id, fecha_inicial: `${ANIO}-12-31`, modoFechas: 'auto', cargo: [], es_privado: esPrivado ? 1 : 0 }
+    const respuesta = await pedir('POST', '/api/recibos', {
+        concepto: nombre,
+        periodicidad,
+        importe: 10,
+        categoria,
+        cuenta_id,
+        fecha_inicial: `${ANIO}-12-31`,
+        modoFechas: 'auto',
+        cargo: [],
+        es_privado: esPrivado ? 1 : 0
     });
 
     expect(respuesta.status, `alta de ${nombre}: ${respuesta.texto}`).toBe(201);
 
-    const filas = await filasDeRecibo(page, nombre, periodicidad);
+    const filas = await filasDeRecibo(pedir, nombre, periodicidad);
     expect(filas.length, `el recibo ${nombre} debe existir`).toBeGreaterThan(0);
     registro.recibo({ id: filas[0].id, concepto: nombre });
 
@@ -65,36 +71,32 @@ async function crearRecibo(page, etiqueta, esPrivado = false, periodicidad = 'an
  * Crea un recibo con su único cargo inactivo: la pantalla lo muestra en la tarjeta «Inactivos»,
  * que no tiene buscador, así que el concepto debe ser único (lo es).
  */
-async function crearReciboInactivo(page, etiqueta) {
+async function crearReciboInactivo(pedir, etiqueta) {
     const nombre = await nombreE2E(`e2e_priv_ina_${etiqueta}`, LIMITES.recibos, { marca: 'corta' });
-    const { categoria, cuenta_id } = await datosDeAlta(page);
+    const { categoria, cuenta_id } = estado.alta;
 
-    const respuesta = await peticionApi(page, estado.api, {
-        metodo: 'POST',
-        ruta: '/api/recibos',
-        cuerpo: {
-            concepto: nombre,
-            periodicidad: 'anual',
-            importe: 10,
-            categoria,
-            cuenta_id,
-            modoFechas: 'manual',
-            cargo: [{ fecha: `${ANIO}-12-31`, estado: 'pendiente', comentario: '', activo: 0 }],
-            es_privado: 1
-        }
+    const respuesta = await pedir('POST', '/api/recibos', {
+        concepto: nombre,
+        periodicidad: 'anual',
+        importe: 10,
+        categoria,
+        cuenta_id,
+        modoFechas: 'manual',
+        cargo: [{ fecha: `${ANIO}-12-31`, estado: 'pendiente', comentario: '', activo: 0 }],
+        es_privado: 1
     });
 
     expect(respuesta.status, `alta de ${nombre}: ${respuesta.texto}`).toBe(201);
 
-    const filas = await filasDeRecibo(page, nombre, 'anual');
+    const filas = await filasDeRecibo(pedir, nombre, 'anual');
     expect(filas.length, `el recibo ${nombre} debe existir`).toBeGreaterThan(0);
     registro.recibo({ id: filas[0].id, concepto: nombre });
 
     return nombre;
 }
 
-async function filasDeRecibo(page, nombre, periodicidad = 'anual') {
-    const respuesta = await peticionApi(page, estado.api, { metodo: 'GET', ruta: `/api/recibos?periodicidad=${periodicidad}&a%C3%B1o=${ANIO}` });
+async function filasDeRecibo(pedir, nombre, periodicidad = 'anual') {
+    const respuesta = await pedir('GET', `/api/recibos?periodicidad=${periodicidad}&a%C3%B1o=${ANIO}`);
     expect(respuesta.status).toBe(200);
 
     return (respuesta.datos ?? []).filter((fila) => fila.concepto === nombre);
@@ -115,8 +117,10 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
     // Cada caso abre contextos con login; el límite por defecto (60 s) no alcanza
     test.describe.configure({ timeout: 240_000 });
 
-    test.beforeAll(async ({ paginaSesion: page }) => {
+    test.beforeAll(async ({ paginaSesion: page, conexion }) => {
         estado.api = await origenApi(page);
+        estado.pedirUserA = clienteDeEstado(await estadoDePerfil(conexion, 'USER_A'));
+        estado.alta = await datosDeAlta(estado.pedirUserA);
     });
 
     test.afterAll(async ({ paginaSesion: page }) => {
@@ -132,10 +136,7 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
     });
 
     test('el propietario marca su recibo desde el diálogo, se guarda y el candado queda en la tabla', async ({ conexion, paginaSesion: pageAdmin }) => {
-        let nombre = null;
-        await conPerfil(conexion, 'USER_A', async (page) => {
-            nombre = await crearRecibo(page, 'marca');
-        });
+        const nombre = await crearRecibo(estado.pedirUserA, 'marca');
 
         await conPerfil(conexion, 'USER_A', async (page) => {
             const dialogo = await abrirDialogoRecibo(page, nombre);
@@ -160,30 +161,28 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             await expect(fila.locator('.pi-lock')).toHaveCount(1);
         });
 
-        const filas = await filasDeRecibo(pageAdmin, nombre);
+        const filas = await filasDeRecibo(clienteDePagina(pageAdmin, estado.api), nombre);
         expect(filas.length).toBeGreaterThan(0);
         expect(Number(filas[0].es_privado), 'el servidor guardó el valor').toBe(1);
     });
 
-    test('otro user y un reader no ven el recibo privado, y el admin sí', async ({ conexion }) => {
-        let nombre = null;
-        await conPerfil(conexion, 'USER_A', async (page) => {
-            nombre = await crearRecibo(page, 'oculto', true);
-        });
+    test('otro user y un reader no ven el recibo privado, y el admin sí', async ({ conexion, paginaSesion: pageAdmin }) => {
+        const nombre = await crearRecibo(estado.pedirUserA, 'oculto', true);
 
-        const noLoVe = async (clave) =>
-            conPerfil(conexion, clave, async (page) => {
-                await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-                await expect(page.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
-                await filtrar(page, nombre);
-                await expect(filasUi(page).filter({ hasText: nombre })).toHaveCount(0);
+        await conPerfil(conexion, 'USER_B', async (pageUserB) => {
+            await pageUserB.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await expect(pageUserB.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
+            await filtrar(pageUserB, nombre);
+            await expect(filasUi(pageUserB).filter({ hasText: nombre })).toHaveCount(0);
+
+            await conPerfil(conexion, 'READER', async (pageReader) => {
+                await pageReader.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+                await expect(pageReader.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
+                await filtrar(pageReader, nombre);
+                await expect(filasUi(pageReader).filter({ hasText: nombre })).toHaveCount(0);
             });
 
-        await noLoVe('USER_B');
-        await noLoVe('READER');
-
-        await conPerfil(conexion, 'ADMIN', async (page) => {
-            const dialogo = await abrirDialogoRecibo(page, nombre);
+            const dialogo = await abrirDialogoRecibo(pageAdmin, nombre);
             const control = dialogo.locator('#es_privado');
 
             await expect(control, 'el admin ve el control en un registro ajeno').toHaveCount(1);
@@ -191,23 +190,24 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             await expect(dialogo.getByText('Privado: solo visible para admin y propietario')).toBeVisible();
 
             await control.click();
-            const [peticion] = await Promise.all([page.waitForRequest((r) => r.url().includes('/api/recibos') && r.method() === 'POST'), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
+            const [peticion, respuesta] = await Promise.all([
+                pageAdmin.waitForRequest((r) => r.url().includes('/api/recibos') && r.method() === 'POST'),
+                pageAdmin.waitForResponse((r) => r.url().includes('/api/recibos') && r.request().method() === 'POST'),
+                dialogo.getByRole('button', { name: 'Guardar' }).click()
+            ]);
             expect(peticion.postDataJSON().es_privado).toBe(0);
-        });
+            expect(respuesta.status()).toBe(201);
+            await expect(dialogo).toBeHidden({ timeout: 20_000 });
 
-        // El otro user lo ve después de que el admin lo desmarque
-        await conPerfil(conexion, 'USER_B', async (page) => {
-            await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-            await filtrar(page, nombre);
-            await expect(filaUi(page, nombre)).toBeVisible({ timeout: 20_000 });
+            // El otro user lo ve después de que el admin lo desmarque
+            await pageUserB.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await filtrar(pageUserB, nombre);
+            await expect(filaUi(pageUserB, nombre)).toBeVisible({ timeout: 20_000 });
         });
     });
 
     test('el control no existe para el no propietario ni para el reader, y su edición no envía es_privado', async ({ conexion }) => {
-        let nombre = null;
-        await conPerfil(conexion, 'USER_A', async (page) => {
-            nombre = await crearRecibo(page, 'ajeno');
-        });
+        const nombre = await crearRecibo(estado.pedirUserA, 'ajeno');
 
         await conPerfil(conexion, 'USER_B', async (page) => {
             const dialogo = await abrirDialogoRecibo(page, nombre);
@@ -228,10 +228,7 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
     });
 
     test('DC-30: activar solo la privacidad guarda y no avisa de «Sin cambios»', async ({ conexion }) => {
-        let nombre = null;
-        await conPerfil(conexion, 'USER_A', async (page) => {
-            nombre = await crearRecibo(page, 'dc30');
-        });
+        const nombre = await crearRecibo(estado.pedirUserA, 'dc30');
 
         await conPerfil(conexion, 'USER_A', async (page) => {
             const dialogo = await abrirDialogoRecibo(page, nombre);
@@ -245,10 +242,8 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
     });
 
     test('anticipos: el propietario marca y desmarca, y el no propietario no ve el control', async ({ conexion }) => {
-        let nombre = null;
-        await conPerfil(conexion, 'USER_A', async (page) => {
-            nombre = await crearAnticipo(page, 'marca');
-        });
+        const nombre = await crearAnticipo(estado.pedirUserA, 'marca');
+        const publico = await crearAnticipo(estado.pedirUserA, 'publico');
 
         await conPerfil(conexion, 'USER_A', async (page) => {
             const dialogo = await abrirDialogoAnticipo(page, nombre);
@@ -269,24 +264,17 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             await page.goto(urlDe('/pages/advances'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
             await expect(page.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
             await expect(page.locator('table tbody tr').filter({ hasText: nombre })).toHaveCount(0);
-        });
 
-        let publico = null;
-        await conPerfil(conexion, 'USER_A', async (page) => {
-            publico = await crearAnticipo(page, 'publico');
-        });
-
-        await conPerfil(conexion, 'USER_B', async (page) => {
-            const dialogo = await abrirDialogoAnticipo(page, publico);
+            const filaPublica = filaUi(page, publico);
+            await expect(filaPublica).toBeVisible({ timeout: 20_000 });
+            const dialogo = await abrirFila(filaPublica, { page, titulo: 'Detalle del anticipo', timeout: 20_000 });
             await expect(dialogo.locator('#es_privado'), 'el no propietario no ve el control').toHaveCount(0);
         });
     });
 
     test('ahorros: el propietario marca y desmarca, y el no propietario no ve el control', async ({ conexion }) => {
-        let nombre = null;
-        await conPerfil(conexion, 'USER_A', async (page) => {
-            nombre = await crearAhorro(page, 'marca');
-        });
+        const nombre = await crearAhorro(estado.pedirUserA, 'marca');
+        const publico = await crearAhorro(estado.pedirUserA, 'publico');
 
         await conPerfil(conexion, 'USER_A', async (page) => {
             const dialogo = await abrirDialogoAhorro(page, nombre);
@@ -307,15 +295,10 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             await page.goto(urlDe('/pages/savings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
             await expect(page.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
             await expect(page.locator('table tbody tr').filter({ hasText: nombre })).toHaveCount(0);
-        });
 
-        let publico = null;
-        await conPerfil(conexion, 'USER_A', async (page) => {
-            publico = await crearAhorro(page, 'publico');
-        });
-
-        await conPerfil(conexion, 'USER_B', async (page) => {
-            const dialogo = await abrirDialogoAhorro(page, publico);
+            const filaPublica = filaUi(page, publico);
+            await expect(filaPublica).toBeVisible({ timeout: 20_000 });
+            const dialogo = await abrirFila(filaPublica, { page, titulo: 'Detalle del ahorro', timeout: 20_000 });
             await expect(dialogo.locator('#es_privado'), 'el no propietario no ve el control').toHaveCount(0);
         });
     });
@@ -325,26 +308,30 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             { width: 1366, height: 768 },
             { width: 1024, height: 700 }
         ];
-        let recibo = null;
-        let anticipo = null;
-        let ahorro = null;
+        const recibo = await crearRecibo(estado.pedirUserA, 'vw');
+        const anticipo = await crearAnticipo(estado.pedirUserA, 'vw');
+        const ahorro = await crearAhorro(estado.pedirUserA, 'vw');
 
-        await conPerfil(conexion, 'USER_A', async (page) => (recibo = await crearRecibo(page, 'vw')), { viewport: viewports[0] });
-        await conPerfil(conexion, 'USER_A', async (page) => (anticipo = await crearAnticipo(page, 'vw')), { viewport: viewports[0] });
-        await conPerfil(conexion, 'USER_A', async (page) => (ahorro = await crearAhorro(page, 'vw')), { viewport: viewports[0] });
+        await conPerfil(
+            conexion,
+            'USER_A',
+            async (page) => {
+                const comprobar = async (ruta, nombre, titulo, conActivo) => {
+                    await page.setViewportSize(viewports[0]);
+                    await page.goto(urlDe(ruta), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+                    if (ruta === '/pages/bills') await filtrar(page, nombre);
 
-        for (const viewport of viewports) {
-            await conPerfil(
-                conexion,
-                'USER_A',
-                async (page) => {
-                    const tamano = `${viewport.width}x${viewport.height}`;
-                    const comprobar = async (ruta, nombre, titulo, conActivo) => {
-                        await page.goto(urlDe(ruta), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-                        if (ruta === '/pages/bills') await filtrar(page, nombre);
+                    const fila = filaUi(page, nombre);
+                    await expect(fila).toBeVisible({ timeout: 20_000 });
 
-                        const fila = filaUi(page, nombre);
-                        await expect(fila).toBeVisible({ timeout: 20_000 });
+                    for (const viewport of viewports) {
+                        const tamano = `${viewport.width}x${viewport.height}`;
+                        await page.setViewportSize(viewport);
+                        expect(await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }))).toEqual({
+                            w: viewport.width,
+                            h: viewport.height
+                        });
+
                         const dialogo = await abrirFila(fila, { page, titulo, timeout: 20_000 });
                         await expect(dialogo.locator('#es_privado'), `${titulo} (${tamano}): control de privacidad`).toBeVisible();
 
@@ -367,26 +354,24 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
                         }
 
                         await cerrarDialogos(page, { dialogo });
-                    };
+                    }
+                };
 
-                    await comprobar('/pages/bills', recibo, 'Detalle del recibo', true);
-                    await comprobar('/pages/advances', anticipo, 'Detalle del anticipo', false);
-                    await comprobar('/pages/savings', ahorro, 'Detalle del ahorro', false);
-                },
-                { viewport }
-            );
-        }
+                await comprobar('/pages/bills', recibo, 'Detalle del recibo', true);
+                await comprobar('/pages/advances', anticipo, 'Detalle del anticipo', false);
+                await comprobar('/pages/savings', ahorro, 'Detalle del ahorro', false);
+            },
+            { viewport: viewports[0] }
+        );
     });
 
     test('el candado aparece en las tarjetas agrupadas y en inactivos, y el diálogo agrupado usa es_privado_tb', async ({ conexion }) => {
-        const nombres = {};
-
-        await conPerfil(conexion, 'USER_A', async (page) => {
-            nombres.trimestral = await crearRecibo(page, 'tri', true, 'trimestral');
-            nombres.bimestral = await crearRecibo(page, 'bi', true, 'bimestral');
-            nombres.mensual = await crearRecibo(page, 'men', true, 'mensual');
-            nombres.inactivo = await crearReciboInactivo(page, 'ina');
-        });
+        const nombres = {
+            trimestral: await crearRecibo(estado.pedirUserA, 'tri', true, 'trimestral'),
+            bimestral: await crearRecibo(estado.pedirUserA, 'bi', true, 'bimestral'),
+            mensual: await crearRecibo(estado.pedirUserA, 'men', true, 'mensual'),
+            inactivo: await crearReciboInactivo(estado.pedirUserA, 'ina')
+        };
 
         await conPerfil(conexion, 'USER_A', async (page) => {
             await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
@@ -416,10 +401,7 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
     });
 
     test('la ayuda se ve con ratón, teclado y clic, con un solo tooltip y el mismo texto en aria-label', async ({ conexion }) => {
-        let nombre = null;
-        await conPerfil(conexion, 'USER_A', async (page) => {
-            nombre = await crearRecibo(page, 'ayuda');
-        });
+        const nombre = await crearRecibo(estado.pedirUserA, 'ayuda');
 
         await conPerfil(conexion, 'USER_A', async (page) => {
             const dialogo = await abrirDialogoRecibo(page, nombre);
@@ -476,29 +458,25 @@ async function abrirDialogoAhorro(page, nombre) {
 }
 
 /** Crea un anticipo sin plan de pagos (la API devuelve solo un mensaje: el id se busca en el listado). */
-async function crearAnticipo(page, etiqueta, esPrivado = false) {
+async function crearAnticipo(pedir, etiqueta, esPrivado = false) {
     const nombre = await nombreE2E(`e2e_priv_ant_${etiqueta}`, LIMITES.anticipos, { marca: 'corta' });
-    const { cuenta_id } = await datosDeAlta(page);
+    const { cuenta_id } = estado.alta;
 
-    const respuesta = await peticionApi(page, estado.api, {
-        metodo: 'POST',
-        ruta: '/api/anticipos',
-        cuerpo: {
-            concepto: nombre,
-            importe_original: 100,
-            pago_sugerido: 0,
-            fecha_inicio: `${ANIO}-01-01`,
-            descripcion: '',
-            estado: 'activo',
-            cuenta_origen_id: cuenta_id,
-            periodicidad: null,
-            es_privado: esPrivado ? 1 : 0
-        }
+    const respuesta = await pedir('POST', '/api/anticipos', {
+        concepto: nombre,
+        importe_original: 100,
+        pago_sugerido: 0,
+        fecha_inicio: `${ANIO}-01-01`,
+        descripcion: '',
+        estado: 'activo',
+        cuenta_origen_id: cuenta_id,
+        periodicidad: null,
+        es_privado: esPrivado ? 1 : 0
     });
 
     expect(respuesta.status, `alta de ${nombre}: ${respuesta.texto}`).toBe(201);
 
-    const lista = await peticionApi(page, estado.api, { metodo: 'GET', ruta: '/api/anticipos' });
+    const lista = await pedir('GET', '/api/anticipos');
     const fila = (lista.datos ?? []).find((anticipo) => anticipo.concepto === nombre);
     expect(fila, `el anticipo ${nombre} debe existir`).toBeTruthy();
     registro.anticipo({ id: fila.id, concepto: nombre });
@@ -507,18 +485,23 @@ async function crearAnticipo(page, etiqueta, esPrivado = false) {
 }
 
 /** Crea un ahorro (la API devuelve solo un mensaje: el id se busca en el listado). */
-async function crearAhorro(page, etiqueta, esPrivado = false) {
+async function crearAhorro(pedir, etiqueta, esPrivado = false) {
     const nombre = await nombreE2E(`e2e_priv_aho_${etiqueta}`, LIMITES.ahorros, { marca: 'corta' });
 
-    const respuesta = await peticionApi(page, estado.api, {
-        metodo: 'POST',
-        ruta: '/api/ahorros',
-        cuerpo: { concepto: nombre, descripcion: '', ahorrado: 0, fecha_objetivo: null, periodicidad: null, importe_periodico: null, activo: 1, es_privado: esPrivado ? 1 : 0 }
+    const respuesta = await pedir('POST', '/api/ahorros', {
+        concepto: nombre,
+        descripcion: '',
+        ahorrado: 0,
+        fecha_objetivo: null,
+        periodicidad: null,
+        importe_periodico: null,
+        activo: 1,
+        es_privado: esPrivado ? 1 : 0
     });
 
     expect(respuesta.status, `alta de ${nombre}: ${respuesta.texto}`).toBe(201);
 
-    const lista = await peticionApi(page, estado.api, { metodo: 'GET', ruta: '/api/ahorros' });
+    const lista = await pedir('GET', '/api/ahorros');
     const fila = (lista.datos ?? []).find((ahorro) => ahorro.concepto === nombre);
     expect(fila, `el ahorro ${nombre} debe existir`).toBeTruthy();
     registro.ahorro({ id: fila.id, concepto: nombre });

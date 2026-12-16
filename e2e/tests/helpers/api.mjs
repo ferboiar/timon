@@ -3,7 +3,7 @@
  * La sesión del fixture guarda el token en localStorage o sessionStorage; se reutiliza
  * desde la propia página para no duplicar credenciales ni abrir sesiones nuevas.
  */
-import { clienteDePagina } from './datos.mjs';
+import { apiLocal, clienteConToken, clienteDePagina } from './datos.mjs';
 import { expect, urlDe } from './timon.mjs';
 
 /** Origen real de la API, a partir de la primera respuesta /api/ de la aplicación. */
@@ -37,6 +37,15 @@ export async function listadoApi(page, api, ruta) {
     }
 
     return datos;
+}
+
+/** Cliente HTTP directo a partir de un `storageState` de Playwright. */
+export function clienteDeEstado(storageState, { api = apiLocal() } = {}) {
+    const token = (storageState?.origins ?? []).flatMap((o) => o.localStorage ?? []).find((item) => item.name === 'token')?.value;
+
+    if (!token) throw new Error('El storageState no contiene token de sesión');
+
+    return clienteConToken(token, { api });
 }
 
 /** Id del usuario de la sesión guardada. */

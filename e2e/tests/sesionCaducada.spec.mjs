@@ -21,7 +21,8 @@
  * firma y por caducidad. No se crea ni se borra ningún dato de la aplicación.
  */
 import { test, expect, estadoDePerfil } from './fixtures.mjs';
-import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { adjuntarDiagnostico, observarPagina } from './helpers/diagnostico.mjs';
+import { baseUrl } from '../scripts/entorno.mjs';
 import { tokenDePagina, urlDe } from './helpers/timon.mjs';
 
 const RUTA_PROTEGIDA = '/pages/bills';
@@ -51,13 +52,22 @@ async function sembrarSesion(page, almacen) {
     );
 }
 
-/** Deja en localStorage la sesión del administrador de la caché (un login por ejecución, F5). */
-async function entrarComoAdmin(page, conexion) {
-    const { origins } = await estadoDePerfil(conexion, 'ADMIN');
-    const items = origins.flatMap((origen) => origen.localStorage);
+/** Ejecuta `fn(page, storageState)` en un contexto aislado con la sesión del administrador. */
+async function conAdminAislado(conexion, testInfo, fn) {
+    const storageState = await estadoDePerfil(conexion, 'ADMIN');
+    const contexto = await conexion.newContext({ viewport: null, baseURL: baseUrl(), storageState });
+    const page = await contexto.newPage();
 
-    await page.goto(urlDe('/pages/notfound'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-    await page.evaluate((datos) => datos.forEach(({ name, value }) => localStorage.setItem(name, value)), items);
+    observarPagina(page);
+
+    try {
+        return await fn(page, storageState);
+    } catch (error) {
+        await adjuntarDiagnostico(testInfo, page, 'fallo con sesión aislada de admin');
+        throw error;
+    } finally {
+        await contexto.close().catch(() => {});
+    }
 }
 
 /** Estado de los dos almacenes del navegador. */
@@ -143,30 +153,31 @@ test.describe('Autenticación: sesión caducada (S-17)', () => {
         await comprobarCaducidad(page, { exigirAviso: false });
     });
 
-    test('el interceptor de apiClient avisa de la caducidad al recibir un 401 (S-07, U-16)', async ({ paginaAuth: page, conexion }) => {
-        await entrarComoAdmin(page, conexion);
-        await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: 'Actualizar' })).toBeVisible();
+    test('el interceptor de apiClient avisa de la caducidad al recibir un 401 (S-07, U-16)', async ({ conexion }, testInfo) => {
+        await conAdminAislado(conexion, testInfo, async (page) => {
+            await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await expect(page.getByRole('button', { name: 'Actualizar' })).toBeVisible();
 
-        const respuestas401 = [];
-        page.on('response', (respuesta) => {
-            if (new URL(respuesta.url()).pathname.startsWith('/api/') && respuesta.status() === 401) respuestas401.push(respuesta);
+            const respuestas401 = [];
+            page.on('response', (respuesta) => {
+                if (new URL(respuesta.url()).pathname.startsWith('/api/') && respuesta.status() === 401) respuestas401.push(respuesta);
+            });
+
+            // Se sustituye el token y se hace una petición real del servicio, que pasa por apiClient
+            await page
+                .evaluate(async (token) => {
+                    if (localStorage.getItem('token')) localStorage.setItem('token', token);
+                    if (sessionStorage.getItem('token')) sessionStorage.setItem('token', token);
+                    const { BillService } = await import('/src/service/BillService.js');
+                    await BillService.getBills().catch(() => {});
+                }, tokenCaducado())
+                .catch(() => {});
+
+            // El interceptor limpia la sesión y lleva al login con el aviso
+            await expect(page).toHaveURL(/\/auth\/login(\?|$)/, { timeout: 30_000 });
+            await expect(page.getByText('Tu sesión ha caducado. Vuelve a iniciar sesión.')).toBeVisible({ timeout: 20_000 });
+            await expect.poll(() => respuestas401.length, { timeout: 15_000 }).toBeGreaterThan(0);
         });
-
-        // Se sustituye el token y se hace una petición real del servicio, que pasa por apiClient
-        await page
-            .evaluate(async (token) => {
-                if (localStorage.getItem('token')) localStorage.setItem('token', token);
-                if (sessionStorage.getItem('token')) sessionStorage.setItem('token', token);
-                const { BillService } = await import('/src/service/BillService.js');
-                await BillService.getBills().catch(() => {});
-            }, tokenCaducado())
-            .catch(() => {});
-
-        // El interceptor limpia la sesión y lleva al login con el aviso
-        await expect(page).toHaveURL(/\/auth\/login(\?|$)/, { timeout: 30_000 });
-        await expect(page.getByText('Tu sesión ha caducado. Vuelve a iniciar sesión.')).toBeVisible({ timeout: 20_000 });
-        await expect.poll(() => respuestas401.length, { timeout: 15_000 }).toBeGreaterThan(0);
     });
 
     test('el aviso de caducidad se consume una sola vez (U-16, U-19)', async ({ paginaAuth: page }) => {
@@ -183,31 +194,31 @@ test.describe('Autenticación: sesión caducada (S-17)', () => {
         await expect(aviso).toBeHidden();
     });
 
-    test('un 500 de /api/auth/verify mantiene la sesión y muestra el error', async ({ paginaAuth: page, conexion }) => {
-        await entrarComoAdmin(page, conexion);
+    test('un 500 de /api/auth/verify mantiene la sesión y muestra el error', async ({ conexion }, testInfo) => {
+        await conAdminAislado(conexion, testInfo, async (page, storageState) => {
+            const tokenAntes = (storageState.origins ?? []).flatMap((o) => o.localStorage ?? []).find((item) => item.name === 'token')?.value;
+            expect(tokenAntes).toBeTruthy();
 
-        const tokenAntes = await tokenDePagina(page);
-        expect(tokenAntes).toBeTruthy();
+            // Un 500 de verificación no es una revocación: no debe limpiar el token ni navegar al login.
+            await page.route('**/api/auth/verify', (ruta) =>
+                ruta.fulfill({
+                    status: 500,
+                    contentType: 'application/json',
+                    headers: { 'access-control-allow-origin': '*' },
+                    body: JSON.stringify({ error: 'No se ha podido verificar la sesión.' })
+                })
+            );
 
-        // Un 500 de verificación no es una revocación: no debe limpiar el token ni navegar al login.
-        await page.route('**/api/auth/verify', (ruta) =>
-            ruta.fulfill({
-                status: 500,
-                contentType: 'application/json',
-                headers: { 'access-control-allow-origin': '*' },
-                body: JSON.stringify({ error: 'No se ha podido verificar la sesión.' })
-            })
-        );
+            try {
+                await page.goto(urlDe(RUTA_PROTEGIDA), { waitUntil: 'domcontentloaded', timeout: 45_000 });
 
-        try {
-            await page.goto(urlDe(RUTA_PROTEGIDA), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-
-            await expect(page).toHaveURL(/\/pages\/bills/, { timeout: 30_000 });
-            await expect(page.getByRole('button', { name: 'Actualizar' })).toBeVisible({ timeout: 20_000 });
-            await expect(page.getByText(/No se ha podido verificar la sesión/).first()).toBeVisible({ timeout: 20_000 });
-            expect(await tokenDePagina(page)).toBe(tokenAntes);
-        } finally {
-            await page.unroute('**/api/auth/verify');
-        }
+                await expect(page).toHaveURL(/\/pages\/bills/, { timeout: 30_000 });
+                await expect(page.getByRole('button', { name: 'Actualizar' })).toBeVisible({ timeout: 20_000 });
+                await expect(page.getByText(/No se ha podido verificar la sesión/).first()).toBeVisible({ timeout: 20_000 });
+                expect(await tokenDePagina(page)).toBe(tokenAntes);
+            } finally {
+                await page.unroute('**/api/auth/verify');
+            }
+        });
     });
 });

@@ -237,18 +237,14 @@ async function borrarLote(pedir, ruta, claveCuerpo, ids) {
     }
 }
 
-/** Cliente HTTP directo con el token de administrador (`E2E_USER`, nunca se imprime). */
-export async function clienteAdmin({ api = process.env.E2E_API_URL || 'http://localhost:3000' } = {}) {
-    const { usuario, password } = credenciales();
-    const login = await fetch(`${api}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: usuario, password })
-    });
+/** URL base de la API local en Node (nunca apunta a `E2E_BASE_URL_BACKUP`). */
+export function apiLocal() {
+    return process.env.E2E_API_URL || 'http://localhost:3000';
+}
 
-    if (!login.ok) throw new Error(`Login de administrador fallido (${login.status})`);
-
-    const { token } = await login.json();
+/** Cliente HTTP directo con un token Bearer concreto (nunca se imprime). */
+export function clienteConToken(token, { api = apiLocal() } = {}) {
+    if (!token) throw new Error('Falta token para inicializar el cliente HTTP');
 
     return async (metodo, ruta, cuerpo = null) => {
         const cabeceras = { Authorization: `Bearer ${token}` };
@@ -271,6 +267,22 @@ export async function clienteAdmin({ api = process.env.E2E_API_URL || 'http://lo
 
         return { status: respuesta.status, datos, texto };
     };
+}
+
+/** Cliente HTTP directo con el token de administrador (`E2E_USER`, nunca se imprime). */
+export async function clienteAdmin({ api = apiLocal() } = {}) {
+    const { usuario, password } = credenciales();
+    const login = await fetch(`${api}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: usuario, password })
+    });
+
+    if (!login.ok) throw new Error(`Login de administrador fallido (${login.status})`);
+
+    const { token } = await login.json();
+
+    return clienteConToken(token, { api });
 }
 
 /** Cliente HTTP desde la página de Playwright usando el token guardado en la sesión. */

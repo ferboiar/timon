@@ -126,7 +126,20 @@ async function calentar() {
             await calentarPagina(pagina, primera);
 
             // Ajustes exige sesión: es la pantalla con pestañas que usa `usuariosValidacion`.
-            await iniciarSesion(pagina, credenciales());
+            await iniciarSesion(pagina, credenciales(), { recordar: true });
+
+            const rutaCache = rutaRuntime('estado', `sesiones-${process.env.E2E_MARCA_EJECUCION}.json`);
+            let previo = {};
+
+            try {
+                previo = JSON.parse(fs.readFileSync(rutaCache, 'utf8'));
+            } catch {
+                previo = {};
+            }
+
+            fs.mkdirSync(path.dirname(rutaCache), { recursive: true });
+            fs.writeFileSync(rutaCache, JSON.stringify({ ...previo, ADMIN: await contexto.storageState() }), { mode: 0o600 });
+            console.log('[calentamiento] sesión de ADMIN guardada en caché de la ejecución');
 
             for (const entrada of resto) await calentarPagina(pagina, entrada);
 
@@ -165,6 +178,10 @@ function avisarOmitidos() {
 }
 
 export default async function setup() {
+    if (!process.env.E2E_MARCA_EJECUCION) {
+        process.env.E2E_MARCA_EJECUCION = `runner-${process.pid}`;
+    }
+
     await asegurarServidores();
     await conTiempo('barrido', async () => {
         const resultado = await barrerHuerfanos(await clienteAdmin(), { base: nombreBaseConfigurada() });

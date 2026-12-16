@@ -32,7 +32,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { abrirAjustes, exigirBaseDePrueba, haySesion, urlDeApi } from './helpers/timon.mjs';
+import { abrirAjustes, exigirBaseDePrueba, haySesion, irAPestana, urlDeApi } from './helpers/timon.mjs';
 import { aviso, confirmar } from './helpers/ui.mjs';
 
 const MENSAJE_413 = 'El fichero supera el límite de 100 MB. Reduce el tamaño o divide el volcado.';
@@ -204,7 +204,8 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
 
         // La contraseña de la aplicación sigue guardada: probar con el campo vacío funciona
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await abrirAjustes(page, 'Base de Datos');
+        await expect(page.getByRole('tab').first()).toBeVisible();
+        await irAPestana(page, 'Base de Datos');
         await expect(page.locator('#db-password input')).toHaveValue('');
 
         const [prueba] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db-config/test'), { timeout: 60_000 }), page.getByRole('button', { name: 'Probar' }).click()]);
@@ -321,7 +322,8 @@ test.describe('Base de Datos: CA TLS y usuario de mantenimiento', () => {
         expect(respuesta.status()).toBe(400);
 
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await abrirAjustes(page, 'Base de Datos');
+        await expect(page.getByRole('tab').first()).toBeVisible();
+        await irAPestana(page, 'Base de Datos');
         await expect(page.locator('#db-ca')).toHaveValue(caOriginal);
     });
 
@@ -353,7 +355,8 @@ test.describe('Base de Datos: CA TLS y usuario de mantenimiento', () => {
         fs.writeFileSync(ruta, contenido + String.fromCharCode(10) + 'DB_SSL_CA="-----BEGIN CERTIFICATE-----MIIB-----END CERTIFICATE-----"' + String.fromCharCode(10));
 
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await abrirAjustes(page, 'Base de Datos');
+        await expect(page.getByRole('tab').first()).toBeVisible();
+        await irAPestana(page, 'Base de Datos');
 
         await expect(page.locator('#db-ca')).toHaveValue(/BEGIN CERTIFICATE/);
 
@@ -393,7 +396,8 @@ test.describe('Base de Datos: CA TLS y usuario de mantenimiento', () => {
         expect((await guardarConfiguracion(page)).status()).toBe(200);
 
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await abrirAjustes(page, 'Base de Datos');
+        await expect(page.getByRole('tab').first()).toBeVisible();
+        await irAPestana(page, 'Base de Datos');
         await expect(page.locator('#db-maint-user')).toHaveValue('');
 
         // Si la contraseña se hubiera conservado, esto se guardaría sin pedir nada

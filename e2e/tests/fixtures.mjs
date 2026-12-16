@@ -92,9 +92,6 @@ async function estadoDe(conexion, estados, clave) {
         const contexto = await conexion.newContext({ viewport: null, baseURL: baseUrl() });
         const pagina = await contexto.newPage();
 
-        // Siembra única desde una página pública: la reserva que prevé el plan.
-        await pagina.goto('/pages/notfound', { waitUntil: 'domcontentloaded', timeout: 45_000 });
-
         try {
             await iniciarSesion(pagina, credencialesDe(clave), { recordar: true });
         } catch (error) {
