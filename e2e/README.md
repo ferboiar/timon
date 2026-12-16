@@ -461,3 +461,12 @@ carga inicial. Ver la sección «Aislamiento y sesión».
   vía directa y el botón de tres puntos.
 - Algunos selectores dependen de textos y de la estructura actual de Timón; el mapa de
   fuentes y los comentarios de cada test indican de dónde salen.
+
+## Medición de líneas
+
+Indicador del tamaño del código, no un objetivo. Criterio y comandos en `doc/pruebas/e2e.md`
+(«Medición de líneas y duplicación», DC-86). En HEAD, sobre los `.mjs` versionados:
+
+```bash
+git ls-files 'e2e/*.mjs' 'e2e/**/*.mjs' | xargs wc -l | tail -1
+```

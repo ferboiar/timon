@@ -23,7 +23,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   [#230](https://github.com/ferboiar/timon/issues/230) del Project, con una sub-issue por fase que se
   abre al empezar (DC-77); el resto, en los issues del Project. Tras #262 y #263 (respaldo de la URL
   del front, logs y resultados del lanzador) y la corrección de O-34 (sonda de `E2E_BASE_URL`), la
-  serie queda lista para F6; O-29, O-30 y O-31 siguen abiertas.
+  serie queda lista para F6; O-29 sigue abierta.
 - Dependabot: se aborda al preparar la release 1.0; no se abren hallazgos por avisos sueltos. El aviso
   `minimatch` consta como S-24, con issue #155, y queda aplazado a esa release.
 - Identificadores: `npm run iter:ids` da el último de cada familia antes de asignar uno nuevo.
@@ -69,6 +69,8 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-82 | Bases de pruebas: lo nuevo conserva la base por defecto (con opción documentada para no hacerlo); la réplica E2E se borra y los tests existentes no se tocan (O-26). |
 | DC-84 | Respaldo de la URL del front en la E2E (conmuta si la principal no responde; si ninguna, avisa y sigue) y `API_BASE_URL` deducida del host de la página solo en desarrollo; en producción `VITE_API_URL` es obligatoria y sin ella falla (O-33, O-01). |
 | DC-85 | Logs y resultados de la E2E: se conservan siempre los 5 últimos logs del servidor ordenados por nombre de creación (runtime 700, logs 600) y el JSON de resultados se copia a `os.tmpdir()/timon-e2e-tiempos/` antes de vaciar `tmp/`, también con `--reporter` y salvo `--list` (S-34, O-32). |
+| DC-86 | Medición de líneas de la serie E2E (O-30, O-31): líneas físicas de los `.mjs` versionados de `e2e/` en un commit (C1), con código efectivo (C1b) como complemento; las pruebas de backend del lanzador no cuentan. |
+
 
 
 
