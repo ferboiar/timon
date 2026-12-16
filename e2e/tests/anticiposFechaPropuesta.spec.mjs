@@ -23,13 +23,11 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { urlDe } from './helpers/timon.mjs';
 
 /** Prefijo de los datos del caso: con `_AAAAMMDD_HHMMSS` queda en 27 caracteres. */
 const PREFIJO = 'e2e_f40_ant';
-
-/** `anticipos.concepto` es `varchar(30)`. */
-const LONGITUD_MAXIMA_CONCEPTO = 30;
 
 const FECHA_INICIO = '2027-01-31';
 const FECHA_PAGO_ANTERIOR = '2026-12-31';
@@ -38,33 +36,9 @@ const FECHA_PAGO = '2027-03-31';
 /** Fecha que debe proponer la pantalla, en el formato `dd/mm/yy` del DatePicker. */
 const FECHA_PROPUESTA = '30/06/2027';
 
-const conceptosUsados = new Set();
-
 /** Estado del test en curso, para la limpieza segura de `afterEach`. */
 let estado = {};
-
-const dosDigitos = (numero) => String(numero).padStart(2, '0');
-
-/** Concepto único `<prefijo>_AAAAMMDD_HHMMSS`, sin repetir el segundo. */
-async function conceptoUnico(prefijo) {
-    for (;;) {
-        const ahora = new Date();
-        const fecha = `${ahora.getFullYear()}${dosDigitos(ahora.getMonth() + 1)}${dosDigitos(ahora.getDate())}`;
-        const hora = `${dosDigitos(ahora.getHours())}${dosDigitos(ahora.getMinutes())}${dosDigitos(ahora.getSeconds())}`;
-        const concepto = `${prefijo}_${fecha}_${hora}`;
-
-        if (concepto.length > LONGITUD_MAXIMA_CONCEPTO) {
-            throw new Error(`El concepto E2E «${concepto}» supera ${LONGITUD_MAXIMA_CONCEPTO} caracteres`);
-        }
-
-        if (!conceptosUsados.has(concepto)) {
-            conceptosUsados.add(concepto);
-            return concepto;
-        }
-
-        await new Promise((resolver) => setTimeout(resolver, 1000));
-    }
-}
+const registro = crearRegistro();
 
 /** Petición a la API desde el navegador; nunca desde el contenedor. */
 async function peticionApi(page, { metodo, url, cuerpo = null }) {
@@ -142,11 +116,6 @@ async function anticiposPorConcepto(page, { api, concepto }) {
     return (await listado(page, `${api}/api/anticipos`)).filter((anticipo) => anticipo.concepto === concepto);
 }
 
-/** IDs del anticipo por concepto. */
-async function idsDeConcepto(page, { api, concepto }) {
-    return (await anticiposPorConcepto(page, { api, concepto })).map((anticipo) => anticipo.id);
-}
-
 /**
  * Crea un anticipo trimestral por API con dos pagos conocidos (2026-12-31 y 2027-03-31).
  * `pago_sugerido: 0` evita que el servidor genere el plan automático.
@@ -203,19 +172,6 @@ async function crearAnticipoTrimestralConPago(page, { api, concepto, cuentaId })
     return anticipo.id;
 }
 
-/** Borra por API el anticipo de prueba si sigue existiendo y devuelve el total de restos. */
-async function limpiarPorApi(page) {
-    if (!estado.api || !estado.concepto) return 0;
-
-    const ids = await idsDeConcepto(page, { api: estado.api, concepto: estado.concepto });
-
-    if (ids.length > 0) {
-        await peticionApi(page, { metodo: 'DELETE', url: `${estado.api}/api/anticipos`, cuerpo: { advances: ids } });
-    }
-
-    return (await idsDeConcepto(page, { api: estado.api, concepto: estado.concepto })).length;
-}
-
 /** Recarga la pantalla, espera la fila del anticipo y la expande con sus pagos. */
 async function expandirAnticipo(page, concepto) {
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
@@ -239,7 +195,9 @@ async function expandirAnticipo(page, concepto) {
 
 test.describe('Anticipos: fecha propuesta según la periodicidad (F-40)', () => {
     test.beforeEach(async ({ paginaSesion: page }) => {
-        estado = { api: null, cuentaId: null, concepto: await conceptoUnico(PREFIJO) };
+        const concepto = await nombre(PREFIJO, LIMITES.anticipos);
+        registro.anticipo(concepto);
+        estado = { api: null, cuentaId: null, concepto };
         estado.api = await abrirAnticipos(page);
 
         const cuentas = await listado(page, `${estado.api}/api/cuentas`);
@@ -254,17 +212,7 @@ test.describe('Anticipos: fecha propuesta según la periodicidad (F-40)', () => 
             await adjuntarDiagnostico(testInfo, page, 'fallo en la fecha propuesta de un pago de anticipo (F-40)');
         }
 
-        try {
-            const restos = await limpiarPorApi(page);
-
-            if (restos > 0) {
-                throw new Error(`Quedan ${restos} anticipos de prueba tras la limpieza`);
-            }
-        } catch (error) {
-            console.warn(`[limpieza] ${estado.concepto}: ${error.message}`);
-
-            testInfo.annotations.push({ type: 'limpieza', description: `Revisar el anticipo de prueba: ${error.message}` });
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test('«Añadir un pago» y «Añadirlo en un nuevo» proponen la fecha trimestral anclada', async ({ paginaSesion: page }) => {

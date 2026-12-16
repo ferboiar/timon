@@ -14,34 +14,17 @@
  * - El servidor es la autoridad (DC-75): un valor distinto sin ser propietario ni admin responde 403
  *   con `codigo = PRIVACIDAD_NO_PERMITIDA`; el valor igual se tolera pero no se escribe.
  *
- * Datos: usuarios `e2e_priv_*`, recibos `e2e_priv_rec_*`, anticipos `e2e_priv_ant_*` y ahorros
- * `e2e_priv_aho_*`. Se borran en `afterEach` (por API) y en `afterAll` (usuarios).
+ * Datos: plantel fijo (F4), recibos `e2e_priv_rec_*` / `e2e_priv_ina_*`, anticipos
+ * `e2e_priv_ant_*` y ahorros `e2e_priv_aho_*`. Se borran en `afterEach` y `afterAll` (por API).
  */
 import { test, expect, conPerfil } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { LIMITES, clienteDePagina, crearRegistro, nombre as nombreE2E } from './helpers/datos.mjs';
 import { filtrarPorBuscador, urlDe } from './helpers/timon.mjs';
 
-const dos = (n) => String(n).padStart(2, '0');
-
-function marcaDeTiempo() {
-    const ahora = new Date();
-
-    return `${ahora.getFullYear()}${dos(ahora.getMonth() + 1)}${dos(ahora.getDate())}_${dos(ahora.getHours())}${dos(ahora.getMinutes())}${dos(ahora.getSeconds())}`;
-}
-
-const SUFIJO = marcaDeTiempo();
-const FIN = SUFIJO.slice(-6);
 const ANIO = String(new Date().getFullYear());
-
-const ROLES = {
-    propietario: { username: `e2e_priv_prop_${SUFIJO}`, password: `E2e_${FIN}!aB3`, rol: 'user' },
-    otro: { username: `e2e_priv_otro_${SUFIJO}`, password: `E2e_${FIN}!aB3`, rol: 'user' },
-    reader: { username: `e2e_priv_reader_${SUFIJO}`, password: `E2e_${FIN}!aB3`, rol: 'reader' }
-};
-
-const estado = { api: null, idsUsuarios: [], idsRecibos: [], idsAnticipos: [], idsAhorros: [] };
-
-const concepto = (base) => `e2e_priv_${base}_${FIN}`;
+const estado = { api: null };
+const registro = crearRegistro();
 
 async function peticion(page, { metodo, ruta, cuerpo = null }) {
     return page.evaluate(
@@ -72,22 +55,6 @@ async function peticion(page, { metodo, ruta, cuerpo = null }) {
     );
 }
 
-async function crearUsuario(pageAdmin, usuario) {
-    const respuesta = await peticion(pageAdmin, {
-        metodo: 'POST',
-        ruta: '/api/users',
-        cuerpo: { username: usuario.username, email: `${usuario.username}@e2e.invalid`, password: usuario.password, rol: usuario.rol }
-    });
-
-    expect(respuesta.status, `alta de ${usuario.rol}: ${respuesta.texto}`).toBe(201);
-
-    const id = respuesta.datos?.id ?? (await peticion(pageAdmin, { metodo: 'GET', ruta: '/api/users' })).datos?.find((u) => u.username === usuario.username)?.id;
-    expect(id, `id de ${usuario.username}`).toBeTruthy();
-    estado.idsUsuarios.push(id);
-
-    return id;
-}
-
 /** Primer dato de la lista que necesita un alta. */
 async function datosDeAlta(page) {
     const categorias = await peticion(page, { metodo: 'GET', ruta: '/api/categorias' });
@@ -103,7 +70,7 @@ async function datosDeAlta(page) {
 
 /** Crea un recibo (anual por defecto) del usuario que hace la petición. */
 async function crearRecibo(page, etiqueta, esPrivado = false, periodicidad = 'anual') {
-    const nombre = concepto(`rec_${etiqueta}`);
+    const nombre = await nombreE2E(`e2e_priv_rec_${etiqueta}`, LIMITES.recibos, { marca: 'corta' });
     const { categoria, cuenta_id } = await datosDeAlta(page);
 
     const respuesta = await peticion(page, {
@@ -116,7 +83,7 @@ async function crearRecibo(page, etiqueta, esPrivado = false, periodicidad = 'an
 
     const filas = await filasDeRecibo(page, nombre, periodicidad);
     expect(filas.length, `el recibo ${nombre} debe existir`).toBeGreaterThan(0);
-    estado.idsRecibos.push({ id: filas[0].id, periodicidad });
+    registro.recibo({ id: filas[0].id, concepto: nombre });
 
     return nombre;
 }
@@ -126,7 +93,7 @@ async function crearRecibo(page, etiqueta, esPrivado = false, periodicidad = 'an
  * que no tiene buscador, así que el concepto debe ser único (lo es).
  */
 async function crearReciboInactivo(page, etiqueta) {
-    const nombre = concepto(`ina_${etiqueta}`);
+    const nombre = await nombreE2E(`e2e_priv_ina_${etiqueta}`, LIMITES.recibos, { marca: 'corta' });
     const { categoria, cuenta_id } = await datosDeAlta(page);
 
     const respuesta = await peticion(page, {
@@ -148,7 +115,7 @@ async function crearReciboInactivo(page, etiqueta) {
 
     const filas = await filasDeRecibo(page, nombre, 'anual');
     expect(filas.length, `el recibo ${nombre} debe existir`).toBeGreaterThan(0);
-    estado.idsRecibos.push({ id: filas[0].id, periodicidad: 'anual' });
+    registro.recibo({ id: filas[0].id, concepto: nombre });
 
     return nombre;
 }
@@ -194,29 +161,18 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
         await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
 
         estado.api = new URL(respuestas[0].url()).origin;
-
-        const usuarios = await peticion(page, { metodo: 'GET', ruta: '/api/users' });
-        expect(usuarios.status, 'la sesión E2E debe ser administradora para crear usuarios').toBe(200);
-
-        for (const usuario of Object.values(ROLES)) {
-            await crearUsuario(page, usuario);
-        }
     });
 
     test.afterAll(async ({ paginaSesion: page }) => {
-        await borrarDatosDeLaEjecucion(page);
-
-        if (estado.idsUsuarios.length > 0) {
-            await peticion(page, { metodo: 'DELETE', ruta: '/api/users', cuerpo: { userIds: estado.idsUsuarios } }).catch(() => {});
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test.afterEach(async ({ paginaSesion: page }, testInfo) => {
-        await borrarDatosDeLaEjecucion(page).catch(() => {});
-
         if (testInfo.status !== testInfo.expectedStatus) {
             await adjuntarDiagnostico(testInfo, page, 'fallo en la privacidad (F-49, DC-75)');
         }
+
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test('el propietario marca su recibo desde el diálogo, se guarda y el candado queda en la tabla', async ({ conexion, paginaSesion: pageAdmin }) => {
@@ -585,7 +541,7 @@ async function abrirDialogoAhorro(page, nombre) {
 
 /** Crea un anticipo sin plan de pagos (la API devuelve solo un mensaje: el id se busca en el listado). */
 async function crearAnticipo(page, etiqueta, esPrivado = false) {
-    const nombre = concepto(`ant_${etiqueta}`);
+    const nombre = await nombreE2E(`e2e_priv_ant_${etiqueta}`, LIMITES.anticipos, { marca: 'corta' });
     const { cuenta_id } = await datosDeAlta(page);
 
     const respuesta = await peticion(page, {
@@ -609,14 +565,14 @@ async function crearAnticipo(page, etiqueta, esPrivado = false) {
     const lista = await peticion(page, { metodo: 'GET', ruta: '/api/anticipos' });
     const fila = (lista.datos ?? []).find((anticipo) => anticipo.concepto === nombre);
     expect(fila, `el anticipo ${nombre} debe existir`).toBeTruthy();
-    estado.idsAnticipos.push(fila.id);
+    registro.anticipo({ id: fila.id, concepto: nombre });
 
     return nombre;
 }
 
 /** Crea un ahorro (la API devuelve solo un mensaje: el id se busca en el listado). */
 async function crearAhorro(page, etiqueta, esPrivado = false) {
-    const nombre = concepto(`aho_${etiqueta}`);
+    const nombre = await nombreE2E(`e2e_priv_aho_${etiqueta}`, LIMITES.ahorros, { marca: 'corta' });
 
     const respuesta = await peticion(page, {
         metodo: 'POST',
@@ -629,30 +585,7 @@ async function crearAhorro(page, etiqueta, esPrivado = false) {
     const lista = await peticion(page, { metodo: 'GET', ruta: '/api/ahorros' });
     const fila = (lista.datos ?? []).find((ahorro) => ahorro.concepto === nombre);
     expect(fila, `el ahorro ${nombre} debe existir`).toBeTruthy();
-    estado.idsAhorros.push(fila.id);
+    registro.ahorro({ id: fila.id, concepto: nombre });
 
     return nombre;
-}
-
-/** Borra todo lo creado por la ejecución, por id (el concepto puede haber cambiado en un test). */
-async function borrarDatosDeLaEjecucion(page) {
-    const vistos = new Set();
-
-    for (const { id, periodicidad } of estado.idsRecibos) {
-        if (vistos.has(id)) continue;
-        vistos.add(id);
-        await peticion(page, { metodo: 'DELETE', ruta: `/api/recibos/${id}?periodicidad=${periodicidad}` }).catch(() => {});
-    }
-
-    if (estado.idsAnticipos.length > 0) {
-        await peticion(page, { metodo: 'DELETE', ruta: '/api/anticipos', cuerpo: { advances: [...new Set(estado.idsAnticipos)] } }).catch(() => {});
-    }
-
-    if (estado.idsAhorros.length > 0) {
-        await peticion(page, { metodo: 'DELETE', ruta: '/api/ahorros', cuerpo: { savings: [...new Set(estado.idsAhorros)] } }).catch(() => {});
-    }
-
-    estado.idsRecibos = [];
-    estado.idsAnticipos = [];
-    estado.idsAhorros = [];
 }

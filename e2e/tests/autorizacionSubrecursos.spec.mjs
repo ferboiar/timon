@@ -14,32 +14,17 @@
  *   (`Savings.vue`) ajenos: el intento de guardar llega al servidor (403) y la pantalla
  *   muestra el toast de error sin cambiar el importe ni el saldo (F5, DC-83).
  *
- * Datos: usuarios `e2e_sub_*`, anticipos, pagos, ahorros y movimientos `e2e_sub_*`.
- * Todo se borra con la sesión de administrador en `afterAll`.
+ * Datos: plantel fijo (MIXTO, LIMITED), recibo, anticipos, pagos, ahorros y movimientos `e2e_sub_*`.
+ * Todo se borra con la sesión de administrador en `afterEach`/`afterAll`.
  */
 import { test, expect, conPerfil } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { LIMITES, clienteDePagina, crearRegistro, nombre as nombreE2E } from './helpers/datos.mjs';
 import { urlDe } from './helpers/timon.mjs';
 
-const dos = (n) => String(n).padStart(2, '0');
-
-function marcaDeTiempo() {
-    const ahora = new Date();
-
-    return `${ahora.getFullYear()}${dos(ahora.getMonth() + 1)}${dos(ahora.getDate())}_${dos(ahora.getHours())}${dos(ahora.getMinutes())}${dos(ahora.getSeconds())}`;
-}
-
-const SUFIJO = marcaDeTiempo();
 const ANIO = String(new Date().getFullYear());
-const FIN = SUFIJO.slice(-6);
-
-const ROLES = {
-    mixto: { username: `e2e_sub_mixto_${SUFIJO}`, password: `E2e_${FIN}!aB3`, rol: 'user' }
-};
-
-const estado = { api: null, idsUsuarios: [], anticipos: [], ahorros: [] };
-
-const nombre = (base) => `e2e_sub_${base}_${FIN}`;
+const estado = { api: null };
+const registro = crearRegistro();
 
 /** Petición a la API desde el navegador, con el token de la sesión de esa página. */
 async function peticion(page, { metodo, ruta, cuerpo = null }) {
@@ -71,29 +56,6 @@ async function peticion(page, { metodo, ruta, cuerpo = null }) {
     );
 }
 
-/** Crea un usuario desde la sesión de administrador, con los permisos indicados. */
-async function crearUsuario(pageAdmin, usuario, permisos = {}) {
-    const respuesta = await peticion(pageAdmin, {
-        metodo: 'POST',
-        ruta: '/api/users',
-        cuerpo: {
-            username: usuario.username,
-            email: `${usuario.username}@e2e.invalid`,
-            password: usuario.password,
-            rol: usuario.rol,
-            ...permisos
-        }
-    });
-
-    expect(respuesta.status, `alta de ${usuario.rol}: ${respuesta.texto}`).toBe(201);
-
-    const id = (await peticion(pageAdmin, { metodo: 'GET', ruta: '/api/users' })).datos?.find((u) => u.username === usuario.username)?.id;
-    expect(id, `id de ${usuario.username}`).toBeTruthy();
-    estado.idsUsuarios.push(id);
-
-    return id;
-}
-
 /** Primera cuenta compartida, necesaria para crear pagos. */
 async function cuentaParaPago(page) {
     const cuentas = await peticion(page, { metodo: 'GET', ruta: '/api/cuentas' });
@@ -119,7 +81,7 @@ async function crearAnticipo(page, concepto) {
 
     const fila = (lista.datos ?? []).find((anticipo) => anticipo.concepto === concepto);
     expect(fila, `el anticipo ${concepto} debe existir`).toBeTruthy();
-    estado.anticipos.push(fila.id);
+    registro.anticipo({ id: fila.id, concepto });
 
     return fila.id;
 }
@@ -165,7 +127,7 @@ async function crearAhorro(page, concepto) {
 
     const fila = (lista.datos ?? []).find((ahorro) => ahorro.concepto === concepto);
     expect(fila, `el ahorro ${concepto} debe existir`).toBeTruthy();
-    estado.ahorros.push(fila.id);
+    registro.ahorro({ id: fila.id, concepto });
 
     return fila.id;
 }
@@ -220,31 +182,17 @@ test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18
         await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
 
         estado.api = new URL(respuestas[0].url()).origin;
-
-        const usuarios = await peticion(page, { metodo: 'GET', ruta: '/api/users' });
-        expect(usuarios.status, 'la sesión E2E debe ser administradora').toBe(200);
-
-        await crearUsuario(page, ROLES.mixto, { perm_recibos: 'escritura', perm_cuentas: 'no', perm_categorias: 'no' });
     });
 
     test.afterAll(async ({ paginaSesion: page }) => {
-        if (estado.anticipos.length > 0) {
-            await peticion(page, { metodo: 'DELETE', ruta: '/api/anticipos', cuerpo: { advances: estado.anticipos } }).catch(() => {});
-        }
-
-        if (estado.ahorros.length > 0) {
-            await peticion(page, { metodo: 'DELETE', ruta: '/api/ahorros', cuerpo: { savings: estado.ahorros } }).catch(() => {});
-        }
-
-        if (estado.idsUsuarios.length > 0) {
-            await peticion(page, { metodo: 'DELETE', ruta: '/api/users', cuerpo: { userIds: estado.idsUsuarios } }).catch(() => {});
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test.afterEach(async ({ paginaSesion: page }, testInfo) => {
         if (testInfo.status !== testInfo.expectedStatus) {
             await adjuntarDiagnostico(testInfo, page, 'fallo en subrecursos o permisos mixtos (S-18, U-18)');
         }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test('permisos mixtos: los catálogos compartidos se leen y el recibo se crea (U-18, DC-49)', async ({ conexion }) => {
@@ -266,7 +214,8 @@ test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18
             await expect(page.getByText('Anuales', { exact: true })).toBeVisible({ timeout: 20_000 });
             expect(errores, 'la pantalla no debe romperse').toEqual([]);
 
-            const concepto = nombre('rec_mixto');
+            const concepto = await nombreE2E('e2e_sub_rec_mixto', LIMITES.recibos, { marca: 'corta' });
+            registro.recibo(concepto);
             const alta = await peticion(page, {
                 metodo: 'POST',
                 ruta: '/api/recibos',
@@ -293,7 +242,7 @@ test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18
     });
 
     test('un limited_user no guarda el pago ajeno: aviso y el importe no cambia (S-18)', async ({ paginaSesion: pageAdmin, sesiones }) => {
-        const concepto = nombre('ant_ajeno');
+        const concepto = await nombreE2E('e2e_sub_ant_ajeno', LIMITES.anticipos, { marca: 'corta' });
         const anticipo = await crearAnticipo(pageAdmin, concepto);
         const pago = await crearPago(pageAdmin, anticipo, 10);
 
@@ -343,7 +292,7 @@ test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18
     });
 
     test('un limited_user no guarda un movimiento ajeno: aviso y el saldo no cambia (S-18)', async ({ paginaSesion: pageAdmin, sesiones }) => {
-        const concepto = nombre('aho_ajeno');
+        const concepto = await nombreE2E('e2e_sub_aho_ajeno', LIMITES.ahorros, { marca: 'corta' });
         const ahorro = await crearAhorro(pageAdmin, concepto);
         const movimiento = await crearMovimiento(pageAdmin, ahorro, 10);
 

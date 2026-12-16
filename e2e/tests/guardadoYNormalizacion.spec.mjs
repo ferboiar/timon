@@ -21,38 +21,12 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { filtrarPorBuscador, urlDe } from './helpers/timon.mjs';
-
-/** `recibos.concepto` y `ahorros.concepto` son `varchar(30)`. */
-const LONGITUD_MAXIMA_CONCEPTO = 30;
-
-const conceptosUsados = new Set();
 
 /** Estado del test en curso, para la limpieza segura de `afterEach`. */
 let estado = {};
-
-const dosDigitos = (numero) => String(numero).padStart(2, '0');
-
-/** Concepto único `<prefijo>_AAAAMMDD_HHMMSS`, sin repetir el segundo. */
-async function conceptoUnico(prefijo) {
-    for (;;) {
-        const ahora = new Date();
-        const fecha = `${ahora.getFullYear()}${dosDigitos(ahora.getMonth() + 1)}${dosDigitos(ahora.getDate())}`;
-        const hora = `${dosDigitos(ahora.getHours())}${dosDigitos(ahora.getMinutes())}${dosDigitos(ahora.getSeconds())}`;
-        const concepto = `${prefijo}_${fecha}_${hora}`;
-
-        if (concepto.length > LONGITUD_MAXIMA_CONCEPTO) {
-            throw new Error(`El concepto E2E «${concepto}» supera ${LONGITUD_MAXIMA_CONCEPTO} caracteres`);
-        }
-
-        if (!conceptosUsados.has(concepto)) {
-            conceptosUsados.add(concepto);
-            return concepto;
-        }
-
-        await new Promise((resolver) => setTimeout(resolver, 1000));
-    }
-}
+const registro = crearRegistro();
 
 /** Tarjeta de periodicidad cuyo título exacto es `titulo`. */
 function tarjeta(page, titulo) {
@@ -111,24 +85,6 @@ async function listado(page, url) {
     }
 
     return datos;
-}
-
-/** Ids de un recibo por concepto y periodicidad (el listado trae una fila por fecha de cargo). */
-async function idsDelRecibo(page, { api, anio, concepto, periodicidad }) {
-    const url = new URL(`${api}/api/recibos`);
-    url.searchParams.set('periodicidad', periodicidad);
-    url.searchParams.set('año', String(anio));
-
-    const filas = await listado(page, url.toString());
-
-    return [...new Set(filas.filter((fila) => fila.concepto === concepto).map((fila) => fila.id))];
-}
-
-/** Ids de un ahorro por concepto. */
-async function idsDelAhorro(page, { api, concepto }) {
-    const filas = await listado(page, `${api}/api/ahorros`);
-
-    return filas.filter((fila) => fila.concepto === concepto).map((fila) => fila.id);
 }
 
 /** Crea un recibo de prueba en modo automático (un solo cargo el 31 de diciembre). */
@@ -235,32 +191,6 @@ async function recargarAhorros(page) {
     }
 }
 
-/** Borra por API los datos de prueba que sigan existiendo y devuelve el total de restos. */
-async function limpiarPorApi(page) {
-    if (!estado.api) return 0;
-
-    if (estado.recibo) {
-        for (const id of await idsDelRecibo(page, { ...estado, concepto: estado.recibo, periodicidad: 'anual' })) {
-            await peticionApi(page, { metodo: 'DELETE', url: `${estado.api}/api/recibos/${id}?periodicidad=anual` });
-        }
-    }
-
-    if (estado.ahorro) {
-        const ids = await idsDelAhorro(page, { ...estado, concepto: estado.ahorro });
-
-        if (ids.length > 0) {
-            await peticionApi(page, { metodo: 'DELETE', url: `${estado.api}/api/ahorros`, cuerpo: { savings: ids } });
-        }
-    }
-
-    let restos = 0;
-
-    if (estado.recibo) restos += (await idsDelRecibo(page, { ...estado, concepto: estado.recibo, periodicidad: 'anual' })).length;
-    if (estado.ahorro) restos += (await idsDelAhorro(page, { ...estado, concepto: estado.ahorro })).length;
-
-    return restos;
-}
-
 test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
     test.beforeEach(async ({ paginaSesion: page }) => {
         estado = { api: null, anio: null, recibo: null, ahorro: null };
@@ -276,21 +206,12 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
             await adjuntarDiagnostico(testInfo, page, 'fallo en el guardado sin cambios o la normalización de Recibos (U-21)');
         }
 
-        try {
-            const restos = await limpiarPorApi(page);
-
-            if (restos > 0) {
-                throw new Error(`Quedan ${restos} datos de prueba tras la limpieza`);
-            }
-        } catch (error) {
-            console.warn(`[limpieza] ${estado.recibo}: ${error.message}`);
-
-            testInfo.annotations.push({ type: 'limpieza', description: `Revisar los datos de prueba: ${error.message}` });
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test('guardar sin tocar nada no envía la petición y pasar a automático sí lo hace (F-45)', async ({ paginaSesion: page }) => {
-        estado.recibo = await conceptoUnico('e2e_f45_rec');
+        estado.recibo = await nombre('e2e_f45_rec', LIMITES.recibos);
+        registro.recibo(estado.recibo);
         expect(estado.recibo).toMatch(/^e2e_f45_rec_\d{8}_\d{6}$/);
 
         await crearRecibo(page, { ...estado, concepto: estado.recibo });
@@ -347,7 +268,8 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
     });
 
     test('un concepto en mayúsculas se guarda en minúsculas (F-44)', async ({ paginaSesion: page }) => {
-        estado.recibo = await conceptoUnico('e2e_f44_rec');
+        estado.recibo = await nombre('e2e_f44_rec', LIMITES.recibos);
+        registro.recibo(estado.recibo);
         expect(estado.recibo).toMatch(/^e2e_f44_rec_\d{8}_\d{6}$/);
 
         await crearRecibo(page, { ...estado, concepto: estado.recibo });
@@ -417,21 +339,12 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
             await adjuntarDiagnostico(testInfo, page, 'fallo en el guardado sin cambios o la normalización de Ahorros (U-21)');
         }
 
-        try {
-            const restos = await limpiarPorApi(page);
-
-            if (restos > 0) {
-                throw new Error(`Quedan ${restos} datos de prueba tras la limpieza`);
-            }
-        } catch (error) {
-            console.warn(`[limpieza] ${estado.ahorro}: ${error.message}`);
-
-            testInfo.annotations.push({ type: 'limpieza', description: `Revisar los datos de prueba: ${error.message}` });
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test('guardar sin tocar nada no envía la petición (DC-30)', async ({ paginaSesion: page }) => {
-        estado.ahorro = await conceptoUnico('e2e_dc30_aho');
+        estado.ahorro = await nombre('e2e_dc30_aho', LIMITES.ahorros);
+        registro.ahorro(estado.ahorro);
         expect(estado.ahorro).toMatch(/^e2e_dc30_aho_\d{8}_\d{6}$/);
 
         const alta = await peticionApi(page, { metodo: 'POST', url: `${estado.api}/api/ahorros`, cuerpo: { concepto: estado.ahorro, descripcion: '', ahorrado: 10, activo: 1 } });
@@ -472,7 +385,8 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
     });
 
     test('un concepto en mayúsculas se guarda en minúsculas (F-44)', async ({ paginaSesion: page }) => {
-        estado.ahorro = await conceptoUnico('e2e_f44_aho');
+        estado.ahorro = await nombre('e2e_f44_aho', LIMITES.ahorros);
+        registro.ahorro(estado.ahorro);
         expect(estado.ahorro).toMatch(/^e2e_f44_aho_\d{8}_\d{6}$/);
 
         await page.getByRole('button', { name: 'Nuevo' }).click();

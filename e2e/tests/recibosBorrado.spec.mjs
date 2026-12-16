@@ -26,6 +26,7 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { filtrarPorBuscador, urlDe } from './helpers/timon.mjs';
 
 test.describe('Recibos: diálogo de borrado (F-31)', () => {
@@ -81,36 +82,9 @@ test.describe('Recibos: diálogo de borrado (F-31)', () => {
 const PATRON_ANUAL = /^e2e_anual_\d{8}_\d{6}$/;
 const PATRON_MENSUAL = /^e2e_mensual_\d{8}_\d{6}$/;
 
-/** `recibos.concepto` es `varchar(30)`. */
-const LONGITUD_MAXIMA_CONCEPTO = 30;
-
-const conceptosUsados = new Set();
-
 /** Estado del test en curso, para la limpieza segura de `afterEach`. */
 let estado = {};
-
-const dosDigitos = (numero) => String(numero).padStart(2, '0');
-
-/** Concepto único `<prefijo>_AAAAMMDD_HHMMSS`, sin repetir el segundo. */
-async function conceptoUnico(prefijo) {
-    for (;;) {
-        const ahora = new Date();
-        const fecha = `${ahora.getFullYear()}${dosDigitos(ahora.getMonth() + 1)}${dosDigitos(ahora.getDate())}`;
-        const hora = `${dosDigitos(ahora.getHours())}${dosDigitos(ahora.getMinutes())}${dosDigitos(ahora.getSeconds())}`;
-        const concepto = `${prefijo}_${fecha}_${hora}`;
-
-        if (concepto.length > LONGITUD_MAXIMA_CONCEPTO) {
-            throw new Error(`El concepto E2E «${concepto}» supera ${LONGITUD_MAXIMA_CONCEPTO} caracteres`);
-        }
-
-        if (!conceptosUsados.has(concepto)) {
-            conceptosUsados.add(concepto);
-            return concepto;
-        }
-
-        await new Promise((resolver) => setTimeout(resolver, 1000));
-    }
-}
+const registro = crearRegistro();
 
 /** Tarjeta de periodicidad cuyo título exacto es `titulo`. */
 function tarjeta(page, titulo) {
@@ -249,42 +223,17 @@ async function crearRecibo(page, { api, anio, concepto, periodicidad }) {
     }
 }
 
-/**
- * Borra por API los recibos de prueba que sigan existiendo y devuelve el total de restos.
- * Solo actúa sobre los conceptos que este test ha creado.
- */
-async function limpiarPorApi(page) {
-    if (!estado.api || !estado.anio) return 0;
-
-    const pendientes = [];
-
-    if (estado.anual) pendientes.push({ concepto: estado.anual, periodicidad: 'anual' });
-    if (estado.mensual) pendientes.push({ concepto: estado.mensual, periodicidad: 'mensual' });
-
-    for (const { concepto, periodicidad } of pendientes) {
-        const ids = await idsDelConcepto(page, { ...estado, concepto, periodicidad });
-
-        for (const id of ids) {
-            await peticionApi(page, { metodo: 'DELETE', url: `${estado.api}/api/recibos/${id}?periodicidad=${periodicidad}` });
-        }
-    }
-
-    let restos = 0;
-
-    for (const { concepto, periodicidad } of pendientes) {
-        restos += (await idsDelConcepto(page, { ...estado, concepto, periodicidad })).length;
-    }
-
-    return restos;
-}
-
 test.describe('Recibos: selección de anuales y mensuales y borrado múltiple (U-22)', () => {
     test.beforeEach(async ({ paginaSesion: page }) => {
+        const anual = await nombre('e2e_anual', LIMITES.recibos);
+        const mensual = await nombre('e2e_mensual', LIMITES.recibos);
+        registro.recibo(anual);
+        registro.recibo(mensual);
         estado = {
             api: null,
             anio: null,
-            anual: await conceptoUnico('e2e_anual'),
-            mensual: await conceptoUnico('e2e_mensual')
+            anual,
+            mensual
         };
 
         expect(estado.anual).toMatch(PATRON_ANUAL);
@@ -303,17 +252,7 @@ test.describe('Recibos: selección de anuales y mensuales y borrado múltiple (U
             await adjuntarDiagnostico(testInfo, page, 'fallo en la selección y el borrado múltiple (U-22)');
         }
 
-        try {
-            const restos = await limpiarPorApi(page);
-
-            if (restos > 0) {
-                throw new Error(`Quedan ${restos} recibos de prueba tras la limpieza`);
-            }
-        } catch (error) {
-            console.warn(`[limpieza] ${estado.anual}, ${estado.mensual}: ${error.message}`);
-
-            testInfo.annotations.push({ type: 'limpieza', description: `Revisar los recibos de prueba: ${error.message}` });
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test('las tablas de anuales y mensuales conservan su selección y la barra borra las dos', async ({ paginaSesion: page }) => {

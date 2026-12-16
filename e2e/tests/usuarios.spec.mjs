@@ -18,12 +18,15 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { abrirAjustes, cerrarDialogoUsuario, contrasenaDeUsuario, crearUsuario, dialogoUsuario, eliminarUsuario, emailDeUsuario, filaUsuario, nombreUsuarioUnico, PATRON_USUARIO_E2E } from './helpers/timon.mjs';
+import { origenApi } from './helpers/api.mjs';
+import { LIMITES, clasificarNombre, clienteDePagina, contrasenaDeUsuario, crearRegistro, emailDeUsuario, nombre as nombreE2E, usuariosProtegidos } from './helpers/datos.mjs';
+import { abrirAjustes, cerrarDialogoUsuario, crearUsuario, dialogoUsuario, filaUsuario } from './helpers/timon.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Usuarios: mensajes de error (F-48)', () => {
     /** Usuario creado por esta ejecución (para la limpieza). */
+    const registro = crearRegistro();
     let nombre = null;
     let email = null;
     let contrasena = null;
@@ -39,22 +42,9 @@ test.describe('Usuarios: mensajes de error (F-48)', () => {
 
     test.afterAll(async ({ paginaSesion: page }) => {
         if (nombre) {
-            try {
-                await abrirAjustes(page, 'Usuarios');
+            const api = /^https?:/.test(page.url()) ? new URL(page.url()).origin : await origenApi(page);
 
-                const respuesta = await eliminarUsuario(page, nombre);
-
-                if (respuesta === null) {
-                    console.log(`[LIMPIEZA] ${nombre}: ya no estaba en la tabla.`);
-                } else if (respuesta.status() !== 200) {
-                    console.warn(`[LIMPIEZA] Queda sin eliminar: ${nombre} (HTTP ${respuesta.status()})`);
-                } else {
-                    await expect(filaUsuario(page, nombre)).toHaveCount(0);
-                    console.log(`[LIMPIEZA] Eliminado: ${nombre}`);
-                }
-            } catch (error) {
-                console.warn(`[LIMPIEZA] Queda sin eliminar: ${nombre} (${error.message.split('\n')[0]})`);
-            }
+            await registro.limpiar(clienteDePagina(page, api));
         }
 
         if (huerfanos.length > 0) {
@@ -70,16 +60,18 @@ test.describe('Usuarios: mensajes de error (F-48)', () => {
         await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
         const nombres = (await page.locator('table tbody tr td:first-child').allInnerTexts()).map((texto) => texto.trim()).filter(Boolean);
+        const protegidos = usuariosProtegidos();
 
         for (const nombreTabla of nombres) {
-            if (PATRON_USUARIO_E2E.test(nombreTabla) && nombreTabla !== nombre) huerfanos.push(nombreTabla);
+            if (clasificarNombre('usuarios', nombreTabla, protegidos) === 'conocido' && nombreTabla !== nombre) huerfanos.push(nombreTabla);
         }
 
         console.log(`[HUÉRFANOS] ${huerfanos.length} usuario(s) e2e_ de ejecuciones anteriores`);
     });
 
     test('crea un usuario de prueba con el formato exacto de la suite', async ({ paginaSesion: page }) => {
-        nombre = await nombreUsuarioUnico();
+        nombre = await nombreE2E('e2e_usuario', LIMITES.usuarios);
+        registro.usuario(nombre);
         email = emailDeUsuario(nombre);
         contrasena = contrasenaDeUsuario(nombre);
 

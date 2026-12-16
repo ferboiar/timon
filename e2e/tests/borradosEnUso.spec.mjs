@@ -8,23 +8,19 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { abrirCategorias, eliminarCategoria, nombreCategoriaUnico } from './helpers/timon.mjs';
+import { abrirCategorias, eliminarCategoria } from './helpers/timon.mjs';
 import { abrirCuentas, eliminarCuenta } from './helpers/timon.mjs';
 import { origenApi, peticionApi } from './helpers/api.mjs';
+import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 
-const dos = (n) => String(n).padStart(2, '0');
-const ahora = new Date();
-const SUFIJO = `${ahora.getFullYear()}${dos(ahora.getMonth() + 1)}${dos(ahora.getDate())}_${dos(ahora.getHours())}${dos(ahora.getMinutes())}${dos(ahora.getSeconds())}`;
-const ANIO = String(ahora.getFullYear());
+const ANIO = String(new Date().getFullYear());
+const registro = crearRegistro();
 
 const estado = {
     api: null,
     categoria: null,
-    idCategoria: null,
-    cuenta: `e2e_cuenta_${SUFIJO}`,
-    idCuenta: null,
-    recibo: `e2e_recibo_${SUFIJO}`,
-    idRecibo: null
+    cuenta: null,
+    recibo: null
 };
 
 test.describe.configure({ timeout: 180_000, mode: 'serial' });
@@ -32,7 +28,9 @@ test.describe.configure({ timeout: 180_000, mode: 'serial' });
 test.describe('Borrados en uso y validación de cuerpos (F-10, F-43)', () => {
     test.beforeAll(async ({ paginaSesion: page }) => {
         estado.api = await origenApi(page);
-        estado.categoria = await nombreCategoriaUnico();
+        estado.categoria = await nombre('e2e_categoria', LIMITES.categorias);
+        estado.cuenta = await nombre('e2e_cuenta', LIMITES.cuentas);
+        estado.recibo = await nombre('e2e_recibo', LIMITES.recibos);
 
         const altaCategoria = await peticionApi(page, estado.api, {
             metodo: 'POST',
@@ -40,10 +38,7 @@ test.describe('Borrados en uso y validación de cuerpos (F-10, F-43)', () => {
             cuerpo: { nombre: estado.categoria }
         });
         expect(altaCategoria.status, `alta de categoría: ${altaCategoria.texto}`).toBe(201);
-
-        const categorias = await peticionApi(page, estado.api, { metodo: 'GET', ruta: '/api/categorias' });
-        estado.idCategoria = (categorias.datos ?? []).find((fila) => fila.nombre === estado.categoria)?.id ?? null;
-        expect(estado.idCategoria).toBeTruthy();
+        registro.categoria(estado.categoria);
 
         const altaCuenta = await peticionApi(page, estado.api, {
             metodo: 'POST',
@@ -58,10 +53,11 @@ test.describe('Borrados en uso y validación de cuerpos (F-10, F-43)', () => {
             }
         });
         expect(altaCuenta.status, `alta de cuenta: ${altaCuenta.texto}`).toBe(201);
+        registro.cuenta(estado.cuenta);
 
         const cuentas = await peticionApi(page, estado.api, { metodo: 'GET', ruta: '/api/cuentas' });
-        estado.idCuenta = (cuentas.datos ?? []).find((fila) => fila.nombre === estado.cuenta)?.id ?? null;
-        expect(estado.idCuenta).toBeTruthy();
+        const idCuenta = (cuentas.datos ?? []).find((fila) => fila.nombre === estado.cuenta)?.id ?? null;
+        expect(idCuenta).toBeTruthy();
 
         const altaRecibo = await peticionApi(page, estado.api, {
             metodo: 'POST',
@@ -71,7 +67,7 @@ test.describe('Borrados en uso y validación de cuerpos (F-10, F-43)', () => {
                 periodicidad: 'anual',
                 importe: 10,
                 categoria: estado.categoria,
-                cuenta_id: estado.idCuenta,
+                cuenta_id: idCuenta,
                 fecha_inicial: `${ANIO}-12-31`,
                 modoFechas: 'auto',
                 cargo: [],
@@ -79,35 +75,11 @@ test.describe('Borrados en uso y validación de cuerpos (F-10, F-43)', () => {
             }
         });
         expect(altaRecibo.status, `alta de recibo: ${altaRecibo.texto}`).toBe(201);
-
-        const recibos = await peticionApi(page, estado.api, { metodo: 'GET', ruta: '/api/recibos' });
-        estado.idRecibo = (recibos.datos ?? []).find((fila) => fila.concepto === estado.recibo)?.id ?? null;
-        expect(estado.idRecibo).toBeTruthy();
+        registro.recibo(estado.recibo);
     });
 
     test.afterAll(async ({ paginaSesion: page }) => {
-        if (estado.idRecibo) {
-            await peticionApi(page, estado.api, {
-                metodo: 'DELETE',
-                ruta: `/api/recibos/${estado.idRecibo}?periodicidad=anual`
-            }).catch(() => {});
-        }
-
-        if (estado.idCategoria) {
-            await peticionApi(page, estado.api, {
-                metodo: 'DELETE',
-                ruta: '/api/categorias',
-                cuerpo: { categoriaIds: [estado.idCategoria] }
-            }).catch(() => {});
-        }
-
-        if (estado.idCuenta) {
-            await peticionApi(page, estado.api, {
-                metodo: 'DELETE',
-                ruta: '/api/cuentas',
-                cuerpo: { accounts: [estado.idCuenta] }
-            }).catch(() => {});
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test.afterEach(async ({ paginaSesion: page }, testInfo) => {

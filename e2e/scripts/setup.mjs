@@ -9,10 +9,14 @@
  *   la compilación de Vite y `retries` pueda seguir en 0.
  * - Informa del drift respecto al último verde (`ultimo-verde.mjs`).
  */
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { chromium } from '@playwright/test';
 
+import { barrerHuerfanos, clienteAdmin } from '../tests/helpers/datos.mjs';
 import { baseUrl, baseUrlRespaldo, credenciales, elegirBaseUrl, rutaRuntime } from './entorno.mjs';
-import { asegurarServidores } from './servidores.mjs';
+import { asegurarServidores, nombreBaseConfigurada } from './servidores.mjs';
 import { conTiempo } from './tiempo.mjs';
 import { iniciarSesion } from '../tests/helpers/timon.mjs';
 import { resumenDrift } from './ultimo-verde.mjs';
@@ -162,6 +166,13 @@ function avisarOmitidos() {
 
 export default async function setup() {
     await asegurarServidores();
+    await conTiempo('barrido', async () => {
+        const resultado = await barrerHuerfanos(await clienteAdmin(), { base: nombreBaseConfigurada() });
+        const rutaBase = rutaRuntime('estado', 'restos-base.json');
+
+        fs.mkdirSync(path.dirname(rutaBase), { recursive: true });
+        fs.writeFileSync(rutaBase, JSON.stringify({ claves: resultado.claves }), { mode: 0o600 });
+    });
     avisarOmitidos();
     await conTiempo('calentamiento', calentar);
 
