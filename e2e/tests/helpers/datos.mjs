@@ -19,10 +19,10 @@ export const LIMITES = Object.freeze({
 });
 
 /** Orden único de barrido y limpieza (§C.4): respeta todas las claves foráneas. */
-export const ORDEN_BARRIDO = Object.freeze(['recibos', 'anticipos', 'ahorros', 'cuentas', 'categorias', 'usuarios']);
+const ORDEN_BARRIDO = Object.freeze(['recibos', 'anticipos', 'ahorros', 'cuentas', 'categorias', 'usuarios']);
 
 /** Lista cerrada de prefijos E2E por entidad y tipo de marca (sin comodines). */
-export const PREFIJOS = Object.freeze({
+const PREFIJOS = Object.freeze({
     recibos: Object.freeze({
         larga: Object.freeze(['e2e_anual', 'e2e_mensual', 'e2e_trimestral', 'e2e_bimestral', 'e2e_rechazado', 'e2e_f45_rec', 'e2e_f44_rec', 'e2e_pag_rec', 'e2e_gen_rec', 'e2e_u27_rec', 'e2e_recibo']),
         corta: Object.freeze([
@@ -56,7 +56,7 @@ export const PREFIJOS = Object.freeze({
         corta: Object.freeze([])
     }),
     usuarios: Object.freeze({
-        larga: Object.freeze(['e2e_usuario', 'e2e_usuario_pwd']),
+        larga: Object.freeze(['e2e_usuario', 'e2e_usuario_pwd', 'e2e_sub_limited', 'e2e_sub_mixto']),
         corta: Object.freeze([])
     })
 });
@@ -81,6 +81,10 @@ const ENTIDADES_POR_PREFIJO = (() => {
 })();
 
 const dos = (n) => String(n).padStart(2, '0');
+const normalizar = (v) =>
+    String(v ?? '')
+        .trim()
+        .toLowerCase();
 const nombresUsados = new Set();
 
 /** Marca larga de 15 caracteres (`AAAAMMDD_HHMMSS`). */
@@ -137,18 +141,14 @@ export function contrasenaDeUsuario(username) {
  */
 export function usuariosProtegidos(env = process.env) {
     const protegidos = new Set();
-    const admin = String(env.E2E_USER ?? '')
-        .trim()
-        .toLowerCase();
+    const admin = normalizar(env.E2E_USER);
 
     if (!admin) throw new Error('Falta E2E_USER en el entorno: no se puede proteger la cuenta administradora.');
     protegidos.add(admin);
 
     for (const perfil of PLANTEL) {
         const clave = `E2E_ROL_${perfil.clave}_USER`;
-        const valor = String(env[clave] ?? '')
-            .trim()
-            .toLowerCase();
+        const valor = normalizar(env[clave]);
 
         if (!valor) throw new Error(`Falta ${clave} en el entorno: no se puede proteger el plantel E2E.`);
         protegidos.add(valor);
@@ -156,7 +156,7 @@ export function usuariosProtegidos(env = process.env) {
 
     for (const [clave, valor] of Object.entries(env)) {
         if (/^E2E_ROL_[A-Z0-9_]+_USER$/.test(clave) && valor) {
-            protegidos.add(String(valor).trim().toLowerCase());
+            protegidos.add(normalizar(valor));
         }
     }
 
@@ -168,9 +168,7 @@ export function usuariosProtegidos(env = process.env) {
  * `'protegido' | 'conocido' | 'desconocido' | 'ajeno'`.
  */
 export function clasificarNombre(entidad, valor, protegidos = null, email = '') {
-    const norm = String(valor ?? '')
-        .trim()
-        .toLowerCase();
+    const norm = normalizar(valor);
 
     if (entidad === 'usuarios') {
         const conjunto = protegidos ?? usuariosProtegidos();
@@ -182,9 +180,7 @@ export function clasificarNombre(entidad, valor, protegidos = null, email = '') 
 
     if (patrones.some((patron) => patron.test(norm))) return 'conocido';
 
-    const emailNorm = String(email ?? '')
-        .trim()
-        .toLowerCase();
+    const emailNorm = normalizar(email);
 
     if (norm.startsWith('e2e_') || (entidad === 'usuarios' && emailNorm.endsWith('@e2e.invalid'))) {
         return 'desconocido';
@@ -229,7 +225,7 @@ export function ordenarRecibosParaBorrado(filas) {
 }
 
 /** Borrado en lote usado **solo** para limpieza y barrido. */
-export async function borrarLote(pedir, ruta, claveCuerpo, ids) {
+async function borrarLote(pedir, ruta, claveCuerpo, ids) {
     const unicos = [...new Set(ids)].filter((id) => id != null);
 
     if (unicos.length === 0) return;
@@ -341,17 +337,7 @@ async function borrarEntidad(pedir, entidad, filas, protegidos) {
         return;
     }
 
-    const ids = filas
-        .filter(
-            (f) =>
-                entidad !== 'usuarios' ||
-                !protegidos.has(
-                    String(f[campo] ?? '')
-                        .trim()
-                        .toLowerCase()
-                )
-        )
-        .map((f) => f.id);
+    const ids = filas.filter((f) => entidad !== 'usuarios' || !protegidos.has(normalizar(f[campo]))).map((f) => f.id);
 
     await borrarLote(pedir, rutaDelete, claveCuerpo, ids);
 }
@@ -371,7 +357,7 @@ export function crearRegistro() {
         }
 
         if (typeof valor === 'string') {
-            marcas[entidad].nombres.add(valor.trim().toLowerCase());
+            marcas[entidad].nombres.add(normalizar(valor));
             return;
         }
 
@@ -379,20 +365,13 @@ export function crearRegistro() {
 
         const texto = valor.concepto ?? valor.nombre ?? valor.username;
 
-        if (texto) marcas[entidad].nombres.add(String(texto).trim().toLowerCase());
+        if (texto) marcas[entidad].nombres.add(normalizar(texto));
     };
     const coincide = (entidad, fila) => {
         const { nombres, ids } = marcas[entidad];
         const campo = ESPEC_ENTIDAD[entidad].campo;
 
-        return (
-            ids.has(fila.id) ||
-            nombres.has(
-                String(fila[campo] ?? '')
-                    .trim()
-                    .toLowerCase()
-            )
-        );
+        return ids.has(fila.id) || nombres.has(normalizar(fila[campo]));
     };
     const vaciar = () => {
         for (const e of ORDEN_BARRIDO) {

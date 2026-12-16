@@ -77,15 +77,18 @@ async function restos() {
         if (!(await existe(admin))) throw new Error(`la réplica no existe: usa crear (${BASE})`);
         await admin.query('USE ' + mysql.escapeId(BASE));
 
+        const [tablasEsquema] = await admin.query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'", [BASE]);
+        const tablasPresentes = new Set(tablasEsquema.map((t) => t.TABLE_NAME));
+
         const tablas = [
-            { entidad: 'recibos', sql: "SELECT id, concepto AS nombre FROM recibos WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
-            { entidad: 'anticipos', sql: "SELECT id, concepto AS nombre FROM anticipos WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
-            { entidad: 'ahorros', sql: "SELECT id, concepto AS nombre FROM ahorros WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
-            { entidad: 'cuentas', sql: "SELECT id, nombre FROM cuentas WHERE LOWER(nombre) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
-            { entidad: 'categorias', sql: "SELECT id, nombre FROM categorias WHERE LOWER(nombre) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
-            { entidad: 'presupuestos', sql: "SELECT id, concepto AS nombre FROM presupuestos WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
-            { entidad: 'usuarios', sql: "SELECT id, username AS nombre, email FROM users WHERE LOWER(username) LIKE 'e2e\\_%' ESCAPE '\\\\' OR LOWER(email) LIKE '%@e2e.invalid'" }
-        ];
+            { entidad: 'recibos', tabla: 'recibos', sql: "SELECT id, concepto AS nombre FROM recibos WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'anticipos', tabla: 'anticipos', sql: "SELECT id, concepto AS nombre FROM anticipos WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'ahorros', tabla: 'ahorros', sql: "SELECT id, concepto AS nombre FROM ahorros WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'cuentas', tabla: 'cuentas', sql: "SELECT id, nombre FROM cuentas WHERE LOWER(nombre) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'categorias', tabla: 'categorias', sql: "SELECT id, nombre FROM categorias WHERE LOWER(nombre) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'presupuestos', tabla: 'presupuestos', sql: "SELECT id, concepto AS nombre FROM presupuestos WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'usuarios', tabla: 'users', sql: "SELECT id, username AS nombre, email FROM users WHERE LOWER(username) LIKE 'e2e\\_%' ESCAPE '\\\\' OR LOWER(email) LIKE '%@e2e.invalid'" }
+        ].filter((t) => tablasPresentes.has(t.tabla));
 
         const conocidos = [];
         const desconocidos = [];
@@ -107,10 +110,22 @@ async function restos() {
             }
         }
 
-        const [[{ total: hRecibos }]] = await admin.query("SELECT COUNT(*) AS total FROM fechas_cargo fc JOIN recibos r ON r.id = fc.recibo_id WHERE LOWER(r.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'");
-        const [[{ total: hHist }]] = await admin.query("SELECT COUNT(*) AS total FROM recibos_historico rh JOIN recibos r ON r.id = rh.recibo_id WHERE LOWER(r.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'");
-        const [[{ total: hPagos }]] = await admin.query("SELECT COUNT(*) AS total FROM anticipos_pagos ap JOIN anticipos a ON a.id = ap.anticipo_id WHERE LOWER(a.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'");
-        const [[{ total: hMovs }]] = await admin.query("SELECT COUNT(*) AS total FROM ahorros_movimientos am JOIN ahorros a ON a.id = am.ahorro_id WHERE LOWER(a.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'");
+        const hijosDef = [
+            { tabla: 'fechas_cargo', padre: 'recibos', sql: "SELECT COUNT(*) AS total FROM fechas_cargo fc JOIN recibos r ON r.id = fc.recibo_id WHERE LOWER(r.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { tabla: 'anticipos_pagos', padre: 'anticipos', sql: "SELECT COUNT(*) AS total FROM anticipos_pagos ap JOIN anticipos a ON a.id = ap.anticipo_id WHERE LOWER(a.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { tabla: 'ahorros_movimientos', padre: 'ahorros', sql: "SELECT COUNT(*) AS total FROM ahorros_movimientos am JOIN ahorros a ON a.id = am.ahorro_id WHERE LOWER(a.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { tabla: 'presupuesto_periodos', padre: 'presupuestos', sql: "SELECT COUNT(*) AS total FROM presupuesto_periodos pp JOIN presupuestos p ON p.id = pp.presupuesto_id WHERE LOWER(p.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { tabla: 'users_style_preferences', padre: 'users', sql: "SELECT COUNT(*) AS total FROM users_style_preferences sp JOIN users u ON u.id = sp.user_id WHERE LOWER(u.username) LIKE 'e2e\\_%' ESCAPE '\\\\'" }
+        ].filter((h) => tablasPresentes.has(h.tabla) && tablasPresentes.has(h.padre));
+
+        const hijosResumen = [];
+        let totalHijos = 0;
+
+        for (const h of hijosDef) {
+            const [[{ total }]] = await admin.query(h.sql);
+            totalHijos += Number(total);
+            hijosResumen.push(`${h.tabla}=${total}`);
+        }
 
         // Verificar también cuentas protegidas aunque su nombre no empiece por e2e_.
         const listaProtegidos = [...protegidos];
@@ -120,8 +135,9 @@ async function restos() {
 
         const faltanProtegidos = listaProtegidos.filter((u) => !presentesProtegidos.has(u));
 
+        console.log(`[replica] tablas consultadas: ${tablas.map((t) => t.tabla).join(', ')} (+ hijos: ${hijosDef.map((h) => h.tabla).join(', ')})`);
         console.log(`[replica] restos en ${BASE}: conocidos=${conocidos.length}, desconocidos=${desconocidos.length}, protegidos=${presentesProtegidos.size}/${listaProtegidos.length}`);
-        if (hRecibos + hHist + hPagos + hMovs > 0) console.log(`[replica] hijos e2e_: fechas_cargo=${hRecibos}, recibos_historico=${hHist}, anticipos_pagos=${hPagos}, ahorros_movimientos=${hMovs}`);
+        if (totalHijos > 0) console.log(`[replica] hijos e2e_: ${hijosResumen.join(', ')}`);
         for (const r of conocidos) console.log(`  [conocido] ${r.entidad}#${r.id} «${r.nombre}»`);
         for (const r of desconocidos) console.warn(`  [desconocido] ${r.entidad}#${r.id} «${r.nombre}»`);
         if (faltanProtegidos.length > 0) console.error(`  [falta protegido] ${faltanProtegidos.join(', ')}`);

@@ -5,7 +5,6 @@ import { describe, test } from 'node:test';
 import { PLANTEL } from '../../e2e/scripts/entorno.mjs';
 import {
     LIMITES,
-    ORDEN_BARRIDO,
     barrerHuerfanos,
     clasificarNombre,
     crearRegistro,
@@ -143,6 +142,10 @@ describe('datos.mjs: protección por entorno y clasificación (F6)', () => {
         assert.equal(clasificarNombre('usuarios', 'E2E_USUARIO_20261216_000001', prot), 'protegido');
         assert.equal(clasificarNombre('usuarios', 'e2e_user_a', prot), 'protegido');
         assert.equal(clasificarNombre('usuarios', 'e2e_usuario_20261216_000002', prot), 'conocido');
+        assert.equal(clasificarNombre('usuarios', 'e2e_sub_limited_20261127_075935', prot), 'conocido');
+        assert.equal(clasificarNombre('usuarios', 'e2e_sub_mixto_20261127_075935', prot), 'conocido');
+        assert.equal(clasificarNombre('usuarios', 'e2e_rol_usera_20261127_075935', prot), 'desconocido');
+        assert.equal(clasificarNombre('usuarios', 'e2e_priv_prop_20261127_075935', prot), 'desconocido');
         assert.equal(clasificarNombre('usuarios', 'e2e_inventado', prot), 'desconocido');
         assert.equal(clasificarNombre('usuarios', 'fulano', prot, 'fulano@e2e.invalid'), 'desconocido');
         assert.equal(clasificarNombre('usuarios', 'pepe', prot, 'pepe@ejemplo.com'), 'ajeno');
@@ -234,7 +237,6 @@ describe('datos.mjs: barrido y registro con invariante por desaparición (F6)', 
         const { pedir } = crearApiSimulada({ anticipos: [{ id: 9, concepto: 'e2e_f40_ant_20260101_000001' }] }, { fallarDelete: true });
 
         reg.anticipo('e2e_f40_ant_20260101_000001');
-        assert.equal(ORDEN_BARRIDO[1], 'anticipos');
 
         await assert.rejects(() => reg.limpiar(pedir, { env: envBase() }), /Quedan 1 resto\(s\) tras la limpieza/);
     });
