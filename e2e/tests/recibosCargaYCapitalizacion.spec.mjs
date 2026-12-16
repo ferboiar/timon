@@ -25,8 +25,10 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
-import { filtrarPorBuscador, urlDe } from './helpers/timon.mjs';
+import { urlDe } from './helpers/timon.mjs';
+import { abrirRecibos, aviso, filas, filtrar, recargarRecibos, tarjeta } from './helpers/ui.mjs';
 
 /** Prefijos de los datos del caso: con `_AAAAMMDD_HHMMSS` quedan en 26 caracteres. */
 const PREFIJO_CONCEPTO = 'e2e_u27_rec';
@@ -39,104 +41,11 @@ const registro = crearRegistro();
 /** Capitalización que fija DC-31 (la misma que aplican Cuentas y ListBills). */
 const capitalizado = (texto) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
-/** Tarjeta cuyo título exacto es `titulo` (Anuales, Trimestrales, Bimestrales, Mensuales e Inactivos). */
-function tarjeta(page, titulo) {
-    return page.locator('.card').filter({ has: page.getByText(titulo, { exact: true }) });
-}
+/** Ruta del listado de recibos de una periodicidad en un año. */
+function rutaRecibos(anio, periodicidad = 'anual') {
+    const consulta = new URLSearchParams({ periodicidad, año: String(anio) });
 
-/** Filas de datos de una tarjeta (las únicas que tienen papelera). */
-function filasConBorrado(contenedor) {
-    return contenedor.locator('table tbody tr:has(button .pi-trash)');
-}
-
-/** Petición a la API desde el navegador; nunca desde el contenedor. */
-async function peticionApi(page, { metodo, url, cuerpo = null }) {
-    return page.evaluate(
-        async ({ metodo, url, cuerpo }) => {
-            const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-            const cabeceras = { Authorization: `Bearer ${token}` };
-
-            if (cuerpo !== null) cabeceras['Content-Type'] = 'application/json';
-
-            const respuesta = await fetch(url, {
-                method: metodo,
-                headers: cabeceras,
-                body: cuerpo === null ? undefined : JSON.stringify(cuerpo)
-            });
-
-            const texto = await respuesta.text();
-            let datos = null;
-
-            try {
-                datos = texto ? JSON.parse(texto) : null;
-            } catch {
-                datos = null;
-            }
-
-            return { status: respuesta.status, datos, texto };
-        },
-        { metodo, url, cuerpo }
-    );
-}
-
-/** GET de un listado y comprobación de que responde 200 con un array. */
-async function listado(page, url) {
-    const { status, datos, texto } = await peticionApi(page, { metodo: 'GET', url });
-
-    if (status !== 200 || !Array.isArray(datos)) {
-        throw new Error(`GET ${url} respondió ${status}: ${texto}`);
-    }
-
-    return datos;
-}
-
-/** URL del listado de recibos de una periodicidad en un año. */
-function urlRecibos(api, anio, periodicidad = 'anual') {
-    const url = new URL(`${api}/api/recibos`);
-    url.searchParams.set('periodicidad', periodicidad);
-    url.searchParams.set('año', String(anio));
-
-    return url.toString();
-}
-
-/** Abre Recibos y devuelve el origen de la API y el año que pinta la pantalla. */
-async function abrirRecibos(page) {
-    const respuestas = [];
-    const manejador = (respuesta) => {
-        if (respuesta.request().method() === 'GET' && respuesta.url().includes('/api/recibos') && new URL(respuesta.url()).searchParams.has('año')) respuestas.push(respuesta);
-    };
-
-    page.on('response', manejador);
-
-    try {
-        await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
-
-        const url = new URL(respuestas[0].url());
-
-        return { api: url.origin, anio: url.searchParams.get('año') };
-    } finally {
-        page.off('response', manejador);
-    }
-}
-
-/** Recarga Recibos y espera a que vuelva a pedir el listado. */
-async function recargarRecibos(page) {
-    const respuestas = [];
-    const manejador = (respuesta) => {
-        if (respuesta.request().method() === 'GET' && respuesta.url().includes('/api/recibos') && new URL(respuesta.url()).searchParams.has('año')) respuestas.push(respuesta);
-    };
-
-    page.on('response', manejador);
-
-    try {
-        await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
-    } finally {
-        page.off('response', manejador);
-    }
+    return `/api/recibos?${consulta}`;
 }
 
 /**
@@ -144,8 +53,8 @@ async function recargarRecibos(page) {
  * el recibo sale en la tarjeta «Inactivos» (`GET /api/recibos?activo=0`).
  */
 async function crearRecibo(page, { api, anio, concepto, activo = 1 }) {
-    const categorias = await listado(page, `${api}/api/categorias`);
-    const cuentas = await listado(page, `${api}/api/cuentas`);
+    const categorias = await listadoApi(page, api, '/api/categorias');
+    const cuentas = await listadoApi(page, api, '/api/cuentas');
 
     if (categorias.length === 0) throw new Error('La base no tiene categorías con las que crear el recibo de prueba.');
     if (cuentas.length === 0) throw new Error('La base no tiene cuentas con las que crear el recibo de prueba.');
@@ -166,7 +75,7 @@ async function crearRecibo(page, { api, anio, concepto, activo = 1 }) {
         cuerpo.cargo = [{ fecha: `${anio}-12-31`, estado: 'pendiente', comentario: '', activo: 0 }];
     }
 
-    const respuesta = await peticionApi(page, { metodo: 'POST', url: `${api}/api/recibos`, cuerpo });
+    const respuesta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo });
 
     if (respuesta.status !== 201) {
         throw new Error(`POST /api/recibos respondió ${respuesta.status}: ${respuesta.texto}`);
@@ -175,13 +84,13 @@ async function crearRecibo(page, { api, anio, concepto, activo = 1 }) {
 
 /** Crea una cuenta cuyo nombre es (y se guarda) en minúsculas y devuelve su id. */
 async function crearCuenta(page, { api, nombre }) {
-    const respuesta = await peticionApi(page, { metodo: 'POST', url: `${api}/api/cuentas`, cuerpo: { nombre, tipo: 'corriente', iban: null, saldo_actual: 0, descripcion: '', activa: 1 } });
+    const respuesta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/cuentas', cuerpo: { nombre, tipo: 'corriente', iban: null, saldo_actual: 0, descripcion: '', activa: 1 } });
 
     if (respuesta.status !== 201) {
         throw new Error(`POST /api/cuentas respondió ${respuesta.status}: ${respuesta.texto}`);
     }
 
-    const cuenta = (await listado(page, `${api}/api/cuentas`)).find((fila) => fila.nombre === nombre);
+    const cuenta = (await listadoApi(page, api, '/api/cuentas')).find((fila) => fila.nombre === nombre);
 
     if (!cuenta) throw new Error(`La cuenta ${nombre} no aparece en el listado tras crearla`);
 
@@ -196,13 +105,13 @@ async function crearCuenta(page, { api, nombre }) {
 async function filaInactivaPorConcepto(page, concepto) {
     const tabla = tarjeta(page, 'Inactivos');
 
-    await expect.poll(() => filasConBorrado(tabla).count(), { timeout: 20_000 }).toBeGreaterThan(0);
+    await expect.poll(() => filas(tabla, { conBorrado: true }).count(), { timeout: 20_000 }).toBeGreaterThan(0);
 
     const siguiente = tabla.locator('.p-paginator-next');
     const informe = tabla.locator('.p-paginator-current');
 
     for (;;) {
-        const fila = filasConBorrado(tabla)
+        const fila = filas(tabla, { conBorrado: true })
             .filter({ hasText: new RegExp(concepto, 'i') })
             .first();
 
@@ -245,14 +154,14 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
             await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
             await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
-            const aviso = page.locator('.p-toast-message').filter({ hasText: mensaje });
+            const toast = aviso(page, mensaje);
 
-            await expect(aviso).toBeVisible({ timeout: 20_000 });
-            await expect(aviso).toContainText('Error');
+            await expect(toast).toBeVisible({ timeout: 20_000 });
+            await expect(toast).toContainText('Error');
 
             // Ninguna tarjeta pinta filas: la pantalla no queda vacía sin explicación, avisa.
             for (const titulo of ['Anuales', 'Trimestrales', 'Bimestrales', 'Mensuales']) {
-                await expect(filasConBorrado(tarjeta(page, titulo)), `la tarjeta ${titulo} no debería tener filas`).toHaveCount(0);
+                await expect(filas(tarjeta(page, titulo), { conBorrado: true }), `la tarjeta ${titulo} no debería tener filas`).toHaveCount(0);
             }
         } finally {
             await page.unroute(/\/api\/recibos/, fallar);
@@ -262,16 +171,17 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
     test('un fallo al cambiar de año no deja las filas del año anterior (U-27)', async ({ paginaSesion: page }) => {
         const concepto = estado.conceptos[0];
 
-        Object.assign(estado, await abrirRecibos(page));
+        const { api, anio } = await abrirRecibos(page);
+        Object.assign(estado, { api, anio });
 
         await crearRecibo(page, { ...estado, concepto });
         await recargarRecibos(page);
 
         const tablaAnual = tarjeta(page, 'Anuales');
 
-        await filtrarPorBuscador(tablaAnual, concepto);
+        await filtrar(tablaAnual, concepto);
 
-        const fila = filasConBorrado(tablaAnual)
+        const fila = filas(tablaAnual, { conBorrado: true })
             .filter({ hasText: new RegExp(concepto, 'i') })
             .first();
 
@@ -294,10 +204,10 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
 
             await expect(page.locator('.card').first().getByText(anioAnterior, { exact: true })).toBeVisible();
 
-            const aviso = page.locator('.p-toast-message').filter({ hasText: mensaje });
+            const toast = aviso(page, mensaje);
 
-            await expect(aviso).toBeVisible({ timeout: 20_000 });
-            await expect(aviso).toContainText('Error');
+            await expect(toast).toBeVisible({ timeout: 20_000 });
+            await expect(toast).toContainText('Error');
 
             // La recarga del año nuevo ha fallado: no se queda la fila del año anterior bajo esa etiqueta.
             await expect(fila).toHaveCount(0, { timeout: 20_000 });
@@ -312,7 +222,8 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
         estado.cuenta = await nombre(PREFIJO_CUENTA, LIMITES.cuentas);
         registro.cuenta(estado.cuenta);
 
-        Object.assign(estado, await abrirRecibos(page));
+        const { api, anio } = await abrirRecibos(page);
+        Object.assign(estado, { api, anio });
 
         await crearRecibo(page, { ...estado, concepto: activo });
         await crearRecibo(page, { ...estado, concepto: inactivo, activo: 0 });
@@ -324,9 +235,9 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
         // La tarjeta Anuales muestra la inicial en mayúscula (DC-31)
         const tablaAnual = tarjeta(page, 'Anuales');
 
-        await filtrarPorBuscador(tablaAnual, activo);
+        await filtrar(tablaAnual, activo);
 
-        const filaActiva = filasConBorrado(tablaAnual)
+        const filaActiva = filas(tablaAnual, { conBorrado: true })
             .filter({ hasText: new RegExp(activo, 'i') })
             .first();
 
@@ -340,12 +251,12 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
         expect((await filaInactiva.locator('td').first().innerText()).trim(), 'la tabla de inactivos no capitaliza el concepto').toBe(capitalizado(inactivo));
 
         // Es solo presentación: la API sigue devolviendo el concepto guardado en minúsculas
-        const filasApi = await listado(page, urlRecibos(estado.api, estado.anio));
+        const filasApi = await listadoApi(page, estado.api, rutaRecibos(estado.anio));
 
         expect(filasApi.filter((fila) => fila.concepto === activo).length, 'el concepto guardado debe seguir en minúsculas').toBeGreaterThan(0);
 
         // El desplegable de cuentas del formulario usa el mismo criterio que la tabla de Cuentas
-        const cuentasApi = await listado(page, `${estado.api}/api/cuentas`);
+        const cuentasApi = await listadoApi(page, estado.api, '/api/cuentas');
 
         expect(cuentasApi.find((cuenta) => cuenta.id === cuentaId).nombre, 'el nombre guardado debe seguir en minúsculas').toBe(estado.cuenta);
 

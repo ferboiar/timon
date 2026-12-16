@@ -28,10 +28,10 @@
  * `afterEach`. No se toca ningún otro dato.
  */
 import { test, expect } from './fixtures.mjs';
-import { filtrarPorBuscador } from './helpers/timon.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
-import { urlDe } from './helpers/timon.mjs';
+import { abrirFila, abrirRecibos, dialogoConfirmar, filas, filtrar, recargarRecibos, tarjeta } from './helpers/ui.mjs';
 
 /** Formatos exactos de los datos que crea este spec. */
 const PATRON_TRIMESTRAL = /^e2e_trimestral_\d{8}_\d{6}$/;
@@ -42,16 +42,6 @@ const PATRON_RECHAZADO = /^e2e_rechazado_\d{8}_\d{6}$/;
 let estado = {};
 const registro = crearRegistro();
 
-/** Tarjeta de periodicidad cuyo título exacto es `titulo`. */
-function tarjeta(page, titulo) {
-    return page.locator('.card').filter({ has: page.getByText(titulo, { exact: true }) });
-}
-
-/** Filas de datos de una tarjeta (las únicas que tienen papelera). */
-function filasConBorrado(contenedor) {
-    return contenedor.locator('table tbody tr:has(button .pi-trash)');
-}
-
 /**
  * Fila del recibo en la tarjeta «Anuales», filtrando antes por el concepto.
  *
@@ -60,9 +50,9 @@ function filasConBorrado(contenedor) {
  * página vuelve a dejar el buscador vacío.
  */
 async function filaAnual(page, concepto) {
-    await filtrarPorBuscador(tarjeta(page, 'Anuales'), concepto);
+    await filtrar(tarjeta(page, 'Anuales'), concepto);
 
-    return filasConBorrado(tarjeta(page, 'Anuales')).filter({ hasText: concepto }).first();
+    return filas(tarjeta(page, 'Anuales'), { conBorrado: true }).filter({ hasText: concepto }).first();
 }
 
 /** Activa la columna de selección desde el menú de la tarjeta. */
@@ -74,102 +64,10 @@ async function activarMultiseleccion(page, titulo) {
     await opcion.click();
 }
 
-/**
- * Colector de respuestas de recibos, registrado antes de navegar.
- *
- * Igual que en `sesionCaducada.spec.mjs`: no se ata la espera a una respuesta concreta, se
- * recogen las que llegan y se comprueba el contenido con `expect.poll`.
- */
-function observarRecibos(page) {
-    const respuestas = [];
-    const manejador = (respuesta) => {
-        if (respuesta.request().method() === 'GET' && respuesta.url().includes('/api/recibos')) respuestas.push(respuesta);
-    };
-
-    page.on('response', manejador);
-
-    return { respuestas, detener: () => page.off('response', manejador) };
-}
-
-/** ¿Es el listado de trimestrales del año que pinta la pantalla? */
-function esListadoTrimestralDelAnio(respuesta) {
-    const url = new URL(respuesta.url());
-
-    return url.searchParams.get('periodicidad') === 'trimestral' && url.searchParams.has('año');
-}
-
-/** Espera al listado y devuelve la primera respuesta válida (origen y año de la API). */
-async function esperarListadoTrimestral(observador) {
-    await expect.poll(() => observador.respuestas.filter(esListadoTrimestralDelAnio).length, { timeout: 20_000 }).toBeGreaterThan(0);
-
-    return observador.respuestas.filter(esListadoTrimestralDelAnio)[0];
-}
-
-/** Abre la pantalla con el colector activo antes de navegar. */
-async function abrirRecibos(page) {
-    const observador = observarRecibos(page);
-
-    try {
-        await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
-
-        return await esperarListadoTrimestral(observador);
-    } finally {
-        observador.detener();
-    }
-}
-
-/** Recarga la pantalla con el mismo colector. */
-async function recargarRecibos(page) {
-    const observador = observarRecibos(page);
-
-    try {
-        await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
-
-        await esperarListadoTrimestral(observador);
-    } finally {
-        observador.detener();
-    }
-}
-
-/** Petición a la API desde el navegador; nunca desde el contenedor. */
-async function peticionApi(page, { metodo, url, cuerpo = null }) {
-    return page.evaluate(
-        async ({ metodo, url, cuerpo }) => {
-            const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-            const cabeceras = { Authorization: `Bearer ${token}` };
-
-            if (cuerpo !== null) cabeceras['Content-Type'] = 'application/json';
-
-            const respuesta = await fetch(url, {
-                method: metodo,
-                headers: cabeceras,
-                body: cuerpo === null ? undefined : JSON.stringify(cuerpo)
-            });
-
-            const texto = await respuesta.text();
-            let datos = null;
-
-            try {
-                datos = texto ? JSON.parse(texto) : null;
-            } catch {
-                datos = null;
-            }
-
-            return { status: respuesta.status, datos, texto };
-        },
-        { metodo, url, cuerpo }
-    );
-}
-
 /** Ids del recibo con ese concepto (el listado devuelve una fila por fecha de cargo). */
 async function idsDelConcepto(page, { api, anio, concepto, periodicidad }) {
-    const url = new URL(`${api}/api/recibos`);
-    url.searchParams.set('periodicidad', periodicidad);
-    url.searchParams.set('año', String(anio));
-
-    const { status, datos, texto } = await peticionApi(page, { metodo: 'GET', url: url.toString() });
+    const consulta = new URLSearchParams({ periodicidad, año: String(anio) });
+    const { status, datos, texto } = await peticionApi(page, api, { metodo: 'GET', ruta: `/api/recibos?${consulta}` });
 
     if (status !== 200 || !Array.isArray(datos)) {
         throw new Error(`GET /api/recibos respondió ${status}: ${texto}`);
@@ -180,11 +78,8 @@ async function idsDelConcepto(page, { api, anio, concepto, periodicidad }) {
 
 /** Estados de los cargos del recibo con ese concepto (el listado devuelve una fila por fecha de cargo). */
 async function estadosDelConcepto(page, { api, anio, concepto, periodicidad }) {
-    const url = new URL(`${api}/api/recibos`);
-    url.searchParams.set('periodicidad', periodicidad);
-    url.searchParams.set('año', String(anio));
-
-    const { status, datos, texto } = await peticionApi(page, { metodo: 'GET', url: url.toString() });
+    const consulta = new URLSearchParams({ periodicidad, año: String(anio) });
+    const { status, datos, texto } = await peticionApi(page, api, { metodo: 'GET', ruta: `/api/recibos?${consulta}` });
 
     if (status !== 200 || !Array.isArray(datos)) {
         throw new Error(`GET /api/recibos respondió ${status}: ${texto}`);
@@ -205,8 +100,8 @@ async function comprobarIconoEstado(page, fila, clase, texto) {
 
 /** Crea un recibo de prueba con la periodicidad indicada y los primeros datos reales. */
 async function crearRecibo(page, { api, anio, concepto, periodicidad }) {
-    const categorias = await peticionApi(page, { metodo: 'GET', url: `${api}/api/categorias` });
-    const cuentas = await peticionApi(page, { metodo: 'GET', url: `${api}/api/cuentas` });
+    const categorias = await peticionApi(page, api, { metodo: 'GET', ruta: '/api/categorias' });
+    const cuentas = await peticionApi(page, api, { metodo: 'GET', ruta: '/api/cuentas' });
 
     if (!Array.isArray(categorias.datos) || categorias.datos.length === 0) {
         throw new Error('La base no tiene categorías con las que crear el recibo de prueba.');
@@ -228,7 +123,7 @@ async function crearRecibo(page, { api, anio, concepto, periodicidad }) {
         cargo: []
     };
 
-    const respuesta = await peticionApi(page, { metodo: 'POST', url: `${api}/api/recibos`, cuerpo });
+    const respuesta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo });
 
     if (respuesta.status !== 201) {
         throw new Error(`POST /api/recibos (${periodicidad}) respondió ${respuesta.status}: ${respuesta.texto}`);
@@ -261,11 +156,10 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         expect(estado.rechazado).toMatch(PATRON_RECHAZADO);
 
         // El año y el origen de la API salen del propio listado de la pantalla.
-        const listado = await abrirRecibos(page);
-        const url = new URL(listado.url());
+        const { api, anio } = await abrirRecibos(page, { periodicidad: 'trimestral' });
 
-        estado.api = url.origin;
-        estado.anio = url.searchParams.get('año');
+        estado.api = api;
+        estado.anio = anio;
     });
 
     test.afterEach(async ({ paginaSesion: page }, testInfo) => {
@@ -279,15 +173,15 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
     test('la selección de trimestrales es propia y el diálogo muestra y borra el concepto', async ({ paginaSesion: page }) => {
         // Alta del recibo trimestral objeto de la prueba
         await crearRecibo(page, { ...estado, concepto: estado.trimestral, periodicidad: 'trimestral' });
-        await recargarRecibos(page);
+        await recargarRecibos(page, { periodicidad: 'trimestral' });
 
         const tablaTrimestral = tarjeta(page, 'Trimestrales');
 
         // La tarjeta pagina de 8 en 8: con el año lleno, el recibo nuevo cae en la segunda página.
         // Se filtra por su concepto antes de localizar la fila, como en el caso bimestral.
-        await filtrarPorBuscador(tablaTrimestral, estado.trimestral);
+        await filtrar(tablaTrimestral, estado.trimestral);
 
-        let filaTrimestral = filasConBorrado(tablaTrimestral).filter({ hasText: estado.trimestral }).first();
+        let filaTrimestral = filas(tablaTrimestral, { conBorrado: true }).filter({ hasText: estado.trimestral }).first();
 
         await expect(filaTrimestral).toBeVisible({ timeout: 20_000 });
 
@@ -298,15 +192,15 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         expect(estado.bimestral).toMatch(PATRON_BIMESTRAL);
 
         await crearRecibo(page, { ...estado, concepto: estado.bimestral, periodicidad: 'bimestral' });
-        await recargarRecibos(page);
+        await recargarRecibos(page, { periodicidad: 'trimestral' });
 
-        await filtrarPorBuscador(tablaTrimestral, estado.trimestral);
-        filaTrimestral = filasConBorrado(tablaTrimestral).filter({ hasText: estado.trimestral }).first();
+        await filtrar(tablaTrimestral, estado.trimestral);
+        filaTrimestral = filas(tablaTrimestral, { conBorrado: true }).filter({ hasText: estado.trimestral }).first();
         await expect(filaTrimestral).toBeVisible({ timeout: 20_000 });
 
         await activarMultiseleccion(page, 'Bimestrales');
-        await filtrarPorBuscador(tarjeta(page, 'Bimestrales'), estado.bimestral);
-        const filaBimestral = filasConBorrado(tarjeta(page, 'Bimestrales')).filter({ hasText: estado.bimestral }).first();
+        await filtrar(tarjeta(page, 'Bimestrales'), estado.bimestral);
+        const filaBimestral = filas(tarjeta(page, 'Bimestrales'), { conBorrado: true }).filter({ hasText: estado.bimestral }).first();
         await expect(filaBimestral, 'el recibo bimestral de apoyo no aparece en su tarjeta').toBeVisible({ timeout: 20_000 });
 
         // F-30: la columna de selección se activa desde el menú de la tarjeta
@@ -335,7 +229,7 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         // F-31: el diálogo muestra el concepto real del recibo trimestral
         await filaTrimestral.locator('button:has(.pi-trash)').click();
 
-        const dialogo = page.getByRole('dialog', { name: 'Confirmar' }).filter({ hasText: estado.trimestral });
+        const dialogo = dialogoConfirmar(page, estado.trimestral);
         await expect(dialogo).toBeVisible();
 
         const texto = (await dialogo.innerText()).replace(/\s+/g, ' ').trim();
@@ -357,13 +251,13 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
 
         // El recibo bimestral de apoyo se borra también en el flujo normal
         if (estado.bimestral) {
-            await filtrarPorBuscador(tarjeta(page, 'Bimestrales'), estado.bimestral);
-            const filaBimestralPropia = filasConBorrado(tarjeta(page, 'Bimestrales')).filter({ hasText: estado.bimestral }).first();
+            await filtrar(tarjeta(page, 'Bimestrales'), estado.bimestral);
+            const filaBimestralPropia = filas(tarjeta(page, 'Bimestrales'), { conBorrado: true }).filter({ hasText: estado.bimestral }).first();
 
             await expect(filaBimestralPropia).toBeVisible({ timeout: 20_000 });
             await filaBimestralPropia.locator('button:has(.pi-trash)').click();
 
-            const dialogoBimestral = page.getByRole('dialog', { name: 'Confirmar' }).filter({ hasText: estado.bimestral });
+            const dialogoBimestral = dialogoConfirmar(page, estado.bimestral);
             await expect(dialogoBimestral).toBeVisible();
             expect(await dialogoBimestral.innerText()).toContain(estado.bimestral);
 
@@ -380,7 +274,7 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
     test('un cargo se marca como rechazado y vuelve a pendiente (DC-01)', async ({ paginaSesion: page }) => {
         // Un recibo anual: su diálogo de edición contiene los cargos y su estado.
         await crearRecibo(page, { ...estado, concepto: estado.rechazado, periodicidad: 'anual' });
-        await recargarRecibos(page);
+        await recargarRecibos(page, { periodicidad: 'trimestral' });
 
         // La tarjeta «Anuales» pagina de 8 en 8 y ordena por fecha: el recibo recién creado puede
         // caer en la segunda página, así que se filtra por el concepto antes de localizar la fila.
@@ -389,10 +283,7 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         await expect(fila).toBeVisible({ timeout: 20_000 });
 
         // DC-30: abrir y guardar sin tocar nada no envía nada al servidor
-        await fila.locator('button:has(.pi-pencil)').first().click();
-
-        const dialogo = page.getByRole('dialog', { name: 'Detalle del recibo' }).first();
-        await expect(dialogo).toBeVisible();
+        const dialogo = await abrirFila(fila, { page, titulo: 'Detalle del recibo' });
 
         let peticiones = 0;
         const contarPeticiones = (peticion) => {
@@ -409,10 +300,7 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         expect(peticiones, 'guardar sin cambios no debe enviar la petición').toBe(0);
 
         // Cambiar solo el estado del primer cargo: ahora sí se envía y se persiste
-        await fila.locator('button:has(.pi-pencil)').first().click();
-
-        const dialogoEstado = page.getByRole('dialog', { name: 'Detalle del recibo' }).first();
-        await expect(dialogoEstado).toBeVisible();
+        const dialogoEstado = await abrirFila(fila, { page, titulo: 'Detalle del recibo' });
 
         await dialogoEstado.locator('[aria-label="Estado del cargo 1"]').first().click();
         await page.getByRole('option', { name: 'Rechazado' }).click();
@@ -425,17 +313,14 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         await expect.poll(() => estadosDelConcepto(page, { ...estado, concepto: estado.rechazado, periodicidad: 'anual' }), { timeout: 20_000 }).toContain('rechazado');
 
         // La tabla lo refleja: aspa roja y tooltip «Rechazado» (DC-01)
-        await recargarRecibos(page);
+        await recargarRecibos(page, { periodicidad: 'trimestral' });
 
         const filaRechazada = await filaAnual(page, estado.rechazado);
         await expect(filaRechazada).toBeVisible({ timeout: 20_000 });
         await comprobarIconoEstado(page, filaRechazada, 'pi-times-circle', 'Rechazado');
 
         // Volver a pendiente desde la pantalla
-        await filaRechazada.locator('button:has(.pi-pencil)').first().click();
-
-        const dialogoVuelta = page.getByRole('dialog', { name: 'Detalle del recibo' }).first();
-        await expect(dialogoVuelta).toBeVisible();
+        const dialogoVuelta = await abrirFila(filaRechazada, { page, titulo: 'Detalle del recibo' });
 
         await dialogoVuelta.locator('[aria-label="Estado del cargo 1"]').first().click();
         await page.getByRole('option', { name: 'Pendiente' }).click();
@@ -448,7 +333,7 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         await expect.poll(() => estadosDelConcepto(page, { ...estado, concepto: estado.rechazado, periodicidad: 'anual' }), { timeout: 20_000 }).toEqual(['pendiente']);
 
         // Y la tabla vuelve al reloj con tooltip «Pendiente»
-        await recargarRecibos(page);
+        await recargarRecibos(page, { periodicidad: 'trimestral' });
 
         const filaPendiente = await filaAnual(page, estado.rechazado);
         await expect(filaPendiente).toBeVisible({ timeout: 20_000 });

@@ -33,6 +33,7 @@ import os from 'node:os';
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { abrirAjustes, exigirBaseDePrueba, haySesion, urlDeApi } from './helpers/timon.mjs';
+import { aviso, confirmar } from './helpers/ui.mjs';
 
 const MENSAJE_413 = 'El fichero supera el límite de 100 MB. Reduce el tamaño o divide el volcado.';
 const TOOLTIP_MANTENIMIENTO = 'Usuario opcional con permisos para copias de seguridad y restauración. Si lo dejas vacío, se usa el usuario de la aplicación.';
@@ -160,17 +161,12 @@ test.describe('Base de Datos: configuración de la conexión (S-02, S-03, DC-06)
     });
 });
 
-/** Confirma el diálogo visible de la pestaña. */
-async function confirmarDialogo(page) {
-    await page.locator('.p-dialog:visible').getByRole('button', { name: 'Sí' }).click();
-}
-
 /** Guarda la configuración y espera la respuesta del servidor. */
 async function guardarConfiguracion(page) {
     const respuesta = page.waitForResponse((r) => r.url().includes('/api/db-config') && r.request().method() === 'PUT', { timeout: 60_000 });
 
     await page.getByRole('button', { name: 'Guardar' }).click();
-    await confirmarDialogo(page);
+    await confirmar(page);
 
     return respuesta;
 }
@@ -204,7 +200,7 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
         const respuesta = await guardarConfiguracion(page);
 
         expect(respuesta.status()).toBe(200);
-        await expect(page.getByRole('alert').filter({ hasText: 'Configuración de la conexión con base de datos guardada' })).toBeVisible();
+        await expect(aviso(page, 'Configuración de la conexión con base de datos guardada')).toBeVisible();
 
         // La contraseña de la aplicación sigue guardada: probar con el campo vacío funciona
         await page.reload({ waitUntil: 'domcontentloaded' });
@@ -278,9 +274,9 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
 
         try {
             await page.locator('input[type="file"]').setInputFiles({ name: 'pequeno.sql', mimeType: 'application/sql', buffer: Buffer.from('no es un volcado') });
-            await confirmarDialogo(page);
+            await confirmar(page);
 
-            await expect(page.getByRole('alert').filter({ hasText: MENSAJE_413 })).toBeVisible({ timeout: 30_000 });
+            await expect(aviso(page, MENSAJE_413)).toBeVisible({ timeout: 30_000 });
         } finally {
             await page.unroute('**/api/db/restore');
         }
@@ -295,9 +291,9 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
         await exigirBaseDePrueba(page);
 
         await page.locator('input[type="file"]').setInputFiles(volcado);
-        await confirmarDialogo(page);
+        await confirmar(page);
 
-        await expect(page.getByRole('alert').filter({ hasText: 'Base de datos restaurada correctamente' })).toBeVisible({ timeout: 180_000 });
+        await expect(aviso(page, 'Base de datos restaurada correctamente')).toBeVisible({ timeout: 180_000 });
         expect(temporalesDeBase()).toEqual([]);
 
         // Restaurar no debe cerrar la sesión ni llevar al login.

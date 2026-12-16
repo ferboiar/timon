@@ -12,6 +12,7 @@ import { abrirCategorias, eliminarCategoria } from './helpers/timon.mjs';
 import { abrirCuentas, eliminarCuenta } from './helpers/timon.mjs';
 import { origenApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
+import { aviso, cerrarDialogos, dialogoConfirmar } from './helpers/ui.mjs';
 
 const ANIO = String(new Date().getFullYear());
 const registro = crearRegistro();
@@ -94,10 +95,9 @@ test.describe('Borrados en uso y validación de cuerpos (F-10, F-43)', () => {
         const respuesta = await eliminarCategoria(page, estado.categoria);
         expect(respuesta).not.toBeNull();
         expect(respuesta.status()).toBe(409);
-        await expect(page.getByRole('alert').filter({ hasText: 'No se puede eliminar la categoría porque está en uso' })).toBeVisible();
+        await expect(aviso(page, 'No se puede eliminar la categoría porque está en uso')).toBeVisible();
 
-        const confirmacion = page.getByRole('dialog', { name: 'Confirmar' });
-        if (await confirmacion.isVisible()) await confirmacion.getByRole('button', { name: 'No' }).click();
+        await cerrarDialogos(page, { dialogo: dialogoConfirmar(page), boton: 'No' });
     });
 
     test('borrar una cuenta en uso responde 409 con mensaje de negocio', async ({ paginaSesion: page }) => {
@@ -106,9 +106,8 @@ test.describe('Borrados en uso y validación de cuerpos (F-10, F-43)', () => {
         const respuesta = await eliminarCuenta(page, estado.cuenta);
         expect(respuesta).not.toBeNull();
         expect(respuesta.status()).toBe(409);
-        await expect(page.getByRole('alert').filter({ hasText: 'No se puede eliminar la cuenta porque está en uso' })).toBeVisible();
+        await expect(aviso(page, 'No se puede eliminar la cuenta porque está en uso')).toBeVisible();
 
-        const confirmacion = page.getByRole('dialog', { name: 'Confirmar' });
-        if (await confirmacion.isVisible()) await confirmacion.getByRole('button', { name: 'No' }).click();
+        await cerrarDialogos(page, { dialogo: dialogoConfirmar(page), boton: 'No' });
     });
 });

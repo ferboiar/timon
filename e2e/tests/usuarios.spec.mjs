@@ -21,6 +21,7 @@ import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { origenApi } from './helpers/api.mjs';
 import { LIMITES, clasificarNombre, clienteDePagina, contrasenaDeUsuario, crearRegistro, emailDeUsuario, nombre as nombreE2E, usuariosProtegidos } from './helpers/datos.mjs';
 import { abrirAjustes, cerrarDialogoUsuario, crearUsuario, dialogoUsuario, eliminarUsuario, filaUsuario } from './helpers/timon.mjs';
+import { aviso } from './helpers/ui.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -96,7 +97,7 @@ test.describe('Usuarios: mensajes de error (F-48)', () => {
         expect(respuesta.status()).toBe(201);
         console.log(`[CREADO] ${nombre}`);
 
-        await expect(page.getByRole('alert').filter({ hasText: 'Usuario guardado correctamente' })).toBeVisible();
+        await expect(aviso(page, 'Usuario guardado correctamente')).toBeVisible();
         await expect(dialogoUsuario(page)).toBeHidden();
         await expect(filaUsuario(page, nombre)).toHaveCount(1);
     });
@@ -126,7 +127,7 @@ test.describe('Usuarios: mensajes de error (F-48)', () => {
         expect(JSON.stringify(cuerpo).includes('ER_DUP_ENTRY')).toBe(false);
 
         // El toast muestra el prefijo de la pantalla y el mensaje completo del servidor
-        await expect(page.getByRole('alert').filter({ hasText: `Error al guardar usuario: ${mensaje}` })).toBeVisible();
+        await expect(aviso(page, `Error al guardar usuario: ${mensaje}`)).toBeVisible();
 
         // El diálogo sigue abierto porque el guardado ha fallado
         await expect(dialogoUsuario(page)).toBeVisible();
@@ -158,7 +159,7 @@ test.describe('Usuarios: mensajes de error (F-48)', () => {
         expect(cuerpo.codigo).toBe('CORREO_DUPLICADO');
         expect(JSON.stringify(cuerpo).includes('ER_DUP_ENTRY')).toBe(false);
 
-        await expect(page.getByRole('alert').filter({ hasText: `Error al guardar usuario: ${mensaje}` })).toBeVisible();
+        await expect(aviso(page, `Error al guardar usuario: ${mensaje}`)).toBeVisible();
 
         await expect(dialogoUsuario(page)).toBeVisible();
         await cerrarDialogoUsuario(page);

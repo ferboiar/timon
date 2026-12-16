@@ -11,6 +11,7 @@ import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { LIMITES, clienteDePagina, contrasenaDeUsuario, crearRegistro, emailDeUsuario, nombre as nombreE2E } from './helpers/datos.mjs';
 import { abrirAjustes, cerrarDialogoUsuario, dialogoUsuario, filaUsuario, irAPestana, urlDe } from './helpers/timon.mjs';
 import { origenApi, peticionApi } from './helpers/api.mjs';
+import { abrirFila } from './helpers/ui.mjs';
 
 const estado = { api: null, nombre: null };
 const registro = crearRegistro();
@@ -71,11 +72,7 @@ test.describe('Validación de usuarios (F-42, DC-51)', () => {
             const fila = filaUsuario(page, nombre);
 
             await expect(fila).toHaveCount(1);
-            await fila.locator('button:has(.pi-pencil)').first().click();
-
-            const dialogo = dialogoUsuario(page);
-
-            await expect(dialogo).toBeVisible();
+            const dialogo = await abrirFila(fila, { page, titulo: 'Detalle del usuario' });
 
             const nuevoEmail = emailDeUsuario(nombre + '-edit');
 

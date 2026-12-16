@@ -20,6 +20,7 @@ import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { origenApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre as nombreE2E } from './helpers/datos.mjs';
 import { abrirCategorias, categoriasE2EEnTabla, crearCategoria, dialogoCategoria, eliminarCategoria, filaCategoria, tokenDePagina, urlDeApi } from './helpers/timon.mjs';
+import { abrirFila, aviso, cerrarDialogos } from './helpers/ui.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -74,7 +75,7 @@ test.describe('Categorías', () => {
         console.log(`[CREADA] ${nombre}`);
 
         // `Categories.vue`: toast de éxito (PrimeVue Toast usa `role="alert"`).
-        await expect(page.getByRole('alert').filter({ hasText: 'Categoría guardada!' })).toBeVisible();
+        await expect(aviso(page, 'Categoría guardada!')).toBeVisible();
         await expect(dialogoCategoria(page)).toBeHidden();
 
         await expect(filaCategoria(page, nombre)).toHaveCount(1);
@@ -99,13 +100,12 @@ test.describe('Categorías', () => {
         // `db_utilsCats.mjs` lanza `ErrorDeNegocio` (400) y la ruta la devuelve tal cual.
         expect(respuesta.status()).toBe(400);
 
-        await expect(page.getByRole('alert').filter({ hasText: 'Ya existe otra categoría con el nombre' })).toBeVisible();
+        await expect(aviso(page, 'Ya existe otra categoría con el nombre')).toBeVisible();
 
         // El diálogo sigue abierto porque el guardado falló; se cierra sin guardar.
         const dialogo = dialogoCategoria(page);
         await expect(dialogo).toBeVisible();
-        await dialogo.getByRole('button', { name: 'Cancelar' }).click();
-        await expect(dialogo).toBeHidden();
+        await cerrarDialogos(page, { dialogo });
 
         await expect(filaCategoria(page, nombre)).toHaveCount(1);
     });
@@ -157,16 +157,13 @@ test.describe('Categorías', () => {
 
         const descripcion = `descripcion e2e ${nombre.slice(-6)}`;
 
-        await filaCategoria(page, nombre).first().locator('button:has(.pi-pencil)').click();
-
-        const dialogo = dialogoCategoria(page);
-        await expect(dialogo).toBeVisible();
+        const dialogo = await abrirFila(filaCategoria(page, nombre), { page, titulo: 'Detalle de la categoría' });
         await dialogo.getByLabel('Descripción').fill(descripcion);
 
         const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/categorias') && r.request().method() === 'POST', { timeout: 30_000 }), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
 
         expect(respuesta.status()).toBe(201);
-        await expect(page.getByRole('alert').filter({ hasText: 'Categoría guardada!' })).toBeVisible();
+        await expect(aviso(page, 'Categoría guardada!')).toBeVisible();
         await expect(filaCategoria(page, nombre).first()).toContainText(descripcion);
     });
 
@@ -180,7 +177,7 @@ test.describe('Categorías', () => {
         expect(respuesta).not.toBeNull();
         expect(respuesta.status()).toBe(200);
 
-        await expect(page.getByRole('alert').filter({ hasText: 'Categoría eliminada' })).toBeVisible();
+        await expect(aviso(page, 'Categoría eliminada')).toBeVisible();
         await expect(filaCategoria(page, nombre)).toHaveCount(0);
 
         const indice = creadas.indexOf(nombre);

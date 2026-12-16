@@ -21,76 +21,18 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
-import { filtrarPorBuscador, urlDe } from './helpers/timon.mjs';
+import { abrirAhorros, abrirFila, abrirRecibos, fila, filas, filtrar, recargarAhorros, recargarRecibos, tarjeta } from './helpers/ui.mjs';
 
 /** Estado del test en curso, para la limpieza segura de `afterEach`. */
 let estado = {};
 const registro = crearRegistro();
 
-/** Tarjeta de periodicidad cuyo título exacto es `titulo`. */
-function tarjeta(page, titulo) {
-    return page.locator('.card').filter({ has: page.getByText(titulo, { exact: true }) });
-}
-
-/** Filas de datos de una tarjeta de Recibos (las únicas que tienen papelera). */
-function filasConBorrado(contenedor) {
-    return contenedor.locator('table tbody tr:has(button .pi-trash)');
-}
-
-/** Fila de una tabla por su texto, sin distinguir mayúsculas (DC-31: la pantalla capitaliza). */
-function filaPorTexto(page, texto) {
-    return page
-        .locator('table tbody tr')
-        .filter({ hasText: new RegExp(texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') })
-        .first();
-}
-
-/** Petición a la API desde el navegador; nunca desde el contenedor. */
-async function peticionApi(page, { metodo, url, cuerpo = null }) {
-    return page.evaluate(
-        async ({ metodo, url, cuerpo }) => {
-            const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-            const cabeceras = { Authorization: `Bearer ${token}` };
-
-            if (cuerpo !== null) cabeceras['Content-Type'] = 'application/json';
-
-            const respuesta = await fetch(url, {
-                method: metodo,
-                headers: cabeceras,
-                body: cuerpo === null ? undefined : JSON.stringify(cuerpo)
-            });
-
-            const texto = await respuesta.text();
-            let datos = null;
-
-            try {
-                datos = texto ? JSON.parse(texto) : null;
-            } catch {
-                datos = null;
-            }
-
-            return { status: respuesta.status, datos, texto };
-        },
-        { metodo, url, cuerpo }
-    );
-}
-
-/** GET de un listado y comprobación de que responde 200 con un array. */
-async function listado(page, url) {
-    const { status, datos, texto } = await peticionApi(page, { metodo: 'GET', url });
-
-    if (status !== 200 || !Array.isArray(datos)) {
-        throw new Error(`GET ${url} respondió ${status}: ${texto}`);
-    }
-
-    return datos;
-}
-
 /** Crea un recibo de prueba en modo automático (un solo cargo el 31 de diciembre). */
 async function crearRecibo(page, { api, anio, concepto }) {
-    const categorias = await listado(page, `${api}/api/categorias`);
-    const cuentas = await listado(page, `${api}/api/cuentas`);
+    const categorias = await listadoApi(page, api, '/api/categorias');
+    const cuentas = await listadoApi(page, api, '/api/cuentas');
 
     if (categorias.length === 0) throw new Error('La base no tiene categorías con las que crear el recibo de prueba.');
     if (cuentas.length === 0) throw new Error('La base no tiene cuentas con las que crear el recibo de prueba.');
@@ -106,88 +48,10 @@ async function crearRecibo(page, { api, anio, concepto }) {
         cargo: []
     };
 
-    const respuesta = await peticionApi(page, { metodo: 'POST', url: `${api}/api/recibos`, cuerpo });
+    const respuesta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo });
 
     if (respuesta.status !== 201) {
         throw new Error(`POST /api/recibos respondió ${respuesta.status}: ${respuesta.texto}`);
-    }
-}
-
-/** Abre Recibos y devuelve el origen de la API y el año que pinta la pantalla. */
-async function abrirRecibos(page) {
-    const respuestas = [];
-    const manejador = (respuesta) => {
-        if (respuesta.request().method() === 'GET' && respuesta.url().includes('/api/recibos') && new URL(respuesta.url()).searchParams.has('año')) respuestas.push(respuesta);
-    };
-
-    page.on('response', manejador);
-
-    try {
-        await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
-
-        const url = new URL(respuestas[0].url());
-
-        return { api: url.origin, anio: url.searchParams.get('año') };
-    } finally {
-        page.off('response', manejador);
-    }
-}
-
-/** Abre Ahorros y devuelve el origen de la API. */
-async function abrirAhorros(page) {
-    const respuestas = [];
-    const manejador = (respuesta) => {
-        if (respuesta.request().method() === 'GET' && /\/api\/ahorros$/.test(respuesta.url())) respuestas.push(respuesta);
-    };
-
-    page.on('response', manejador);
-
-    try {
-        await page.goto(urlDe('/pages/savings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
-
-        return new URL(respuestas[0].url()).origin;
-    } finally {
-        page.off('response', manejador);
-    }
-}
-
-/** Recarga Recibos y espera a que vuelva a pedir el listado. */
-async function recargarRecibos(page) {
-    const respuestas = [];
-    const manejador = (respuesta) => {
-        if (respuesta.request().method() === 'GET' && respuesta.url().includes('/api/recibos') && new URL(respuesta.url()).searchParams.has('año')) respuestas.push(respuesta);
-    };
-
-    page.on('response', manejador);
-
-    try {
-        await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
-    } finally {
-        page.off('response', manejador);
-    }
-}
-
-/** Recarga Ahorros y espera a que vuelva a pedir el listado. */
-async function recargarAhorros(page) {
-    const respuestas = [];
-    const manejador = (respuesta) => {
-        if (respuesta.request().method() === 'GET' && /\/api\/ahorros$/.test(respuesta.url())) respuestas.push(respuesta);
-    };
-
-    page.on('response', manejador);
-
-    try {
-        await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
-    } finally {
-        page.off('response', manejador);
     }
 }
 
@@ -217,11 +81,11 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
         await crearRecibo(page, { ...estado, concepto: estado.recibo });
         await recargarRecibos(page);
 
-        await filtrarPorBuscador(tarjeta(page, 'Anuales'), estado.recibo);
+        await filtrar(tarjeta(page, 'Anuales'), estado.recibo);
 
-        const fila = filasConBorrado(tarjeta(page, 'Anuales')).filter({ hasText: estado.recibo }).first();
+        const filaRecibo = filas(tarjeta(page, 'Anuales'), { conBorrado: true }).filter({ hasText: estado.recibo }).first();
 
-        await expect(fila).toBeVisible({ timeout: 20_000 });
+        await expect(filaRecibo).toBeVisible({ timeout: 20_000 });
 
         const peticiones = [];
         const observarGuardado = async (ruta) => {
@@ -236,11 +100,7 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
 
         try {
             // DC-30: abrir y guardar sin tocar nada no envía nada
-            await fila.locator('button:has(.pi-pencil)').first().click();
-
-            const dialogo = page.getByRole('dialog', { name: 'Detalle del recibo' }).first();
-
-            await expect(dialogo).toBeVisible();
+            const dialogo = await abrirFila(filaRecibo, { page, titulo: 'Detalle del recibo' });
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
             await expect(page.getByText('No se ha cambiado nada.')).toBeVisible({ timeout: 10_000 });
             await expect(dialogo).toBeHidden();
@@ -248,11 +108,7 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
             expect(peticiones, 'guardar sin cambios no debe enviar la petición').toHaveLength(0);
 
             // F-45: pasar solo el modo de fechas a automático cuenta como cambio y sí se envía
-            await fila.locator('button:has(.pi-pencil)').first().click();
-
-            const dialogoAuto = page.getByRole('dialog', { name: 'Detalle del recibo' }).first();
-
-            await expect(dialogoAuto).toBeVisible();
+            const dialogoAuto = await abrirFila(filaRecibo, { page, titulo: 'Detalle del recibo' });
             await dialogoAuto.getByLabel('Generar fechas automáticamente').click();
 
             const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/recibos$/.test(r.url()), { timeout: 30_000 });
@@ -277,18 +133,14 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
 
         const tarjetaAnual = tarjeta(page, 'Anuales');
 
-        await filtrarPorBuscador(tarjetaAnual, estado.recibo);
+        await filtrar(tarjetaAnual, estado.recibo);
 
-        const fila = filasConBorrado(tarjetaAnual).filter({ hasText: estado.recibo }).first();
+        const filaRecibo = filas(tarjetaAnual, { conBorrado: true }).filter({ hasText: estado.recibo }).first();
 
-        await expect(fila).toBeVisible({ timeout: 20_000 });
+        await expect(filaRecibo).toBeVisible({ timeout: 20_000 });
 
         // Se edita el concepto en mayúsculas desde la pantalla
-        await fila.locator('button:has(.pi-pencil)').first().click();
-
-        const dialogo = page.getByRole('dialog', { name: 'Detalle del recibo' }).first();
-
-        await expect(dialogo).toBeVisible();
+        const dialogo = await abrirFila(filaRecibo, { page, titulo: 'Detalle del recibo' });
 
         const conceptoEnMayusculas = estado.recibo.toUpperCase();
 
@@ -302,11 +154,8 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
         await expect(dialogo).toBeHidden({ timeout: 20_000 });
 
         // La API devuelve el texto exactamente en minúsculas
-        const url = new URL(`${estado.api}/api/recibos`);
-        url.searchParams.set('periodicidad', 'anual');
-        url.searchParams.set('año', String(estado.anio));
-
-        const filasApi = await listado(page, url.toString());
+        const consulta = new URLSearchParams({ periodicidad: 'anual', año: String(estado.anio) });
+        const filasApi = await listadoApi(page, estado.api, `/api/recibos?${consulta}`);
         const guardada = filasApi.find((filaApi) => String(filaApi.concepto).toLowerCase() === estado.recibo);
 
         expect(guardada, 'el recibo normalizado debe aparecer en la API').toBeTruthy();
@@ -314,9 +163,9 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
 
         // La pantalla puede capitalizar (U-29 pendiente): se compara sin distinguir mayúsculas
         await recargarRecibos(page);
-        await filtrarPorBuscador(tarjeta(page, 'Anuales'), estado.recibo);
+        await filtrar(tarjeta(page, 'Anuales'), estado.recibo);
 
-        const filaGuardada = filasConBorrado(tarjeta(page, 'Anuales'))
+        const filaGuardada = filas(tarjeta(page, 'Anuales'), { conBorrado: true })
             .filter({ hasText: new RegExp(estado.recibo, 'i') })
             .first();
 
@@ -347,15 +196,15 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         registro.ahorro(estado.ahorro);
         expect(estado.ahorro).toMatch(/^e2e_dc30_aho_\d{8}_\d{6}$/);
 
-        const alta = await peticionApi(page, { metodo: 'POST', url: `${estado.api}/api/ahorros`, cuerpo: { concepto: estado.ahorro, descripcion: '', ahorrado: 10, activo: 1 } });
+        const alta = await peticionApi(page, estado.api, { metodo: 'POST', ruta: '/api/ahorros', cuerpo: { concepto: estado.ahorro, descripcion: '', ahorrado: 10, activo: 1 } });
 
         expect(alta.status).toBe(201);
 
         await recargarAhorros(page);
 
-        const fila = filaPorTexto(page, estado.ahorro);
+        const filaAhorro = fila(page, estado.ahorro);
 
-        await expect(fila).toBeVisible({ timeout: 20_000 });
+        await expect(filaAhorro).toBeVisible({ timeout: 20_000 });
 
         const peticiones = [];
         const observarGuardado = async (ruta) => {
@@ -369,11 +218,7 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         await page.route(/\/api\/ahorros$/, observarGuardado);
 
         try {
-            await fila.locator('button:has(.pi-pencil)').first().click();
-
-            const dialogo = page.getByRole('dialog', { name: 'Detalle del ahorro' });
-
-            await expect(dialogo).toBeVisible();
+            const dialogo = await abrirFila(filaAhorro, { page, titulo: 'Detalle del ahorro' });
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
             await expect(page.getByText('No se ha cambiado nada.')).toBeVisible({ timeout: 10_000 });
             await expect(dialogo).toBeHidden();
@@ -407,7 +252,7 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         await expect(dialogo).toBeHidden({ timeout: 20_000 });
 
         // La API devuelve el concepto exactamente en minúsculas
-        const ahorros = await listado(page, `${estado.api}/api/ahorros`);
+        const ahorros = await listadoApi(page, estado.api, '/api/ahorros');
         const guardadoApi = ahorros.find((ahorro) => String(ahorro.concepto).toLowerCase() === estado.ahorro);
 
         expect(guardadoApi, 'el ahorro normalizado debe aparecer en la API').toBeTruthy();
@@ -416,11 +261,11 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         // La pantalla capitaliza la inicial (DC-31, U-29): se compara sin distinguir mayúsculas
         await recargarAhorros(page);
 
-        const fila = filaPorTexto(page, estado.ahorro);
+        const filaAhorro = fila(page, estado.ahorro);
 
-        await expect(fila).toBeVisible({ timeout: 20_000 });
+        await expect(filaAhorro).toBeVisible({ timeout: 20_000 });
 
-        const textoPantalla = (await fila.innerText()).trim().toLowerCase();
+        const textoPantalla = (await filaAhorro.innerText()).trim().toLowerCase();
 
         expect(textoPantalla).toContain(estado.ahorro);
     });
