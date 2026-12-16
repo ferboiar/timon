@@ -171,30 +171,32 @@ Comandos: npm run e2e:validacionUsuarios y npm run e2e:borrados. Los dos declara
 
 ## Datos E2E
 
-- Los nombres siguen el formato exacto `e2e_categoria_AAAAMMDD_HHMMSS` (29 caracteres:
-  `categorias.nombre` es `varchar(30)`) y van en minúsculas porque el servidor las guarda
-  así (DC-31).
-- Cada ejecución crea sus propias categorías y las borra al final (`afterAll`), solo con
-  ese formato. Si un borrado falla, la salida indica el nombre exacto que queda.
-- Al empezar se informa de las categorías huérfanas con ese formato de ejecuciones
-  anteriores. Por defecto se borran (solo las que no pertenecen a la ejecución en curso);
-  con `E2E_LIMPIAR_HUERFANAS=0` solo se informa.
-- Los usuarios de prueba siguen el formato exacto `e2e_usuario_AAAAMMDD_HHMMSS` (26 caracteres;
-  `users.username` es `varchar(50)`) con correo `@e2e.invalid` y contraseña de un solo uso. Se borra
-  en `afterAll` solo el usuario creado por la ejecución; los huérfanos con ese formato **solo se
-  informan**, nunca se borran automáticamente (son cuentas, no categorías).
-- El plantel fijo (F4) son seis cuentas —`e2e_user_a`, `e2e_user_b`, `e2e_limited`, `e2e_mixto`,
-  `e2e_reader` y `e2e_usuario_sesion`— con correo `@e2e.invalid` y contraseñas en `e2e/.env`
-  (`E2E_ROL_*`). Las crea y verifica `e2e/scripts/sembrar-usuarios.mjs`, idempotente y con fallo
-  explicado si una cuenta se desvía del plan. No se borran: son datos de la suite, no restos.
-  Se ejecuta a mano antes de la suite, contra la base de pruebas:
+- El módulo único `e2e/tests/helpers/datos.mjs` (sin dependencia de Playwright) centraliza las
+  marcas larga (`AAAAMMDD_HHMMSS`, 15) y corta (`HHMMSS`, 6), `nombre(prefijo, limite, { marca })`,
+  la lista cerrada de prefijos por entidad, la protección por valor de entorno, el registro por
+  bloque (`crearRegistro().limpiar()`) y el barrido inicial (`barrerHuerfanos()`).
+- Los nombres siguen las marcas exactas de `datos.mjs` y respetan los límites de columna (`30`
+  en recibos, anticipos, ahorros y categorías; `50` en cuentas y usuarios), en minúsculas (DC-31).
+- Cada spec registra lo que crea en `crearRegistro()` y lo limpia por API en `afterEach`/`afterAll`
+  en orden topológico (§C.4: recibos hojas→padres con `permitirPagados=1` → anticipos → ahorros →
+  cuentas / categorías → usuarios), comprobando siempre la desaparición real por relectura: si
+  queda algún resto propio, el test falla en rojo.
+- Al empezar (`setup.mjs`), `barrerHuerfanos()` informa de los restos `e2e_` en las seis entidades.
+  Con `E2E_LIMPIAR_HUERFANAS=1` (por defecto) **y** base confirmada `*_test` (misma guarda que los
+  casos destructivos), borra solo los prefijos listados en `datos.mjs`; si la base no termina en
+  `_test` o con `E2E_LIMPIAR_HUERFANAS=0`, solo informa. Un `e2e_` no listado nunca se borra: se
+  informa para revisar y ampliar la lista si procede. La línea base post-barrido queda en
+  `<runtime>/estado/restos-base.json` (no versionado, reescrito en cada ejecución) y
+  `teardown.mjs` falla si al terminar aparecen restos nuevos respecto a esa línea base.
+- Las cuentas protegidas (`E2E_USER` y las seis `E2E_ROL_*_USER` del plantel fijo en `e2e/.env`)
+  se excluyen **por valor de entorno** en `usuariosProtegidos()`, con fallo cerrado si falta
+  cualquiera de esas variables. El plantel fijo (F4) —`e2e_user_a`, `e2e_user_b`, `e2e_limited`,
+  `e2e_mixto`, `e2e_reader` y `e2e_usuario_sesion`— lo siembra y verifica
+  `e2e/scripts/sembrar-usuarios.mjs`:
   `E2E_BASES_PERMITIDAS=<base> DB_CONFIG_PATH=<fichero> node e2e/scripts/sembrar-usuarios.mjs`.
   Arranca los servidores si hacen falta y **para solo los que arrancó él**, para que el lanzador
   los encuentre parados y publique `E2E_LOG_SERVIDOR` (lo necesita `g2` de `configuracionBd`); si ya
   estaban vivos, no los toca.
-- Los recibos de prueba de U-15 siguen el formato exacto `e2e_trimestral_AAAAMMDD_HHMMSS` (30 caracteres, el máximo de `recibos.concepto`) y `e2e_bimestral_AAAAMMDD_HHMMSS` (29). Se crean desde la propia página, se borran por la interfaz y, si el test falla antes, se borran por API en `afterEach`.
-- Los datos de U-22, U-21 y O-10 usan prefijos cortos por el límite de 30 caracteres (`e2e_anual_`, `e2e_mensual_`, `e2e_f45_rec_`, `e2e_f44_rec_`, `e2e_f16_aho_`, `e2e_f16_ant_`, `e2e_dc30_aho_`, `e2e_f44_aho_`, `e2e_pag_rec_`, `e2e_gen_rec_`, `e2e_f39_ant_` y `e2e_f40_ant_`), seguidos de `AAAAMMDD_HHMMSS`. Se crean por API o por la interfaz y se borran por API en `afterEach`; los sucesores anuales de U-13 se borran del año más nuevo al más antiguo.
-- Los datos de U-27 y U-29 usan `e2e_u27_rec_AAAAMMDD_HHMMSS` (26 caracteres, el límite de `recibos.concepto` es 30) y una cuenta `e2e_u27_cta_AAAAMMDD_HHMMSS` (26; `cuentas.nombre` es `varchar(50)`). Se crean por API, se borran por API en `afterEach` y la limpieza comprueba que no quedan restos.
 
 ## Dónde buscar las pruebas de API y de utilidades
 
@@ -329,6 +331,7 @@ la primera línea, antes de leer `backend/test/.env.test` o abrir ninguna conexi
 node e2e/scripts/replica.mjs crear          # delega en prepara-base-pruebas.mjs con E2E_CLONAR=1
 node e2e/scripts/replica.mjs migrar 0011    # una migración concreta, con su DELIMITER
 node e2e/scripts/replica.mjs estado         # solo lectura: también con una pasada en marcha
+node e2e/scripts/replica.mjs restos         # solo lectura: comprueba restos 0 y plantel 7/7
 node e2e/scripts/replica.mjs eliminar       # DROP + SCHEMATA = 0 + borra el fichero de credenciales
 ```
 

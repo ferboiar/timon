@@ -120,11 +120,11 @@ export function debeMaximizarVentana() {
 }
 
 /**
- * ¿Debe borrarse una categoría huérfana de una ejecución anterior?
+ * ¿Debe borrarse un resto huérfano E2E de una ejecución anterior?
  *
- * Por defecto **sí**, porque solo se consideran huérfanas las que tienen el formato exacto
- * de esta suite (`e2e_categoria_AAAAMMDD_HHMMSS`) y no pertenecen a la ejecución en curso.
- * Con `E2E_LIMPIAR_HUERFANAS=0` solo se informa.
+ * Por defecto **sí** cuando la base termina en `_test` (guarda de base), afectando solo a los
+ * prefijos de la lista cerrada de `tests/helpers/datos.mjs` (nunca a cuentas protegidas ni a
+ * `e2e_` no listados). Con `E2E_LIMPIAR_HUERFANAS=0` solo se informa.
  */
 export function debeLimpiarHuerfanas() {
     return (process.env.E2E_LIMPIAR_HUERFANAS ?? '1') !== '0';

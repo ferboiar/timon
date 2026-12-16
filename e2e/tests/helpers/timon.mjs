@@ -20,42 +20,9 @@ import { errors, expect, test } from '@playwright/test';
 
 import { credenciales, credencialesDeRol, urlDe } from '../../scripts/entorno.mjs';
 import { baseDeConfiguracion, baseEsDePrueba } from './bases.mjs';
+import { clasificarNombre } from './datos.mjs';
 
 export { expect, credenciales, credencialesDeRol, urlDe };
-
-/** Formato exacto de los nombres que crea esta suite. */
-export const PATRON_CATEGORIA_E2E = /^e2e_categoria_\d{8}_\d{6}$/;
-
-/** `categorias.nombre` es `varchar(30)` (migración 0001_baseline.sql). */
-const LONGITUD_MAXIMA_NOMBRE_CATEGORIA = 30;
-
-/** Nombres ya entregados en esta ejecución, para no repetirlos. */
-const nombresUsados = new Set();
-
-/**
- * Nombre único con el formato exacto `e2e_categoria_AAAAMMDD_HHMMSS` (29 caracteres).
- * Si el segundo actual ya se usó, espera al siguiente para no colisionar.
- */
-export async function nombreCategoriaUnico() {
-    for (;;) {
-        const ahora = new Date();
-        const dos = (numero) => String(numero).padStart(2, '0');
-        const fecha = `${ahora.getFullYear()}${dos(ahora.getMonth() + 1)}${dos(ahora.getDate())}`;
-        const hora = `${dos(ahora.getHours())}${dos(ahora.getMinutes())}${dos(ahora.getSeconds())}`;
-        const nombre = `e2e_categoria_${fecha}_${hora}`;
-
-        if (nombre.length > LONGITUD_MAXIMA_NOMBRE_CATEGORIA) {
-            throw new Error(`El nombre E2E «${nombre}» supera ${LONGITUD_MAXIMA_NOMBRE_CATEGORIA} caracteres`);
-        }
-
-        if (!nombresUsados.has(nombre)) {
-            nombresUsados.add(nombre);
-            return nombre;
-        }
-
-        await new Promise((resolver) => setTimeout(resolver, 1000));
-    }
-}
 
 /** ¿Hay sesión iniciada en esta página? (pie con `logged in as` y URL de la app). */
 export async function haySesion(page) {
@@ -139,7 +106,7 @@ export async function nombresEnTabla(page) {
 export async function categoriasE2EEnTabla(page) {
     const nombres = await nombresEnTabla(page);
 
-    return nombres.filter((nombre) => PATRON_CATEGORIA_E2E.test(nombre));
+    return nombres.filter((nombre) => clasificarNombre('categorias', nombre) === 'conocido');
 }
 
 /**
@@ -198,53 +165,7 @@ export async function eliminarCategoria(page, nombre) {
  *   cada fila, botones `pi-pencil`, `pi-key` y `pi-trash`; el diálogo de alta es
  *   «Detalle del usuario» con `#username`, `#password`, `#email`, `#rol` y «Cancelar»/«Guardar».
  * - Los toasts de error usan `role="alert"` (PrimeVue Toast).
- *
- * Formato de los usuarios de prueba: `e2e_usuario_AAAAMMDD_HHMMSS` (26 caracteres;
- * `users.username` es `varchar(50)` y `users.email`, `varchar(100)`).
  */
-
-/** Formato exacto de los usuarios que crea esta suite. */
-export const PATRON_USUARIO_E2E = /^e2e_usuario_\d{8}_\d{6}$/;
-
-/** `users.username` es `varchar(50)` (migración 0001_baseline.sql). */
-const LONGITUD_MAXIMA_USUARIO = 50;
-
-/** Nombres de usuario ya entregados en esta ejecución. */
-const usuariosUsados = new Set();
-
-/**
- * Nombre de usuario único con el formato exacto `e2e_usuario_AAAAMMDD_HHMMSS` (26 caracteres).
- */
-export async function nombreUsuarioUnico(prefijo = 'e2e_usuario') {
-    for (;;) {
-        const ahora = new Date();
-        const dos = (numero) => String(numero).padStart(2, '0');
-        const fecha = `${ahora.getFullYear()}${dos(ahora.getMonth() + 1)}${dos(ahora.getDate())}`;
-        const hora = `${dos(ahora.getHours())}${dos(ahora.getMinutes())}${dos(ahora.getSeconds())}`;
-        const nombre = `${prefijo}_${fecha}_${hora}`;
-
-        if (nombre.length > LONGITUD_MAXIMA_USUARIO) {
-            throw new Error(`El usuario E2E «${nombre}» supera ${LONGITUD_MAXIMA_USUARIO} caracteres`);
-        }
-
-        if (!usuariosUsados.has(nombre)) {
-            usuariosUsados.add(nombre);
-            return nombre;
-        }
-
-        await new Promise((resolver) => setTimeout(resolver, 1000));
-    }
-}
-
-/** Correo del usuario de prueba, con el dominio reservado `.invalid` (39 caracteres). */
-export function emailDeUsuario(nombre) {
-    return `${nombre}@e2e.invalid`;
-}
-
-/** Contraseña de un solo uso para el usuario de prueba. */
-export function contrasenaDeUsuario(nombre) {
-    return `E2e_${nombre.slice(-6)}!aB3`;
-}
 
 /** URL de la API vista desde el proceso que ejecuta Playwright (no desde el Edge remoto). */
 export function urlDeApi() {

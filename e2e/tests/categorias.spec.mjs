@@ -17,14 +17,16 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { debeLimpiarHuerfanas } from '../scripts/entorno.mjs';
-import { abrirCategorias, categoriasE2EEnTabla, crearCategoria, dialogoCategoria, eliminarCategoria, filaCategoria, nombreCategoriaUnico, tokenDePagina, urlDeApi } from './helpers/timon.mjs';
+import { origenApi } from './helpers/api.mjs';
+import { LIMITES, clienteDePagina, crearRegistro, nombre as nombreE2E } from './helpers/datos.mjs';
+import { abrirCategorias, categoriasE2EEnTabla, crearCategoria, dialogoCategoria, eliminarCategoria, filaCategoria, tokenDePagina, urlDeApi } from './helpers/timon.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Categorías', () => {
     /** Nombres creados por esta ejecución (para la limpieza). */
     const creadas = [];
+    const registro = crearRegistro();
 
     /** Nombre de trabajo del flujo serial. */
     let nombre = null;
@@ -36,31 +38,9 @@ test.describe('Categorías', () => {
     });
 
     test.afterAll(async ({ paginaSesion: page }) => {
-        const pendientes = [...creadas];
+        if (creadas.length === 0) return;
 
-        for (const pendiente of pendientes) {
-            try {
-                await abrirCategorias(page);
-
-                const respuesta = await eliminarCategoria(page, pendiente);
-
-                if (respuesta === null) {
-                    console.log(`[LIMPIEZA] ${pendiente}: ya no estaba en la tabla.`);
-                    continue;
-                }
-
-                if (respuesta.status() !== 200) {
-                    console.warn(`[LIMPIEZA] Queda sin eliminar: ${pendiente} (HTTP ${respuesta.status()})`);
-                    continue;
-                }
-
-                await expect(filaCategoria(page, pendiente)).toHaveCount(0);
-                console.log(`[LIMPIEZA] Eliminada: ${pendiente}`);
-            } catch (error) {
-                console.warn(`[LIMPIEZA] Queda sin eliminar: ${pendiente} (${error.message.split('\n')[0]})`);
-            }
-        }
-
+        await registro.limpiar(clienteDePagina(page, await origenApi(page)));
         creadas.length = 0;
     });
 
@@ -72,28 +52,10 @@ test.describe('Categorías', () => {
         await expect(page.getByRole('columnheader', { name: 'Descripción' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Nueva' })).toBeVisible();
 
-        // Huérfanas: solo nombres con el formato exacto del generador de esta suite.
+        // Huérfanas: el barrido de arranque ya actuó según E2E_LIMPIAR_HUERFANAS.
         const huerfanas = (await categoriasE2EEnTabla(page)).filter((nombreTabla) => !creadas.includes(nombreTabla));
 
-        console.log(`[HUERFANAS] ${huerfanas.length} categorías e2e_categoria_AAAAMMDD_HHMMSS de ejecuciones anteriores`);
-
-        for (const huerfana of huerfanas) {
-            const esHuerfanaConfirmada = !creadas.includes(huerfana);
-
-            if (!esHuerfanaConfirmada) continue;
-
-            if (debeLimpiarHuerfanas()) {
-                const respuesta = await eliminarCategoria(page, huerfana);
-
-                if (respuesta && respuesta.status() === 200) {
-                    console.log(`[HUERFANAS] Eliminada: ${huerfana}`);
-                } else {
-                    console.warn(`[HUERFANAS] No se pudo eliminar ${huerfana} (HTTP ${respuesta ? respuesta.status() : 'sin respuesta'})`);
-                }
-            } else {
-                console.warn(`[HUERFANAS] Queda sin eliminar ${huerfana} (E2E_LIMPIAR_HUERFANAS=0)`);
-            }
-        }
+        console.log(`[HUERFANAS] ${huerfanas.length} categorías e2e_categoria_AAAAMMDD_HHMMSS en tabla`);
 
         await testInfo.attach('categorias_e2e_previas', {
             body: JSON.stringify(huerfanas, null, 2),
@@ -102,7 +64,8 @@ test.describe('Categorías', () => {
     });
 
     test('crea una categoría E2E', async ({ paginaSesion: page }) => {
-        nombre = await nombreCategoriaUnico();
+        nombre = await nombreE2E('e2e_categoria', LIMITES.categorias);
+        registro.categoria(nombre);
 
         const respuesta = await crearCategoria(page, nombre);
 

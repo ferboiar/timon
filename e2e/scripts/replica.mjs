@@ -6,9 +6,10 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import mysql from 'mysql2/promise';
 
+import { clasificarNombre, usuariosProtegidos } from '../tests/helpers/datos.mjs';
 import { baseDeReplica, esNumeroDeMigracion } from '../tests/helpers/bases.mjs';
 import { ejecutarMigracion, leerEnv } from './base-pruebas.mjs';
-import { RAIZ_REPO } from './entorno.mjs';
+import { RAIZ_REPO, cargarEnv } from './entorno.mjs';
 import { estadoServidores } from './servidores.mjs';
 import { conTiempo } from './tiempo.mjs';
 
@@ -68,11 +69,90 @@ async function eliminar() {
     }).finally(() => fs.rmSync(RUTA_CONFIG, { force: true }));
 }
 
-const ORDENES = { crear, migrar, estado: () => conAdmin(informar), eliminar },
+async function restos() {
+    cargarEnv();
+    const protegidos = usuariosProtegidos();
+
+    await conAdmin(async (admin) => {
+        if (!(await existe(admin))) throw new Error(`la réplica no existe: usa crear (${BASE})`);
+        await admin.query('USE ' + mysql.escapeId(BASE));
+
+        const [tablasEsquema] = await admin.query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'", [BASE]);
+        const tablasPresentes = new Set(tablasEsquema.map((t) => t.TABLE_NAME));
+
+        const tablas = [
+            { entidad: 'recibos', tabla: 'recibos', sql: "SELECT id, concepto AS nombre FROM recibos WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'anticipos', tabla: 'anticipos', sql: "SELECT id, concepto AS nombre FROM anticipos WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'ahorros', tabla: 'ahorros', sql: "SELECT id, concepto AS nombre FROM ahorros WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'cuentas', tabla: 'cuentas', sql: "SELECT id, nombre FROM cuentas WHERE LOWER(nombre) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'categorias', tabla: 'categorias', sql: "SELECT id, nombre FROM categorias WHERE LOWER(nombre) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'presupuestos', tabla: 'presupuestos', sql: "SELECT id, concepto AS nombre FROM presupuestos WHERE LOWER(concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { entidad: 'usuarios', tabla: 'users', sql: "SELECT id, username AS nombre, email FROM users WHERE LOWER(username) LIKE 'e2e\\_%' ESCAPE '\\\\' OR LOWER(email) LIKE '%@e2e.invalid'" }
+        ].filter((t) => tablasPresentes.has(t.tabla));
+
+        const conocidos = [];
+        const desconocidos = [];
+        const presentesProtegidos = new Set();
+
+        for (const { entidad, sql } of tablas) {
+            const [filas] = await admin.query(sql);
+
+            for (const fila of filas) {
+                const clase = clasificarNombre(entidad, fila.nombre, protegidos, fila.email);
+
+                if (clase === 'protegido') {
+                    presentesProtegidos.add(String(fila.nombre).trim().toLowerCase());
+                } else if (clase === 'conocido') {
+                    conocidos.push({ entidad, id: fila.id, nombre: fila.nombre });
+                } else if (clase === 'desconocido') {
+                    desconocidos.push({ entidad, id: fila.id, nombre: fila.nombre });
+                }
+            }
+        }
+
+        const hijosDef = [
+            { tabla: 'fechas_cargo', padre: 'recibos', sql: "SELECT COUNT(*) AS total FROM fechas_cargo fc JOIN recibos r ON r.id = fc.recibo_id WHERE LOWER(r.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { tabla: 'anticipos_pagos', padre: 'anticipos', sql: "SELECT COUNT(*) AS total FROM anticipos_pagos ap JOIN anticipos a ON a.id = ap.anticipo_id WHERE LOWER(a.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { tabla: 'ahorros_movimientos', padre: 'ahorros', sql: "SELECT COUNT(*) AS total FROM ahorros_movimientos am JOIN ahorros a ON a.id = am.ahorro_id WHERE LOWER(a.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { tabla: 'presupuesto_periodos', padre: 'presupuestos', sql: "SELECT COUNT(*) AS total FROM presupuesto_periodos pp JOIN presupuestos p ON p.id = pp.presupuesto_id WHERE LOWER(p.concepto) LIKE 'e2e\\_%' ESCAPE '\\\\'" },
+            { tabla: 'users_style_preferences', padre: 'users', sql: "SELECT COUNT(*) AS total FROM users_style_preferences sp JOIN users u ON u.id = sp.user_id WHERE LOWER(u.username) LIKE 'e2e\\_%' ESCAPE '\\\\'" }
+        ].filter((h) => tablasPresentes.has(h.tabla) && tablasPresentes.has(h.padre));
+
+        const hijosResumen = [];
+        let totalHijos = 0;
+
+        for (const h of hijosDef) {
+            const [[{ total }]] = await admin.query(h.sql);
+            totalHijos += Number(total);
+            hijosResumen.push(`${h.tabla}=${total}`);
+        }
+
+        // Verificar también cuentas protegidas aunque su nombre no empiece por e2e_.
+        const listaProtegidos = [...protegidos];
+        const [filasProt] = await admin.query(`SELECT LOWER(username) AS u FROM users WHERE LOWER(username) IN (${listaProtegidos.map(() => '?').join(',')})`, listaProtegidos);
+
+        for (const f of filasProt) presentesProtegidos.add(f.u);
+
+        const faltanProtegidos = listaProtegidos.filter((u) => !presentesProtegidos.has(u));
+
+        console.log(`[replica] tablas consultadas: ${tablas.map((t) => t.tabla).join(', ')} (+ hijos: ${hijosDef.map((h) => h.tabla).join(', ')})`);
+        console.log(`[replica] restos en ${BASE}: conocidos=${conocidos.length}, desconocidos=${desconocidos.length}, protegidos=${presentesProtegidos.size}/${listaProtegidos.length}`);
+        if (totalHijos > 0) console.log(`[replica] hijos e2e_: ${hijosResumen.join(', ')}`);
+        for (const r of conocidos) console.log(`  [conocido] ${r.entidad}#${r.id} «${r.nombre}»`);
+        for (const r of desconocidos) console.warn(`  [desconocido] ${r.entidad}#${r.id} «${r.nombre}»`);
+        if (faltanProtegidos.length > 0) console.error(`  [falta protegido] ${faltanProtegidos.join(', ')}`);
+
+        if (conocidos.length > 0 || desconocidos.length > 0 || faltanProtegidos.length > 0) {
+            process.exitCode = 1;
+        }
+    });
+}
+
+const ORDENES = { crear, migrar, estado: () => conAdmin(informar), restos, eliminar },
     [orden, argumento] = process.argv.slice(2);
 
 if (!baseDeReplica(BASE) || !Object.hasOwn(ORDENES, orden)) {
-    console.error(`[replica] «${BASE}»: usa crear|migrar nnnn|estado|eliminar y una base que case ^[a-z][a-z0-9_]*_e2e_test$; no se toca nada.`);
+    console.error(`[replica] «${BASE}»: usa crear|migrar nnnn|estado|restos|eliminar y una base que case ^[a-z][a-z0-9_]*_e2e_test$; no se toca nada.`);
     process.exitCode = 1;
 } else {
     await conTiempo('replica ' + orden, () => ORDENES[orden](argumento)).catch((error) => {

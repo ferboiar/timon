@@ -21,38 +21,12 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { abrirAjustes, exigirBaseDePrueba, filtrarPorBuscador, urlDe } from './helpers/timon.mjs';
-
-/** `recibos.concepto`, `ahorros.concepto` y `anticipos.concepto` son `varchar(30)`. */
-const LONGITUD_MAXIMA_CONCEPTO = 30;
-
-const conceptosUsados = new Set();
 
 /** Estado del test en curso, para la limpieza segura de `afterEach`. */
 let estado = {};
-
-const dosDigitos = (numero) => String(numero).padStart(2, '0');
-
-/** Concepto único `<prefijo>_AAAAMMDD_HHMMSS`, sin repetir el segundo. */
-async function conceptoUnico(prefijo) {
-    for (;;) {
-        const ahora = new Date();
-        const fecha = `${ahora.getFullYear()}${dosDigitos(ahora.getMonth() + 1)}${dosDigitos(ahora.getDate())}`;
-        const hora = `${dosDigitos(ahora.getHours())}${dosDigitos(ahora.getMinutes())}${dosDigitos(ahora.getSeconds())}`;
-        const concepto = `${prefijo}_${fecha}_${hora}`;
-
-        if (concepto.length > LONGITUD_MAXIMA_CONCEPTO) {
-            throw new Error(`El concepto E2E «${concepto}» supera ${LONGITUD_MAXIMA_CONCEPTO} caracteres`);
-        }
-
-        if (!conceptosUsados.has(concepto)) {
-            conceptosUsados.add(concepto);
-            return concepto;
-        }
-
-        await new Promise((resolver) => setTimeout(resolver, 1000));
-    }
-}
+const registro = crearRegistro();
 
 /** Tarjeta de periodicidad cuyo título exacto es `titulo`. */
 function tarjeta(page, titulo) {
@@ -257,75 +231,20 @@ async function crearAnticipo(page, { api, concepto }) {
     }
 }
 
-/** Borra por API los datos de prueba que sigan existiendo y devuelve el total de restos. */
-async function limpiarPorApi(page) {
-    if (!estado.api) return 0;
-
-    let restos = 0;
-
-    if (estado.recibo) {
-        const anio = Number(estado.anio ?? new Date().getFullYear());
-        const periodicidad = estado.periodicidad ?? 'anual';
-
-        // El caso de U-13 crea sucesores en años posteriores: se borran del más nuevo al más antiguo
-        // (un recibo con sucesor responde 409 hasta que se borra el sucesor)
-        for (let ejercicio = anio + 2; ejercicio >= anio - 2; ejercicio--) {
-            for (const id of await idsDelRecibo(page, { ...estado, anio: ejercicio, concepto: estado.recibo })) {
-                await peticionApi(page, { metodo: 'DELETE', url: `${estado.api}/api/recibos/${id}?periodicidad=${periodicidad}&permitirPagados=1` });
-            }
-
-            restos += (await idsDelRecibo(page, { ...estado, anio: ejercicio, concepto: estado.recibo })).length;
-        }
-    }
-
-    if (estado.ahorro) {
-        const ahorros = await listado(page, `${estado.api}/api/ahorros`);
-        const ids = ahorros.filter((ahorro) => ahorro.concepto === estado.ahorro).map((ahorro) => ahorro.id);
-
-        if (ids.length > 0) {
-            await peticionApi(page, { metodo: 'DELETE', url: `${estado.api}/api/ahorros`, cuerpo: { savings: ids } });
-        }
-
-        restos += (await listado(page, `${estado.api}/api/ahorros`)).filter((ahorro) => ahorro.concepto === estado.ahorro).length;
-    }
-
-    if (estado.anticipo) {
-        const anticipos = await listado(page, `${estado.api}/api/anticipos`);
-        const ids = anticipos.filter((anticipo) => anticipo.concepto === estado.anticipo).map((anticipo) => anticipo.id);
-
-        if (ids.length > 0) {
-            await peticionApi(page, { metodo: 'DELETE', url: `${estado.api}/api/anticipos`, cuerpo: { advances: ids } });
-        }
-
-        restos += (await listado(page, `${estado.api}/api/anticipos`)).filter((anticipo) => anticipo.concepto === estado.anticipo).length;
-    }
-
-    return restos;
-}
-
 test.describe('O-10 / F-16: el reintento tras un rechazo conserva el formulario', () => {
     test.afterEach(async ({ paginaSesion: page }, testInfo) => {
         if (testInfo.status !== testInfo.expectedStatus) {
             await adjuntarDiagnostico(testInfo, page, 'fallo en el reintento tras un rechazo del servidor (O-10)');
         }
 
-        try {
-            const restos = await limpiarPorApi(page);
-
-            if (restos > 0) {
-                throw new Error(`Quedan ${restos} datos de prueba tras la limpieza`);
-            }
-        } catch (error) {
-            console.warn(`[limpieza] ${estado.ahorro ?? estado.anticipo}: ${error.message}`);
-
-            testInfo.annotations.push({ type: 'limpieza', description: `Revisar los datos de prueba: ${error.message}` });
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test('Ahorros: el 500 no muta la fecha objetivo y el segundo guardado la envía igual', async ({ paginaSesion: page }) => {
         estado = { api: null, anio: null, recibo: null, ahorro: null, anticipo: null };
         estado.api = await abrirAhorros(page);
-        estado.ahorro = await conceptoUnico('e2e_f16_aho');
+        estado.ahorro = await nombre('e2e_f16_aho', LIMITES.ahorros);
+        registro.ahorro(estado.ahorro);
 
         await crearAhorro(page, { api: estado.api, concepto: estado.ahorro });
 
@@ -391,7 +310,8 @@ test.describe('O-10 / F-16: el reintento tras un rechazo conserva el formulario'
     test('Anticipos: el 500 no muta la fecha de inicio y el segundo guardado la envía igual', async ({ paginaSesion: page }) => {
         estado = { api: null, anio: null, recibo: null, ahorro: null, anticipo: null };
         estado.api = await abrirAnticipos(page);
-        estado.anticipo = await conceptoUnico('e2e_f16_ant');
+        estado.anticipo = await nombre('e2e_f16_ant', LIMITES.anticipos);
+        registro.anticipo(estado.anticipo);
 
         await crearAnticipo(page, { api: estado.api, concepto: estado.anticipo });
 
@@ -461,23 +381,15 @@ test.describe('O-10: borrado de un recibo con cargos pagados en pantalla', () =>
             await adjuntarDiagnostico(testInfo, page, 'fallo en el borrado de un recibo con cargos pagados (O-10)');
         }
 
-        try {
-            const restos = await limpiarPorApi(page);
-
-            if (restos > 0) {
-                throw new Error(`Quedan ${restos} datos de prueba tras la limpieza`);
-            }
-        } catch (error) {
-            console.warn(`[limpieza] ${estado.recibo}: ${error.message}`);
-
-            testInfo.annotations.push({ type: 'limpieza', description: `Revisar los datos de prueba: ${error.message}` });
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test('el 409 del servidor se muestra y el recibo no se borra', async ({ paginaSesion: page }) => {
         const ubicacion = await abrirRecibos(page);
+        const concepto = await nombre('e2e_pag_rec', LIMITES.recibos);
 
-        estado = { api: ubicacion.api, anio: ubicacion.anio, recibo: await conceptoUnico('e2e_pag_rec'), ahorro: null, anticipo: null, periodicidad: 'mensual' };
+        registro.recibo(concepto);
+        estado = { api: ubicacion.api, anio: ubicacion.anio, recibo: concepto, ahorro: null, anticipo: null, periodicidad: 'mensual' };
 
         // Recibo mensual agrupado: su fila no lleva fecha, así que el borrado comprueba el recibo completo
         await crearReciboMensualConPagado(page, { ...estado, concepto: estado.recibo });
@@ -517,8 +429,10 @@ test.describe('O-10: borrado de un recibo con cargos pagados en pantalla', () =>
 test.describe('O-10 / U-13: ejecución real desde Ajustes', () => {
     test('la vista previa de hoy habilita Generar ahora y la ejecución responde 200', async ({ paginaSesion: page }) => {
         const ubicacion = await abrirRecibos(page);
+        const concepto = await nombre('e2e_gen_rec', LIMITES.recibos);
 
-        estado = { api: ubicacion.api, anio: ubicacion.anio, recibo: await conceptoUnico('e2e_gen_rec'), ahorro: null, anticipo: null };
+        registro.recibo(concepto);
+        estado = { api: ubicacion.api, anio: ubicacion.anio, recibo: concepto, ahorro: null, anticipo: null };
 
         // S-29: la guarda va antes de escribir nada y lee la base de la API y de #db-database
         await abrirAjustes(page, 'Base de Datos');
@@ -548,9 +462,7 @@ test.describe('O-10 / U-13: ejecución real desde Ajustes', () => {
             expect((await ejecucion).status()).toBe(200);
             await expect(page.getByText(/Recibos generados|Sin altas/)).toBeVisible({ timeout: 30_000 });
         } finally {
-            const restos = await limpiarPorApi(page);
-
-            expect(restos, 'la limpieza debe dejar la réplica como estaba').toBe(0);
+            await registro.limpiar(clienteDePagina(page, estado.api));
         }
     });
 });

@@ -25,45 +25,19 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { filtrarPorBuscador, urlDe } from './helpers/timon.mjs';
 
 /** Prefijos de los datos del caso: con `_AAAAMMDD_HHMMSS` quedan en 26 caracteres. */
 const PREFIJO_CONCEPTO = 'e2e_u27_rec';
 const PREFIJO_CUENTA = 'e2e_u27_cta';
 
-/** `recibos.concepto` es `varchar(30)` (migración 0001_baseline.sql). */
-const LONGITUD_MAXIMA_CONCEPTO = 30;
-
-const conceptosUsados = new Set();
-
 /** Estado del test en curso, para la limpieza segura de `afterEach`. */
 let estado = {};
-
-const dosDigitos = (numero) => String(numero).padStart(2, '0');
+const registro = crearRegistro();
 
 /** Capitalización que fija DC-31 (la misma que aplican Cuentas y ListBills). */
 const capitalizado = (texto) => texto.charAt(0).toUpperCase() + texto.slice(1);
-
-/** Concepto único `<prefijo>_AAAAMMDD_HHMMSS`, sin repetir el segundo. */
-async function conceptoUnico(prefijo) {
-    for (;;) {
-        const ahora = new Date();
-        const fecha = `${ahora.getFullYear()}${dosDigitos(ahora.getMonth() + 1)}${dosDigitos(ahora.getDate())}`;
-        const hora = `${dosDigitos(ahora.getHours())}${dosDigitos(ahora.getMinutes())}${dosDigitos(ahora.getSeconds())}`;
-        const concepto = `${prefijo}_${fecha}_${hora}`;
-
-        if (concepto.length > LONGITUD_MAXIMA_CONCEPTO) {
-            throw new Error(`El concepto E2E «${concepto}» supera ${LONGITUD_MAXIMA_CONCEPTO} caracteres`);
-        }
-
-        if (!conceptosUsados.has(concepto)) {
-            conceptosUsados.add(concepto);
-            return concepto;
-        }
-
-        await new Promise((resolver) => setTimeout(resolver, 1000));
-    }
-}
 
 /** Tarjeta cuyo título exacto es `titulo` (Anuales, Trimestrales, Bimestrales, Mensuales e Inactivos). */
 function tarjeta(page, titulo) {
@@ -165,11 +139,6 @@ async function recargarRecibos(page) {
     }
 }
 
-/** Ids de los recibos anuales de un concepto en el año del caso (el listado trae una fila por fecha de cargo). */
-async function idsDeLosRecibos(page, { api, anio, concepto }) {
-    return [...new Set((await listado(page, urlRecibos(api, anio))).filter((fila) => fila.concepto === concepto).map((fila) => fila.id))];
-}
-
 /**
  * Crea un recibo anual de prueba por API. Con `activo` en 0 el único cargo nace desactivado, así que
  * el recibo sale en la tarjeta «Inactivos» (`GET /api/recibos?activo=0`).
@@ -219,35 +188,6 @@ async function crearCuenta(page, { api, nombre }) {
     return cuenta.id;
 }
 
-/** Borra por API los datos de prueba que sigan existiendo y devuelve el total de restos. */
-async function limpiarPorApi(page) {
-    if (!estado.api) return 0;
-
-    for (const concepto of estado.conceptos) {
-        for (const id of await idsDeLosRecibos(page, { ...estado, concepto })) {
-            await peticionApi(page, { metodo: 'DELETE', url: `${estado.api}/api/recibos/${id}?periodicidad=anual` });
-        }
-    }
-
-    let restos = 0;
-
-    for (const concepto of estado.conceptos) {
-        restos += (await idsDeLosRecibos(page, { ...estado, concepto })).length;
-    }
-
-    if (estado.cuenta) {
-        const sobrantes = (await listado(page, `${estado.api}/api/cuentas`)).filter((cuenta) => cuenta.nombre === estado.cuenta).map((cuenta) => cuenta.id);
-
-        if (sobrantes.length > 0) {
-            await peticionApi(page, { metodo: 'DELETE', url: `${estado.api}/api/cuentas`, cuerpo: { accounts: sobrantes } });
-        }
-
-        restos += (await listado(page, `${estado.api}/api/cuentas`)).filter((cuenta) => cuenta.nombre === estado.cuenta).length;
-    }
-
-    return restos;
-}
-
 /**
  * Fila del concepto en la tarjeta «Inactivos», que no tiene buscador y pagina de 8 en 8 (U-29).
  * Recorre las páginas hasta encontrarla y se apoya en el informe del paginador para no leer dos
@@ -278,7 +218,9 @@ async function filaInactivaPorConcepto(page, concepto) {
 
 test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
     test.beforeEach(async () => {
-        estado = { api: null, anio: null, conceptos: [await conceptoUnico(PREFIJO_CONCEPTO), await conceptoUnico(PREFIJO_CONCEPTO)], cuenta: null };
+        const conceptos = [await nombre(PREFIJO_CONCEPTO, LIMITES.recibos), await nombre(PREFIJO_CONCEPTO, LIMITES.recibos)];
+        for (const c of conceptos) registro.recibo(c);
+        estado = { api: null, anio: null, conceptos, cuenta: null };
     });
 
     test.afterEach(async ({ paginaSesion: page }, testInfo) => {
@@ -286,17 +228,7 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
             await adjuntarDiagnostico(testInfo, page, 'fallo en la carga o la capitalización de Recibos (U-27, U-29)');
         }
 
-        try {
-            const restos = await limpiarPorApi(page);
-
-            if (restos > 0) {
-                throw new Error(`Quedan ${restos} datos de prueba tras la limpieza`);
-            }
-        } catch (error) {
-            console.warn(`[limpieza] ${estado.conceptos.join(', ')}: ${error.message}`);
-
-            testInfo.annotations.push({ type: 'limpieza', description: `Revisar los datos de prueba: ${error.message}` });
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test('un fallo de la carga inicial avisa con Error y deja las tarjetas vacías (U-27)', async ({ paginaSesion: page }) => {
@@ -377,7 +309,8 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
     test('el concepto se capitaliza en la tarjeta, en inactivos y en el desplegable de cuentas (U-29)', async ({ paginaSesion: page }) => {
         const [activo, inactivo] = estado.conceptos;
 
-        estado.cuenta = await conceptoUnico(PREFIJO_CUENTA);
+        estado.cuenta = await nombre(PREFIJO_CUENTA, LIMITES.cuentas);
+        registro.cuenta(estado.cuenta);
 
         Object.assign(estado, await abrirRecibos(page));
 

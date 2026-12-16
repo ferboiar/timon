@@ -21,41 +21,15 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { urlDe } from './helpers/timon.mjs';
 
 /** Prefijo de los datos del caso: con `_AAAAMMDD_HHMMSS` queda en 27 caracteres. */
 const PREFIJO = 'e2e_f39_ant';
 
-/** `anticipos.concepto` es `varchar(30)`. */
-const LONGITUD_MAXIMA_CONCEPTO = 30;
-
-const conceptosUsados = new Set();
-
 /** Estado del test en curso, para la limpieza segura de `afterEach`. */
 let estado = {};
-
-const dosDigitos = (numero) => String(numero).padStart(2, '0');
-
-/** Concepto único `<prefijo>_AAAAMMDD_HHMMSS`, sin repetir el segundo. */
-async function conceptoUnico(prefijo) {
-    for (;;) {
-        const ahora = new Date();
-        const fecha = `${ahora.getFullYear()}${dosDigitos(ahora.getMonth() + 1)}${dosDigitos(ahora.getDate())}`;
-        const hora = `${dosDigitos(ahora.getHours())}${dosDigitos(ahora.getMinutes())}${dosDigitos(ahora.getSeconds())}`;
-        const concepto = `${prefijo}_${fecha}_${hora}`;
-
-        if (concepto.length > LONGITUD_MAXIMA_CONCEPTO) {
-            throw new Error(`El concepto E2E «${concepto}» supera ${LONGITUD_MAXIMA_CONCEPTO} caracteres`);
-        }
-
-        if (!conceptosUsados.has(concepto)) {
-            conceptosUsados.add(concepto);
-            return concepto;
-        }
-
-        await new Promise((resolver) => setTimeout(resolver, 1000));
-    }
-}
+const registro = crearRegistro();
 
 /** Petición a la API desde el navegador; nunca desde el contenedor. */
 async function peticionApi(page, { metodo, url, cuerpo = null }) {
@@ -198,25 +172,6 @@ async function crearAnticipo(page, { api, concepto, cuentaId, conPago = false })
     return anticipo.id;
 }
 
-/** Borra por API los anticipos de prueba que sigan existiendo y devuelve el total de restos. */
-async function limpiarPorApi(page) {
-    if (!estado.api) return 0;
-
-    let restos = 0;
-
-    for (const concepto of estado.conceptos ?? []) {
-        const ids = await idsDeConcepto(page, { api: estado.api, concepto });
-
-        if (ids.length > 0) {
-            await peticionApi(page, { metodo: 'DELETE', url: `${estado.api}/api/anticipos`, cuerpo: { advances: ids } });
-        }
-
-        restos += (await idsDeConcepto(page, { api: estado.api, concepto })).length;
-    }
-
-    return restos;
-}
-
 /** Diálogo de confirmación del borrado múltiple. */
 function dialogoBorradoMultiple(page) {
     return page.getByRole('dialog', { name: 'Confirmar' }).filter({ hasText: 'anticipos seleccionados' });
@@ -238,7 +193,9 @@ async function recargarYEsperarFilas(page, conceptos) {
 
 test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
     test.beforeEach(async ({ paginaSesion: page }) => {
-        estado = { api: null, cuentaId: null, conceptos: [await conceptoUnico(PREFIJO), await conceptoUnico(PREFIJO)] };
+        const conceptos = [await nombre(PREFIJO, LIMITES.anticipos), await nombre(PREFIJO, LIMITES.anticipos)];
+        for (const c of conceptos) registro.anticipo(c);
+        estado = { api: null, cuentaId: null, conceptos };
         estado.api = await abrirAnticipos(page);
 
         const cuentas = await listado(page, `${estado.api}/api/cuentas`);
@@ -253,17 +210,7 @@ test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
             await adjuntarDiagnostico(testInfo, page, 'fallo en el borrado múltiple de anticipos (F-39)');
         }
 
-        try {
-            const restos = await limpiarPorApi(page);
-
-            if (restos > 0) {
-                throw new Error(`Quedan ${restos} anticipos de prueba tras la limpieza`);
-            }
-        } catch (error) {
-            console.warn(`[limpieza] ${estado.conceptos?.join(', ')}: ${error.message}`);
-
-            testInfo.annotations.push({ type: 'limpieza', description: `Revisar los anticipos de prueba: ${error.message}` });
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test('cancelar conserva las filas y confirmar borra los dos anticipos', async ({ paginaSesion: page }) => {

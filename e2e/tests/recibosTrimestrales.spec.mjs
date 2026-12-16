@@ -30,6 +30,7 @@
 import { test, expect } from './fixtures.mjs';
 import { filtrarPorBuscador } from './helpers/timon.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { urlDe } from './helpers/timon.mjs';
 
 /** Formatos exactos de los datos que crea este spec. */
@@ -37,36 +38,9 @@ const PATRON_TRIMESTRAL = /^e2e_trimestral_\d{8}_\d{6}$/;
 const PATRON_BIMESTRAL = /^e2e_bimestral_\d{8}_\d{6}$/;
 const PATRON_RECHAZADO = /^e2e_rechazado_\d{8}_\d{6}$/;
 
-/** `recibos.concepto` es `varchar(30)`. */
-const LONGITUD_MAXIMA_CONCEPTO = 30;
-
-const conceptosUsados = new Set();
-
 /** Estado del test en curso, para la limpieza segura de `afterEach`. */
 let estado = {};
-
-const dosDigitos = (numero) => String(numero).padStart(2, '0');
-
-/** Concepto único `<prefijo>_AAAAMMDD_HHMMSS`, sin repetir el segundo. */
-async function conceptoUnico(prefijo) {
-    for (;;) {
-        const ahora = new Date();
-        const fecha = `${ahora.getFullYear()}${dosDigitos(ahora.getMonth() + 1)}${dosDigitos(ahora.getDate())}`;
-        const hora = `${dosDigitos(ahora.getHours())}${dosDigitos(ahora.getMinutes())}${dosDigitos(ahora.getSeconds())}`;
-        const concepto = `${prefijo}_${fecha}_${hora}`;
-
-        if (concepto.length > LONGITUD_MAXIMA_CONCEPTO) {
-            throw new Error(`El concepto E2E «${concepto}» supera ${LONGITUD_MAXIMA_CONCEPTO} caracteres`);
-        }
-
-        if (!conceptosUsados.has(concepto)) {
-            conceptosUsados.add(concepto);
-            return concepto;
-        }
-
-        await new Promise((resolver) => setTimeout(resolver, 1000));
-    }
-}
+const registro = crearRegistro();
 
 /** Tarjeta de periodicidad cuyo título exacto es `titulo`. */
 function tarjeta(page, titulo) {
@@ -269,44 +243,18 @@ async function crearRecibo(page, { api, anio, concepto, periodicidad }) {
     return ids[0];
 }
 
-/**
- * Borra por API los recibos de prueba que sigan existiendo y devuelve el total de restos.
- * Solo actúa sobre los conceptos que este test ha creado.
- */
-async function limpiarPorApi(page) {
-    if (!estado.api || !estado.anio) return 0;
-
-    const pendientes = [];
-
-    if (estado.trimestral) pendientes.push({ concepto: estado.trimestral, periodicidad: 'trimestral' });
-    if (estado.bimestral) pendientes.push({ concepto: estado.bimestral, periodicidad: 'bimestral' });
-    if (estado.rechazado) pendientes.push({ concepto: estado.rechazado, periodicidad: 'anual' });
-
-    for (const { concepto, periodicidad } of pendientes) {
-        const ids = await idsDelConcepto(page, { ...estado, concepto, periodicidad });
-
-        for (const id of ids) {
-            await peticionApi(page, { metodo: 'DELETE', url: `${estado.api}/api/recibos/${id}?periodicidad=${periodicidad}` });
-        }
-    }
-
-    let restos = 0;
-
-    for (const { concepto, periodicidad } of pendientes) {
-        restos += (await idsDelConcepto(page, { ...estado, concepto, periodicidad })).length;
-    }
-
-    return restos;
-}
-
 test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
     test.beforeEach(async ({ paginaSesion: page }) => {
+        const trimestral = await nombre('e2e_trimestral', LIMITES.recibos);
+        const rechazado = await nombre('e2e_rechazado', LIMITES.recibos);
+        registro.recibo(trimestral);
+        registro.recibo(rechazado);
         estado = {
             api: null,
             anio: null,
-            trimestral: await conceptoUnico('e2e_trimestral'),
+            trimestral,
             bimestral: null,
-            rechazado: await conceptoUnico('e2e_rechazado')
+            rechazado
         };
 
         expect(estado.trimestral).toMatch(PATRON_TRIMESTRAL);
@@ -325,17 +273,7 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
             await adjuntarDiagnostico(testInfo, page, 'fallo en la prueba de trimestrales (U-15)');
         }
 
-        try {
-            const restos = await limpiarPorApi(page);
-
-            if (restos > 0) {
-                throw new Error(`Quedan ${restos} recibos de prueba tras la limpieza`);
-            }
-        } catch (error) {
-            console.warn(`[limpieza] ${estado.trimestral}: ${error.message}`);
-
-            testInfo.annotations.push({ type: 'limpieza', description: `Revisar los recibos de prueba: ${error.message}` });
-        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
     });
 
     test('la selección de trimestrales es propia y el diálogo muestra y borra el concepto', async ({ paginaSesion: page }) => {
@@ -355,7 +293,8 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
 
         // F-30 se demuestra siempre con un recibo bimestral propio: no depende de que el año tenga
         // bimestrales reales. Se filtra por su concepto para que la paginación de la tarjeta no influya.
-        estado.bimestral = await conceptoUnico('e2e_bimestral');
+        estado.bimestral = await nombre('e2e_bimestral', LIMITES.recibos);
+        registro.recibo(estado.bimestral);
         expect(estado.bimestral).toMatch(PATRON_BIMESTRAL);
 
         await crearRecibo(page, { ...estado, concepto: estado.bimestral, periodicidad: 'bimestral' });
