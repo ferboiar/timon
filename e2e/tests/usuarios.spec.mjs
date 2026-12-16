@@ -20,7 +20,7 @@ import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { origenApi } from './helpers/api.mjs';
 import { LIMITES, clasificarNombre, clienteDePagina, contrasenaDeUsuario, crearRegistro, emailDeUsuario, nombre as nombreE2E, usuariosProtegidos } from './helpers/datos.mjs';
-import { abrirAjustes, cerrarDialogoUsuario, crearUsuario, dialogoUsuario, filaUsuario } from './helpers/timon.mjs';
+import { abrirAjustes, cerrarDialogoUsuario, crearUsuario, dialogoUsuario, eliminarUsuario, filaUsuario } from './helpers/timon.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -42,7 +42,18 @@ test.describe('Usuarios: mensajes de error (F-48)', () => {
 
     test.afterAll(async ({ paginaSesion: page }) => {
         if (nombre) {
-            await registro.limpiar(clienteDePagina(page, await origenApi(page)));
+            let errorUi = null;
+            try {
+                const respuesta = await eliminarUsuario(page, nombre);
+                expect(respuesta).not.toBeNull();
+                expect(respuesta.status()).toBe(200);
+                await expect(filaUsuario(page, nombre)).toHaveCount(0);
+            } catch (error) {
+                errorUi = error;
+            } finally {
+                await registro.limpiar(clienteDePagina(page, await origenApi(page)));
+            }
+            if (errorUi) throw errorUi;
         }
 
         if (huerfanos.length > 0) {

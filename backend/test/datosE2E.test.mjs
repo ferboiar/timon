@@ -240,4 +240,12 @@ describe('datos.mjs: barrido y registro con invariante por desaparición (F6)', 
 
         await assert.rejects(() => reg.limpiar(pedir, { env: envBase() }), /Quedan 1 resto\(s\) tras la limpieza/);
     });
+
+    test('crearRegistro().limpiar falla de forma explícita si GET devuelve 200 con datos null (HTML)', async () => {
+        const reg = crearRegistro();
+        reg.usuario('e2e_usr_test_20260101_000001');
+        const pedir = async () => ({ status: 200, datos: null });
+
+        await assert.rejects(() => reg.limpiar(pedir, { env: envBase() }), /GET \/api\/users respondió 200/);
+    });
 });
