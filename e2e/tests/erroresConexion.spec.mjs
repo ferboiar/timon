@@ -56,7 +56,7 @@ test.describe('Base de Datos: errores de conexión (F-48)', () => {
         await page.locator('#db-user').fill('e2e_usuario_inexistente');
         await page.locator('#db-database').fill('e2e_base_inexistente');
 
-        const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db-config/test') && r.request().method() === 'POST', { timeout: 30_000 }), page.getByRole('button', { name: 'Probar' }).click()]);
+        const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db-config/test') && r.request().method() === 'POST'), page.getByRole('button', { name: 'Probar' }).click()]);
 
         expect(respuesta.status()).toBe(400);
 

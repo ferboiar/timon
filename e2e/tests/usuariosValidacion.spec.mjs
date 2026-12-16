@@ -16,8 +16,6 @@ import { abrirFila } from './helpers/ui.mjs';
 const estado = { api: null, nombre: null };
 const registro = crearRegistro();
 
-test.describe.configure({ timeout: 180_000, mode: 'serial' });
-
 test.describe('Validación de usuarios (F-42, DC-51)', () => {
     test.beforeAll(async ({ paginaSesion: page }) => {
         estado.api = await origenApi(page);
@@ -65,8 +63,8 @@ test.describe('Validación de usuarios (F-42, DC-51)', () => {
         registro.usuario(nombre);
 
         try {
-            await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-            await expect(page.getByRole('tab').first()).toBeVisible({ timeout: 30_000 });
+            await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded' });
+            await expect(page.getByRole('tab').first()).toBeVisible();
             await irAPestana(page, 'Usuarios');
 
             const fila = filaUsuario(page, nombre);
@@ -78,7 +76,7 @@ test.describe('Validación de usuarios (F-42, DC-51)', () => {
 
             await dialogo.locator('#email').fill(nuevoEmail);
 
-            const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/users') && r.request().method() === 'PUT', { timeout: 30_000 }), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
+            const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/users') && r.request().method() === 'PUT'), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
 
             expect(respuesta.status()).toBe(200);
             await expect(dialogo).toBeHidden();

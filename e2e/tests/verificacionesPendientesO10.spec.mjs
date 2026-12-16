@@ -146,12 +146,12 @@ test.describe('O-10 / F-16: el reintento tras un rechazo conserva el formulario'
 
         await crearAhorro(page, { api: estado.api, concepto: estado.ahorro });
 
-        await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.reload({ waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
         const filaAhorro = fila(page, estado.ahorro);
 
-        await expect(filaAhorro).toBeVisible({ timeout: 20_000 });
+        await expect(filaAhorro).toBeVisible();
         const dialogo = await abrirFila(filaAhorro, { page, titulo: 'Detalle del ahorro' });
         await dialogo.locator('#descripcion').fill('reintento O-10');
 
@@ -175,23 +175,23 @@ test.describe('O-10 / F-16: el reintento tras un rechazo conserva el formulario'
         await page.route(/\/api\/ahorros$/, observarGuardado);
 
         try {
-            const rechazo = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()), { timeout: 30_000 });
+            const rechazo = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()));
 
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
             expect((await rechazo).status()).toBe(500);
-            await expect(page.getByText(/Fallo simulado del servidor/)).toBeVisible({ timeout: 10_000 });
+            await expect(page.getByText(/Fallo simulado del servidor/)).toBeVisible();
             await expect(dialogo).toBeVisible();
 
             // F-16: el formulario no se mutó; la fecha sigue en el control
             await expect(dialogo.locator('#fecha_objetivo input')).toHaveValue('31/01/2027');
 
-            const exito = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()), { timeout: 30_000 });
+            const exito = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()));
 
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
             expect((await exito).status()).toBe(201);
-            await expect(dialogo).toBeHidden({ timeout: 20_000 });
+            await expect(dialogo).toBeHidden();
 
             expect(cuerpos).toHaveLength(2);
             expect(cuerpos[1].fecha_objetivo).toBe('2027-01-31');
@@ -209,12 +209,12 @@ test.describe('O-10 / F-16: el reintento tras un rechazo conserva el formulario'
 
         await crearAnticipo(page, { api: estado.api, concepto: estado.anticipo });
 
-        await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.reload({ waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
         const filaAnticipo = fila(page, estado.anticipo);
 
-        await expect(filaAnticipo).toBeVisible({ timeout: 20_000 });
+        await expect(filaAnticipo).toBeVisible();
         const dialogo = await abrirFila(filaAnticipo, { page, titulo: 'Detalle del anticipo' });
         await dialogo.locator('#descripcion').fill('reintento O-10');
 
@@ -238,23 +238,23 @@ test.describe('O-10 / F-16: el reintento tras un rechazo conserva el formulario'
         await page.route(/\/api\/anticipos$/, observarGuardado);
 
         try {
-            const rechazo = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/anticipos$/.test(r.url()), { timeout: 30_000 });
+            const rechazo = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/anticipos$/.test(r.url()));
 
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
             expect((await rechazo).status()).toBe(500);
-            await expect(page.getByText(/Fallo simulado del servidor/)).toBeVisible({ timeout: 10_000 });
+            await expect(page.getByText(/Fallo simulado del servidor/)).toBeVisible();
             await expect(dialogo).toBeVisible();
 
             // F-16: el formulario no se mutó; las fechas siguen en sus controles
             await expect(dialogo.locator('#fecha_inicio input')).toHaveValue('31/01/2027');
 
-            const exito = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/anticipos$/.test(r.url()), { timeout: 30_000 });
+            const exito = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/anticipos$/.test(r.url()));
 
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
             expect((await exito).status()).toBe(201);
-            await expect(dialogo).toBeHidden({ timeout: 20_000 });
+            await expect(dialogo).toBeHidden();
 
             expect(cuerpos).toHaveLength(2);
             expect(cuerpos[1].fecha_inicio).toBe('2027-01-31');
@@ -284,7 +284,7 @@ test.describe('O-10: borrado de un recibo con cargos pagados en pantalla', () =>
         // Recibo mensual agrupado: su fila no lleva fecha, así que el borrado comprueba el recibo completo
         await crearReciboMensualConPagado(page, { ...estado, concepto: estado.recibo });
 
-        await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.reload({ waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
         const tarjetaMensual = tarjeta(page, 'Mensuales');
@@ -293,19 +293,19 @@ test.describe('O-10: borrado de un recibo con cargos pagados en pantalla', () =>
 
         const filaRecibo = filas(tarjetaMensual, { conBorrado: true }).filter({ hasText: estado.recibo }).first();
 
-        await expect(filaRecibo).toBeVisible({ timeout: 20_000 });
+        await expect(filaRecibo).toBeVisible();
         await filaRecibo.locator('button:has(.pi-trash)').first().click();
 
         const dialogo = dialogoConfirmar(page, estado.recibo);
 
         await expect(dialogo).toBeVisible();
 
-        const borrado = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/api/recibos/'), { timeout: 30_000 });
+        const borrado = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/api/recibos/'));
 
         await dialogo.getByRole('button', { name: 'Sí' }).click();
 
         expect((await borrado).status()).toBe(409);
-        await expect(page.getByText(/Error al eliminar el recibo: No se puede borrar un recibo con cargos pagados\./)).toBeVisible({ timeout: 10_000 });
+        await expect(page.getByText(/Error al eliminar el recibo: No se puede borrar un recibo con cargos pagados\./)).toBeVisible();
         // Ante el error la pantalla no cierra el diálogo: se comprueba y se cancela
         await expect(dialogo).toBeVisible();
         await dialogo.getByRole('button', { name: 'No' }).click();
@@ -332,13 +332,13 @@ test.describe('O-10 / U-13: ejecución real desde Ajustes', () => {
         await crearReciboAnual(page, { ...estado, concepto: estado.recibo, fechaInicial: `${Number(estado.anio) - 2}-01-15` });
 
         try {
-            await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded' });
             await page.getByRole('tab', { name: 'Administrar recibos' }).click();
             await page.getByRole('button', { name: 'Vista previa de hoy' }).click();
 
             const generar = page.getByRole('button', { name: 'Generar ahora' });
 
-            await expect(generar).toBeEnabled({ timeout: 30_000 });
+            await expect(generar).toBeEnabled();
             await generar.click();
 
             const dialogo = dialogoConfirmar(page, 'vista previa');
@@ -350,7 +350,7 @@ test.describe('O-10 / U-13: ejecución real desde Ajustes', () => {
             await dialogo.getByRole('button', { name: 'Sí' }).click();
 
             expect((await ejecucion).status()).toBe(200);
-            await expect(page.getByText(/Recibos generados|Sin altas/)).toBeVisible({ timeout: 30_000 });
+            await expect(page.getByText(/Recibos generados|Sin altas/)).toBeVisible();
         } finally {
             await registro.limpiar(clienteDePagina(page, estado.api));
         }

@@ -9,9 +9,7 @@ import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { credenciales, urlDe } from './helpers/timon.mjs';
 import { credencialesDeRol } from '../scripts/entorno.mjs';
 
-test.describe.serial('Autorización en servidor (S-01, S-06, S-12, DC-48)', () => {
-    test.describe.configure({ timeout: 300_000 });
-
+test.describe('Autorización en servidor (S-01, S-06, S-12, DC-48)', () => {
     test.afterEach(async ({ paginaSesion: page }, testInfo) => {
         if (testInfo.status !== testInfo.expectedStatus) {
             await adjuntarDiagnostico(testInfo, page, 'fallo en la autorización (S-01, S-06, S-12)');
@@ -20,13 +18,13 @@ test.describe.serial('Autorización en servidor (S-01, S-06, S-12, DC-48)', () =
 
     test('las rutas de documentación exigen administrador y /manual queda libre', async ({ conexion }) => {
         await conPerfil(conexion, 'USER_A', async (page) => {
-            await page.goto(urlDe('/tech-docs'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-            await expect(page).toHaveURL(/\/auth\/access$/, { timeout: 20_000 });
+            await page.goto(urlDe('/tech-docs'), { waitUntil: 'domcontentloaded' });
+            await expect(page).toHaveURL(/\/auth\/access$/);
 
-            await page.goto(urlDe('/documentation'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-            await expect(page).toHaveURL(/\/auth\/access$/, { timeout: 20_000 });
+            await page.goto(urlDe('/documentation'), { waitUntil: 'domcontentloaded' });
+            await expect(page).toHaveURL(/\/auth\/access$/);
 
-            await page.goto(urlDe('/manual'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await page.goto(urlDe('/manual'), { waitUntil: 'domcontentloaded' });
             await expect(page).not.toHaveURL(/\/auth\/access$/);
         });
     });
@@ -34,8 +32,8 @@ test.describe.serial('Autorización en servidor (S-01, S-06, S-12, DC-48)', () =
     test('pestañas de Ajustes: admin ve Usuarios y Base de Datos, limited no, y el pie muestra el usuario', async ({ paginaSesion: pageAdmin, sesiones }) => {
         const inicioAdmin = Date.now();
 
-        await pageAdmin.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(pageAdmin.getByRole('tab').first()).toBeVisible({ timeout: 20_000 });
+        await pageAdmin.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded' });
+        await expect(pageAdmin.getByRole('tab').first()).toBeVisible();
 
         const admin = credenciales();
 
@@ -50,8 +48,8 @@ test.describe.serial('Autorización en servidor (S-01, S-06, S-12, DC-48)', () =
         const { pagina } = await sesiones.nueva('LIMITED');
         const login = Date.now();
 
-        await pagina.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(pagina.getByRole('tab').first()).toBeVisible({ timeout: 20_000 });
+        await pagina.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded' });
+        await expect(pagina.getByRole('tab').first()).toBeVisible();
         await expect(pagina.getByRole('tab', { name: 'Usuarios', exact: true })).toHaveCount(0);
         await expect(pagina.getByRole('tab', { name: 'Base de Datos', exact: true })).toHaveCount(0);
         await expect(pagina.locator('.layout-footer')).toContainText('logged in as');

@@ -60,7 +60,7 @@ test.describe('Base de Datos: configuración de la conexión (S-02, S-03, DC-06)
         await abrirAjustes(page, 'Base de Datos');
 
         for (const campo of ['#db-host', '#db-port', '#db-user', '#db-database']) {
-            await expect(page.locator(campo)).not.toHaveValue('', { timeout: 15_000 });
+            await expect(page.locator(campo)).not.toHaveValue('');
         }
 
         await expect(page.locator('#db-password input')).toHaveValue('');
@@ -88,7 +88,7 @@ test.describe('Base de Datos: configuración de la conexión (S-02, S-03, DC-06)
         await abrirAjustes(page, 'Base de Datos');
 
         await page.locator('label[for="db-maint-user"] i.pi-question-circle').hover();
-        await expect(page.locator('.p-tooltip')).toContainText(TOOLTIP_MANTENIMIENTO, { timeout: 10_000 });
+        await expect(page.locator('.p-tooltip')).toContainText(TOOLTIP_MANTENIMIENTO);
     });
 
     test('k) dos columnas, cajas de 20rem y una sola columna en pantalla pequeña', async ({ paginaSesion: page, conexion }) => {
@@ -163,7 +163,7 @@ test.describe('Base de Datos: configuración de la conexión (S-02, S-03, DC-06)
 
 /** Guarda la configuración y espera la respuesta del servidor. */
 async function guardarConfiguracion(page) {
-    const respuesta = page.waitForResponse((r) => r.url().includes('/api/db-config') && r.request().method() === 'PUT', { timeout: 60_000 });
+    const respuesta = page.waitForResponse((r) => r.url().includes('/api/db-config') && r.request().method() === 'PUT');
 
     await page.getByRole('button', { name: 'Guardar' }).click();
     await confirmar(page);
@@ -208,7 +208,7 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
         await irAPestana(page, 'Base de Datos');
         await expect(page.locator('#db-password input')).toHaveValue('');
 
-        const [prueba] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db-config/test'), { timeout: 60_000 }), page.getByRole('button', { name: 'Probar' }).click()]);
+        const [prueba] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db-config/test')), page.getByRole('button', { name: 'Probar' }).click()]);
 
         expect(prueba.status()).toBe(200);
     });
@@ -236,7 +236,7 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
         volcado = { name: 'volcado.sql', mimeType: 'application/sql', buffer: cuerpo };
 
         // El volcado temporal del servidor se borra al terminar de enviarlo
-        await expect.poll(() => temporalesDeBase(), { timeout: 15_000 }).toEqual([]);
+        await expect.poll(() => temporalesDeBase()).toEqual([]);
     });
 
     test('d) un fichero de más de 100 MB responde 413 con el mensaje del servidor', async ({ paginaSesion: page }) => {
@@ -277,7 +277,7 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
             await page.locator('input[type="file"]').setInputFiles({ name: 'pequeno.sql', mimeType: 'application/sql', buffer: Buffer.from('no es un volcado') });
             await confirmar(page);
 
-            await expect(aviso(page, MENSAJE_413)).toBeVisible({ timeout: 30_000 });
+            await expect(aviso(page, MENSAJE_413)).toBeVisible();
         } finally {
             await page.unroute('**/api/db/restore');
         }
@@ -330,7 +330,7 @@ test.describe('Base de Datos: CA TLS y usuario de mantenimiento', () => {
     test('g2) sin CA la conexión vuelve a no verificar el certificado y el aviso queda en el log', async ({ paginaSesion: page }) => {
         await abrirAjustes(page, 'Base de Datos');
 
-        const [prueba] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db-config/test'), { timeout: 60_000 }), page.getByRole('button', { name: 'Probar' }).click()]);
+        const [prueba] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db-config/test')), page.getByRole('button', { name: 'Probar' }).click()]);
 
         expect(prueba.status()).toBe(200);
 

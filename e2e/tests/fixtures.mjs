@@ -122,7 +122,7 @@ export async function conPerfil(conexion, clave, funcion, opciones = {}) {
     const page = await contexto.newPage();
 
     if (page.url() === 'about:blank') {
-        await page.goto('/favicon.ico', { waitUntil: 'commit', timeout: 45_000 });
+        await page.goto('/favicon.ico', { waitUntil: 'commit' });
 
         let token = null;
 
@@ -132,7 +132,7 @@ export async function conPerfil(conexion, clave, funcion, opciones = {}) {
             // Un documento de imagen puede no exponer localStorage; se usa la página de la app.
         }
 
-        if (!token) await page.goto('/pages/notfound', { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        if (!token) await page.goto('/pages/notfound', { waitUntil: 'domcontentloaded' });
     }
 
     try {

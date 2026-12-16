@@ -136,9 +136,7 @@ function observarPost(page, ruta) {
     return respuestas;
 }
 
-test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18)', () => {
-    test.describe.configure({ timeout: 180_000 });
-
+test.describe('Autorización en subrecursos y permisos mixtos (S-18, U-18)', () => {
     test.beforeAll(async ({ paginaSesion: page }) => {
         estado.api = await origenApi(page);
     });
@@ -169,8 +167,8 @@ test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18
             const errores = [];
             page.on('pageerror', (error) => errores.push(error.message));
 
-            await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-            await expect(page.getByText('Anuales', { exact: true })).toBeVisible({ timeout: 20_000 });
+            await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded' });
+            await expect(page.getByText('Anuales', { exact: true })).toBeVisible();
             expect(errores, 'la pantalla no debe romperse').toEqual([]);
 
             const concepto = await nombreE2E('e2e_sub_rec_mixto', LIMITES.recibos, { marca: 'corta' });
@@ -208,15 +206,15 @@ test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18
         const { pagina } = await sesiones.nueva('LIMITED');
         const respuestas = observarPost(pagina, '/api/anticipos/pagos');
 
-        await pagina.goto(urlDe('/pages/advances'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
+        await pagina.goto(urlDe('/pages/advances'), { waitUntil: 'domcontentloaded' });
+        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
         const fila = filaUi(pagina, concepto);
-        await expect(fila).toBeVisible({ timeout: 20_000 });
+        await expect(fila).toBeVisible();
         await fila.locator('button[aria-expanded]').click();
 
         const filaPago = expansionDe(pagina, concepto).locator('table tbody tr').first();
-        await expect(filaPago).toContainText('10,00', { timeout: 20_000 });
+        await expect(filaPago).toContainText('10,00');
         const dialogo = await abrirFila(filaPago, { page: pagina, titulo: 'Detalle del pago' });
         await dialogo.getByRole('spinbutton').fill('999');
         // El InputNumber emite el modelo al perder el foco; con eso aparece además el aviso sobre
@@ -225,20 +223,20 @@ test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18
         await expect(dialogo.getByText('¡Atención! Al modificar el importe del pago')).toBeVisible();
         await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
+        await expect.poll(() => respuestas.length).toBeGreaterThan(0);
         expect(respuestas[0].status(), 'la API debe rechazar la edición del pago ajeno').toBe(403);
 
-        await expect(aviso(pagina, 'Error al guardar el pago')).toBeVisible({ timeout: 20_000 });
+        await expect(aviso(pagina, 'Error al guardar el pago')).toBeVisible();
 
         await cerrarDialogos(pagina, { dialogo });
 
         // En pantalla, tras recargar: el pago sigue con su importe
-        await pagina.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
+        await pagina.reload({ waitUntil: 'domcontentloaded' });
+        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible();
         const filaTras = filaUi(pagina, concepto);
-        await expect(filaTras).toBeVisible({ timeout: 20_000 });
+        await expect(filaTras).toBeVisible();
         await filaTras.locator('button[aria-expanded]').click();
-        await expect(expansionDe(pagina, concepto).locator('table tbody tr').first()).toContainText('10,00', { timeout: 20_000 });
+        await expect(expansionDe(pagina, concepto).locator('table tbody tr').first()).toContainText('10,00');
 
         const pagos = await peticionApi(pageAdmin, estado.api, { metodo: 'GET', ruta: `/api/anticipos/${anticipo}/pagos` });
         expect(pagos.status, pagos.texto).toBe(200);
@@ -253,37 +251,37 @@ test.describe.serial('Autorización en subrecursos y permisos mixtos (S-18, U-18
         const { pagina } = await sesiones.nueva('LIMITED');
         const respuestas = observarPost(pagina, '/api/ahorros/movimientos');
 
-        await pagina.goto(urlDe('/pages/savings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
+        await pagina.goto(urlDe('/pages/savings'), { waitUntil: 'domcontentloaded' });
+        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
         const fila = filaUi(pagina, concepto);
-        await expect(fila).toBeVisible({ timeout: 20_000 });
+        await expect(fila).toBeVisible();
         await expect(fila, 'la columna Ahorrado muestra el saldo').toContainText('10,00');
         await fila.locator('button[aria-expanded]').click();
 
         const filaMovimiento = expansionDe(pagina, concepto).locator('table tbody tr').first();
-        await expect(filaMovimiento).toContainText('10,00', { timeout: 20_000 });
+        await expect(filaMovimiento).toContainText('10,00');
         const dialogo = await abrirFila(filaMovimiento, { page: pagina, titulo: 'Detalle del movimiento' });
         await dialogo.getByRole('spinbutton').fill('999');
         // El InputNumber emite el modelo al perder el foco.
         await dialogo.getByRole('spinbutton').blur();
         await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
+        await expect.poll(() => respuestas.length).toBeGreaterThan(0);
         expect(respuestas[0].status(), 'la API debe rechazar la edición del movimiento ajeno').toBe(403);
 
         // El resumen del toast es solo «Error»: se filtra por el detalle, que nombra el guardado
-        await expect(aviso(pagina, 'Error al guardar el movimiento')).toBeVisible({ timeout: 20_000 });
+        await expect(aviso(pagina, 'Error al guardar el movimiento')).toBeVisible();
 
         await cerrarDialogos(pagina, { dialogo });
 
-        await pagina.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
+        await pagina.reload({ waitUntil: 'domcontentloaded' });
+        await expect(pagina.getByRole('button', { name: 'Nuevo' })).toBeVisible();
         const filaTras = filaUi(pagina, concepto);
-        await expect(filaTras).toBeVisible({ timeout: 20_000 });
+        await expect(filaTras).toBeVisible();
         await expect(filaTras, 'el saldo no cambia en pantalla').toContainText('10,00');
         await filaTras.locator('button[aria-expanded]').click();
-        await expect(expansionDe(pagina, concepto).locator('table tbody tr').first()).toContainText('10,00', { timeout: 20_000 });
+        await expect(expansionDe(pagina, concepto).locator('table tbody tr').first()).toContainText('10,00');
 
         const lista = await peticionApi(pageAdmin, estado.api, { metodo: 'GET', ruta: '/api/ahorros' });
         expect(lista.status, lista.texto).toBe(200);

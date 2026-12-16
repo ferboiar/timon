@@ -40,9 +40,9 @@ test.describe('Recibos: diálogo de borrado (F-31)', () => {
 
     test('el diálogo muestra el concepto del recibo y no un nombre vacío', async ({ paginaSesion: page }) => {
         // Los recibos llegan por API después de pintar la pantalla: se espera la respuesta
-        const recibos = page.waitForResponse((r) => r.url().includes('/api/recibos') && r.request().method() === 'GET', { timeout: 30_000 });
+        const recibos = page.waitForResponse((r) => r.url().includes('/api/recibos') && r.request().method() === 'GET');
 
-        await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
         await recibos.catch(() => {});
 
@@ -50,7 +50,7 @@ test.describe('Recibos: diálogo de borrado (F-31)', () => {
 
         // Se espera a la primera fila; si no aparece, se omite con el motivo a la vista
         await expect(filas.first())
-            .toBeVisible({ timeout: 20_000 })
+            .toBeVisible()
             .catch(() => {});
         test.skip((await filas.count()) === 0, 'No hay recibos visibles en el año en curso');
 
@@ -189,7 +189,7 @@ test.describe('Recibos: selección de anuales y mensuales y borrado múltiple (U
 
         const filaAnual = filas(tablaAnual, { conBorrado: true }).filter({ hasText: estado.anual }).first();
 
-        await expect(filaAnual).toBeVisible({ timeout: 20_000 });
+        await expect(filaAnual).toBeVisible();
         await filaAnual.locator('td').first().click();
         await expect(filaAnual).toHaveAttribute('data-p-selected', 'true');
         await expect(borrarBarra).toBeEnabled();
@@ -202,7 +202,7 @@ test.describe('Recibos: selección de anuales y mensuales y borrado múltiple (U
 
         const filaMensual = filas(tablaMensual, { conBorrado: true }).filter({ hasText: estado.mensual }).first();
 
-        await expect(filaMensual).toBeVisible({ timeout: 20_000 });
+        await expect(filaMensual).toBeVisible();
         await filaMensual.locator('td').first().click();
         await expect(filaMensual).toHaveAttribute('data-p-selected', 'true');
         await expect(filaAnual).toHaveAttribute('data-p-selected', 'true');
@@ -252,14 +252,14 @@ test.describe('Recibos: selección de anuales y mensuales y borrado múltiple (U
         await expect(dialogoFinal).toBeVisible();
         await dialogoFinal.getByRole('button', { name: 'Sí' }).click();
 
-        await expect.poll(() => estadosBorrado.length, { timeout: 30_000 }).toBe(2);
+        await expect.poll(() => estadosBorrado.length).toBe(2);
         page.off('response', recoger);
         expect(estadosBorrado.every((codigo) => codigo === 200)).toBe(true);
 
-        await expect(page.getByText('Recibos eliminados')).toBeVisible({ timeout: 20_000 });
-        await expect(filaAnual).toHaveCount(0, { timeout: 20_000 });
-        await expect(filaMensual).toHaveCount(0, { timeout: 20_000 });
-        await expect.poll(() => idsDelConcepto(page, { ...estado, concepto: estado.anual, periodicidad: 'anual' }), { timeout: 20_000 }).toEqual([]);
-        await expect.poll(() => idsDelConcepto(page, { ...estado, concepto: estado.mensual, periodicidad: 'mensual' }), { timeout: 20_000 }).toEqual([]);
+        await expect(page.getByText('Recibos eliminados')).toBeVisible();
+        await expect(filaAnual).toHaveCount(0);
+        await expect(filaMensual).toHaveCount(0);
+        await expect.poll(() => idsDelConcepto(page, { ...estado, concepto: estado.anual, periodicidad: 'anual' })).toEqual([]);
+        await expect.poll(() => idsDelConcepto(page, { ...estado, concepto: estado.mensual, periodicidad: 'mensual' })).toEqual([]);
     });
 });

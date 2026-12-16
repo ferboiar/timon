@@ -85,7 +85,7 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
 
         const filaRecibo = filas(tarjeta(page, 'Anuales'), { conBorrado: true }).filter({ hasText: estado.recibo }).first();
 
-        await expect(filaRecibo).toBeVisible({ timeout: 20_000 });
+        await expect(filaRecibo).toBeVisible();
 
         const peticiones = [];
         const observarGuardado = async (ruta) => {
@@ -102,7 +102,7 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
             // DC-30: abrir y guardar sin tocar nada no envía nada
             const dialogo = await abrirFila(filaRecibo, { page, titulo: 'Detalle del recibo' });
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
-            await expect(page.getByText('No se ha cambiado nada.')).toBeVisible({ timeout: 10_000 });
+            await expect(page.getByText('No se ha cambiado nada.')).toBeVisible();
             await expect(dialogo).toBeHidden();
 
             expect(peticiones, 'guardar sin cambios no debe enviar la petición').toHaveLength(0);
@@ -111,7 +111,7 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
             const dialogoAuto = await abrirFila(filaRecibo, { page, titulo: 'Detalle del recibo' });
             await dialogoAuto.getByLabel('Generar fechas automáticamente').click();
 
-            const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/recibos$/.test(r.url()), { timeout: 30_000 });
+            const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/recibos$/.test(r.url()));
 
             await dialogoAuto.getByRole('button', { name: 'Guardar' }).click();
 
@@ -137,7 +137,7 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
 
         const filaRecibo = filas(tarjetaAnual, { conBorrado: true }).filter({ hasText: estado.recibo }).first();
 
-        await expect(filaRecibo).toBeVisible({ timeout: 20_000 });
+        await expect(filaRecibo).toBeVisible();
 
         // Se edita el concepto en mayúsculas desde la pantalla
         const dialogo = await abrirFila(filaRecibo, { page, titulo: 'Detalle del recibo' });
@@ -146,12 +146,12 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
 
         await dialogo.locator('#concepto').fill(conceptoEnMayusculas);
 
-        const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/recibos$/.test(r.url()), { timeout: 30_000 });
+        const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/recibos$/.test(r.url()));
 
         await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
         expect((await guardado).status()).toBe(201);
-        await expect(dialogo).toBeHidden({ timeout: 20_000 });
+        await expect(dialogo).toBeHidden();
 
         // La API devuelve el texto exactamente en minúsculas
         const consulta = new URLSearchParams({ periodicidad: 'anual', año: String(estado.anio) });
@@ -169,7 +169,7 @@ test.describe('Recibos: guardar sin cambios y normalización (U-21)', () => {
             .filter({ hasText: new RegExp(estado.recibo, 'i') })
             .first();
 
-        await expect(filaGuardada).toBeVisible({ timeout: 20_000 });
+        await expect(filaGuardada).toBeVisible();
 
         const textoPantalla = (await filaGuardada.locator('td').first().innerText()).trim().toLowerCase();
 
@@ -204,7 +204,7 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
 
         const filaAhorro = fila(page, estado.ahorro);
 
-        await expect(filaAhorro).toBeVisible({ timeout: 20_000 });
+        await expect(filaAhorro).toBeVisible();
 
         const peticiones = [];
         const observarGuardado = async (ruta) => {
@@ -220,7 +220,7 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         try {
             const dialogo = await abrirFila(filaAhorro, { page, titulo: 'Detalle del ahorro' });
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
-            await expect(page.getByText('No se ha cambiado nada.')).toBeVisible({ timeout: 10_000 });
+            await expect(page.getByText('No se ha cambiado nada.')).toBeVisible();
             await expect(dialogo).toBeHidden();
 
             expect(peticiones, 'guardar sin cambios no debe enviar la petición').toHaveLength(0);
@@ -244,12 +244,12 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
 
         await dialogo.locator('#concepto').fill(conceptoEnMayusculas);
 
-        const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()), { timeout: 30_000 });
+        const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()));
 
         await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
         expect((await guardado).status()).toBe(201);
-        await expect(dialogo).toBeHidden({ timeout: 20_000 });
+        await expect(dialogo).toBeHidden();
 
         // La API devuelve el concepto exactamente en minúsculas
         const ahorros = await listadoApi(page, estado.api, '/api/ahorros');
@@ -263,7 +263,7 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
 
         const filaAhorro = fila(page, estado.ahorro);
 
-        await expect(filaAhorro).toBeVisible({ timeout: 20_000 });
+        await expect(filaAhorro).toBeVisible();
 
         const textoPantalla = (await filaAhorro.innerText()).trim().toLowerCase();
 

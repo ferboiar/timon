@@ -105,7 +105,7 @@ async function crearCuenta(page, { api, nombre }) {
 async function filaInactivaPorConcepto(page, concepto) {
     const tabla = tarjeta(page, 'Inactivos');
 
-    await expect.poll(() => filas(tabla, { conBorrado: true }).count(), { timeout: 20_000 }).toBeGreaterThan(0);
+    await expect.poll(() => filas(tabla, { conBorrado: true }).count()).toBeGreaterThan(0);
 
     const siguiente = tabla.locator('.p-paginator-next');
     const informe = tabla.locator('.p-paginator-current');
@@ -121,7 +121,7 @@ async function filaInactivaPorConcepto(page, concepto) {
         const antes = await informe.innerText();
 
         await siguiente.click();
-        await expect.poll(() => informe.innerText(), { timeout: 20_000 }).not.toBe(antes);
+        await expect.poll(() => informe.innerText()).not.toBe(antes);
     }
 }
 
@@ -151,12 +151,12 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
         await page.route(/\/api\/recibos/, fallar);
 
         try {
-            await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded' });
             await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
             const toast = aviso(page, mensaje);
 
-            await expect(toast).toBeVisible({ timeout: 20_000 });
+            await expect(toast).toBeVisible();
             await expect(toast).toContainText('Error');
 
             // Ninguna tarjeta pinta filas: la pantalla no queda vacía sin explicación, avisa.
@@ -185,7 +185,7 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
             .filter({ hasText: new RegExp(concepto, 'i') })
             .first();
 
-        await expect(fila).toBeVisible({ timeout: 20_000 });
+        await expect(fila).toBeVisible();
 
         const anioAnterior = String(Number(estado.anio) - 1);
         const mensaje = 'Fallo simulado en la recarga del año anterior.';
@@ -206,11 +206,11 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
 
             const toast = aviso(page, mensaje);
 
-            await expect(toast).toBeVisible({ timeout: 20_000 });
+            await expect(toast).toBeVisible();
             await expect(toast).toContainText('Error');
 
             // La recarga del año nuevo ha fallado: no se queda la fila del año anterior bajo esa etiqueta.
-            await expect(fila).toHaveCount(0, { timeout: 20_000 });
+            await expect(fila).toHaveCount(0);
         } finally {
             await page.unroute(/\/api\/recibos/, fallar);
         }
@@ -241,13 +241,13 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
             .filter({ hasText: new RegExp(activo, 'i') })
             .first();
 
-        await expect(filaActiva).toBeVisible({ timeout: 20_000 });
+        await expect(filaActiva).toBeVisible();
         expect((await filaActiva.locator('td').first().innerText()).trim(), 'la tarjeta no capitaliza el concepto').toBe(capitalizado(activo));
 
         // La tabla de inactivos, igual
         const filaInactiva = await filaInactivaPorConcepto(page, inactivo);
 
-        await expect(filaInactiva).toBeVisible({ timeout: 20_000 });
+        await expect(filaInactiva).toBeVisible();
         expect((await filaInactiva.locator('td').first().innerText()).trim(), 'la tabla de inactivos no capitaliza el concepto').toBe(capitalizado(inactivo));
 
         // Es solo presentación: la API sigue devolviendo el concepto guardado en minúsculas
@@ -268,7 +268,7 @@ test.describe('Recibos: carga y capitalización (U-27, U-29)', () => {
 
         await dialogo.locator('#cuenta').click();
 
-        await expect(page.getByRole('option', { name: capitalizado(estado.cuenta), exact: true }), 'el desplegable no capitaliza el nombre de la cuenta').toBeVisible({ timeout: 20_000 });
+        await expect(page.getByRole('option', { name: capitalizado(estado.cuenta), exact: true }), 'el desplegable no capitaliza el nombre de la cuenta').toBeVisible();
 
         await dialogo.getByRole('button', { name: 'Cancelar' }).click();
         await expect(dialogo).toBeHidden();

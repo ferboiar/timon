@@ -93,10 +93,10 @@ async function estadosDelConcepto(page, { api, anio, concepto, periodicidad }) {
 async function comprobarIconoEstado(page, fila, clase, texto) {
     const icono = fila.locator(`i.${clase}`);
 
-    await expect(icono).toBeVisible({ timeout: 20_000 });
+    await expect(icono).toBeVisible();
 
     await icono.hover();
-    await expect(page.getByRole('tooltip').filter({ hasText: texto }).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('tooltip').filter({ hasText: texto }).first()).toBeVisible();
 }
 
 /** Crea un recibo de prueba con la periodicidad indicada y los primeros datos reales. */
@@ -188,19 +188,19 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
 
         const filaTrimestral = filas(tablaTrimestral, { conBorrado: true }).filter({ hasText: estado.trimestral }).first();
 
-        await expect(filaTrimestral).toBeVisible({ timeout: 20_000 });
+        await expect(filaTrimestral).toBeVisible();
 
         await activarMultiseleccion(page, 'Bimestrales');
         await filtrar(tarjeta(page, 'Bimestrales'), estado.bimestral);
         const filaBimestral = filas(tarjeta(page, 'Bimestrales'), { conBorrado: true }).filter({ hasText: estado.bimestral }).first();
-        await expect(filaBimestral, 'el recibo bimestral de apoyo no aparece en su tarjeta').toBeVisible({ timeout: 20_000 });
+        await expect(filaBimestral, 'el recibo bimestral de apoyo no aparece en su tarjeta').toBeVisible();
 
         // F-30: la columna de selección se activa desde el menú de la tarjeta
         await activarMultiseleccion(page, 'Trimestrales');
 
-        await expect.poll(async () => (await idsDelConcepto(page, { ...estado, concepto: estado.trimestral, periodicidad: 'trimestral' })).length, { timeout: 20_000, message: 'el recibo trimestral no aparece en /api/recibos' }).toBeGreaterThan(0);
+        await expect.poll(async () => (await idsDelConcepto(page, { ...estado, concepto: estado.trimestral, periodicidad: 'trimestral' })).length, { message: 'el recibo trimestral no aparece en /api/recibos' }).toBeGreaterThan(0);
 
-        await expect(filaTrimestral.locator('td').first()).toBeVisible({ timeout: 20_000 });
+        await expect(filaTrimestral.locator('td').first()).toBeVisible();
 
         await filaTrimestral.locator('td').first().click();
         await expect(filaTrimestral).toHaveAttribute('data-p-selected', 'true');
@@ -230,34 +230,34 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         expect(texto.toLowerCase()).not.toContain('null');
 
         // Borrado por la interfaz: la fila agrupada no lleva fecha, así que se borra el recibo
-        const borradoTrimestral = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/api/recibos/'), { timeout: 30_000 });
+        const borradoTrimestral = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/api/recibos/'));
 
         await dialogo.getByRole('button', { name: 'Sí' }).click();
 
         expect((await borradoTrimestral).status()).toBe(200);
 
-        await expect(filaTrimestral).toHaveCount(0, { timeout: 20_000 });
-        await expect.poll(() => idsDelConcepto(page, { ...estado, concepto: estado.trimestral, periodicidad: 'trimestral' }), { timeout: 20_000 }).toEqual([]);
+        await expect(filaTrimestral).toHaveCount(0);
+        await expect.poll(() => idsDelConcepto(page, { ...estado, concepto: estado.trimestral, periodicidad: 'trimestral' })).toEqual([]);
 
         // El recibo bimestral de apoyo se borra también en el flujo normal
         if (estado.bimestral) {
             await filtrar(tarjeta(page, 'Bimestrales'), estado.bimestral);
             const filaBimestralPropia = filas(tarjeta(page, 'Bimestrales'), { conBorrado: true }).filter({ hasText: estado.bimestral }).first();
 
-            await expect(filaBimestralPropia).toBeVisible({ timeout: 20_000 });
+            await expect(filaBimestralPropia).toBeVisible();
             await filaBimestralPropia.locator('button:has(.pi-trash)').click();
 
             const dialogoBimestral = dialogoConfirmar(page, estado.bimestral);
             await expect(dialogoBimestral).toBeVisible();
             expect(await dialogoBimestral.innerText()).toContain(estado.bimestral);
 
-            const borradoBimestral = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/api/recibos/'), { timeout: 30_000 });
+            const borradoBimestral = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/api/recibos/'));
 
             await dialogoBimestral.getByRole('button', { name: 'Sí' }).click();
 
             expect((await borradoBimestral).status()).toBe(200);
-            await expect(filaBimestralPropia).toHaveCount(0, { timeout: 20_000 });
-            await expect.poll(() => idsDelConcepto(page, { ...estado, concepto: estado.bimestral, periodicidad: 'bimestral' }), { timeout: 20_000 }).toEqual([]);
+            await expect(filaBimestralPropia).toHaveCount(0);
+            await expect.poll(() => idsDelConcepto(page, { ...estado, concepto: estado.bimestral, periodicidad: 'bimestral' })).toEqual([]);
         }
     });
 
@@ -270,7 +270,7 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         // caer en la segunda página, así que se filtra por el concepto antes de localizar la fila.
         const fila = await filaAnual(page, estado.rechazado);
 
-        await expect(fila).toBeVisible({ timeout: 20_000 });
+        await expect(fila).toBeVisible();
 
         // DC-30: abrir y guardar sin tocar nada no envía nada al servidor
         const dialogo = await abrirFila(fila, { page, titulo: 'Detalle del recibo' });
@@ -283,7 +283,7 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         page.on('request', contarPeticiones);
 
         await dialogo.getByRole('button', { name: 'Guardar' }).click();
-        await expect(page.getByText('Sin cambios')).toBeVisible({ timeout: 10_000 });
+        await expect(page.getByText('Sin cambios')).toBeVisible();
         await expect(dialogo).toBeHidden();
 
         page.off('request', contarPeticiones);
@@ -295,18 +295,18 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         await dialogoEstado.locator('[aria-label="Estado del cargo 1"]').first().click();
         await page.getByRole('option', { name: 'Rechazado' }).click();
 
-        const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/recibos'), { timeout: 30_000 });
+        const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/recibos'));
 
         await dialogoEstado.getByRole('button', { name: 'Guardar' }).click();
 
         expect((await guardado).status()).toBe(201);
-        await expect.poll(() => estadosDelConcepto(page, { ...estado, concepto: estado.rechazado, periodicidad: 'anual' }), { timeout: 20_000 }).toContain('rechazado');
+        await expect.poll(() => estadosDelConcepto(page, { ...estado, concepto: estado.rechazado, periodicidad: 'anual' })).toContain('rechazado');
 
         // La tabla lo refleja: aspa roja y tooltip «Rechazado» (DC-01)
         await recargarRecibos(page, { periodicidad: 'trimestral' });
 
         const filaRechazada = await filaAnual(page, estado.rechazado);
-        await expect(filaRechazada).toBeVisible({ timeout: 20_000 });
+        await expect(filaRechazada).toBeVisible();
         await comprobarIconoEstado(page, filaRechazada, 'pi-times-circle', 'Rechazado');
 
         // Volver a pendiente desde la pantalla
@@ -315,18 +315,18 @@ test.describe('Recibos: selección de trimestrales y borrado (U-15)', () => {
         await dialogoVuelta.locator('[aria-label="Estado del cargo 1"]').first().click();
         await page.getByRole('option', { name: 'Pendiente' }).click();
 
-        const guardadoVuelta = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/recibos'), { timeout: 30_000 });
+        const guardadoVuelta = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/recibos'));
 
         await dialogoVuelta.getByRole('button', { name: 'Guardar' }).click();
 
         expect((await guardadoVuelta).status()).toBe(201);
-        await expect.poll(() => estadosDelConcepto(page, { ...estado, concepto: estado.rechazado, periodicidad: 'anual' }), { timeout: 20_000 }).toEqual(['pendiente']);
+        await expect.poll(() => estadosDelConcepto(page, { ...estado, concepto: estado.rechazado, periodicidad: 'anual' })).toEqual(['pendiente']);
 
         // Y la tabla vuelve al reloj con tooltip «Pendiente»
         await recargarRecibos(page, { periodicidad: 'trimestral' });
 
         const filaPendiente = await filaAnual(page, estado.rechazado);
-        await expect(filaPendiente).toBeVisible({ timeout: 20_000 });
+        await expect(filaPendiente).toBeVisible();
         await comprobarIconoEstado(page, filaPendiente, 'pi-clock', 'Pendiente');
     });
 });

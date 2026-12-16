@@ -101,6 +101,14 @@ npx playwright test --list        # los 76 tests declarados en 22 ficheros, sin 
 - Bases desechables: una base creada para una verificación puntual lleva el sufijo **`_test`** (`conta_hogar_dump_test`, `conta_hogar_test`, …) y se elimina al terminar la comprobación. Nunca se usa `conta_hogar` para una prueba destructiva (regla 30-tests). El nombre lo elige `E2E_TEST_DB_NAME` en `e2e/scripts/prepara-base-pruebas.mjs` (por defecto `conta_hogar_test`) y debe terminar en `_test`. El ciclo completo sobre la réplica (`crear`, `migrar <nnnn>`, `estado` y `eliminar`) se ejecuta con `e2e/scripts/replica.mjs` (O-25): la guarda de nombre se aplica antes de leer credenciales, `estado` es de solo lectura y `eliminar` verifica `SCHEMATA = 0`, borra el fichero de credenciales e informa de volcados y puertos.
 - El volcado de `configuracionBd.spec.mjs` es una copia de los datos reales y no pasa por el disco: se queda en memoria y `e)` lo sube con `setInputFiles` (S-27). Los casos que guardan o restauran configuración (`b`, `e`, `g3` y `h3`) y el caso U-13 se omiten si la base en uso no termina en `_test` (`exigirBaseDePrueba`, S-27/S-29) y, si `GET /api/db-config` no devuelve la base, fallan en vez de omitirse; si la pantalla discrepa de la API, el caso se omite con el motivo visible; así que la línea base de omitidos es de 8 sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR` ni `E2E_DB_CONFIG`.
 
+## Helpers comunes y política de timeouts (F7)
+
+- `e2e/tests/helpers/ui.mjs` agrupa los helpers de interfaz con dos o más usos reales (`tarjeta`, `filas`, `fila`, `abrirFila`, `dialogoConfirmar`, `confirmar`, `cerrarDialogos`, `filtrar`, `aviso`, `esperarListado` y envoltorios finos por módulo), sin page objects ni cambios en atributos del DOM.
+- `e2e/tests/helpers/api.mjs` centraliza `origenApi`, `peticionApi`, `listadoApi`, `clienteDeEstado` e `idDeSesion`, reutilizando `clienteDePagina`, `clienteConToken` y `apiLocal` de `e2e/tests/helpers/datos.mjs`.
+- `e2e/scripts/setup.mjs` guarda el `storageState` de `ADMIN` del calentamiento para reutilizarlo en los specs que solo necesitan sesión de administrador (D1=B).
+- `e2e/playwright.config.mjs` fija los timeouts globales en `timeout: 60_000`, `expect: { timeout: 10_000 }`, `actionTimeout: 15_000` y `navigationTimeout: 30_000`, con **cero** `describe.configure({ timeout })` y `mode: 'serial'` únicamente en `configuracionBd.spec.mjs`, `categorias.spec.mjs` y `usuarios.spec.mjs`.
+- Lista blanca de literales explícitos: `configuracionBd.spec.mjs` (`120_000` en descarga/respuesta de respaldo, `240_000` en subida de 101 MB y `test.setTimeout(240_000)` + `180_000` en restauración `e)`), `verificacionesPendientesO10.spec.mjs` (`60_000` en `POST /api/ajustes/recibos/generar-anio`), `privacidad.spec.mjs` (`test.setTimeout(90_000)` en el caso 2 por dos logins en frío de `USER_B` y `READER`), `diagnostico.mjs` (`ariaSnapshot({ timeout: 5000 })`) y `datos.mjs` (`setTimeout(..., 1000)` en colisión de nombre).
+
 ## Dónde buscar las pruebas de API y de utilidades
 
 Las E2E prueban la interfaz: el actor es el navegador. Una comprobación que solo mira lo que responde el servidor, sin una acción de usuario en pantalla, es una prueba de backend y no entra en `e2e/tests`. Criterio de la serie #230: la API solo prepara datos y sesiones, limpia, hace de oráculo tras una acción de interfaz y captura peticiones con `page.on('request')`.
@@ -154,8 +162,7 @@ Las líneas de `e2e/` son un indicador del tamaño del código, no un objetivo. 
 [#230](https://github.com/ferboiar/timon/issues/230) es refactorizar y simplificar los algoritmos
 para que la suite haga lo mismo con menos complejidad, sin perder funcionalidad, cobertura ni
 fiabilidad y sin aumentar el tiempo de ejecución. Solo se retira código cuando se ha refactorizado y
-simplificado, nunca para llegar a una cifra. El suelo de 7.478 es una referencia histórica que se
-decide en F6, no una meta. Cualquier recorte futuro mantiene las 76 pruebas y sus comprobaciones,
+simplificado, nunca para llegar a una cifra. El suelo de 7.478 es una referencia histórica anterior a DC-87 (`6.373` en F6, actualizado por nota en F7 a **`6.149` C1** sobre código de pruebas tras `9b965a0`). Cualquier recorte futuro mantiene las 76 pruebas y sus comprobaciones,
 simplifica el algoritmo y no baja la fiabilidad ni sube el tiempo; borrar comprobaciones, comentarios
 útiles o casos para llegar a una cifra no lo cumple.
 
@@ -167,7 +174,7 @@ entran specs, `tests/fixtures.mjs`, `tests/helpers/*.mjs`, `scripts/*.mjs`, `lan
 versionado, `node_modules`, `README.md`, `notas.md`, `.env*`, `package*.json`, `.gitignore` y los
 artefactos del runtime. Las cuatro pruebas de backend del lanzador (396 líneas) no cuentan: se
 ejecutan con `node --test` y pesan en el recuento del backend. En `8a16e92`: 41 ficheros y 9.002
-líneas.
+líneas. Tras F7 (43 ficheros): `8.098 C1 / 5.120 C1b` totales (`6.142 C1 / 3.844 C1b` código de pruebas en 29 ficheros; `1.956 C1 / 1.276 C1b` infraestructura en 14 ficheros).
 
 ```bash
 git ls-files 'e2e/*.mjs' 'e2e/**/*.mjs' | xargs wc -l | tail -1

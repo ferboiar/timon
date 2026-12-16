@@ -15,8 +15,8 @@ export async function origenApi(page) {
 
     page.on('response', escuchar);
     try {
-        await page.goto(urlDe('/dashboard'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
+        await page.goto(urlDe('/dashboard'), { waitUntil: 'domcontentloaded' });
+        await expect.poll(() => respuestas.length).toBeGreaterThan(0);
         return new URL(respuestas[0].url()).origin;
     } finally {
         page.off('response', escuchar);

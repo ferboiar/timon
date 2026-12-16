@@ -106,13 +106,13 @@ async function crearAnticipo(page, { api, concepto, cuentaId, conPago = false })
 
 /** Recarga la pantalla y espera a la barra y a las dos filas de prueba. */
 async function recargarYEsperarFilas(page, conceptos) {
-    await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
-    await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
     const filasObjetivo = conceptos.map((concepto) => fila(page, concepto));
 
     for (const filaObjetivo of filasObjetivo) {
-        await expect(filaObjetivo).toBeVisible({ timeout: 20_000 });
+        await expect(filaObjetivo).toBeVisible();
     }
 
     return filasObjetivo;
@@ -202,8 +202,8 @@ test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
         await expect(dialogo).toBeVisible();
         await dialogo.getByRole('button', { name: 'Sí' }).click();
 
-        await expect.poll(() => respuestas.length, { timeout: 30_000 }).toBe(1);
-        await expect.poll(() => borrados, { timeout: 30_000 }).toBe(1);
+        await expect.poll(() => respuestas.length).toBe(1);
+        await expect.poll(() => borrados).toBe(1);
         page.off('response', recoger);
         page.off('request', contarBorrados);
         expect(respuestas).toEqual([200]);
@@ -217,11 +217,11 @@ test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
 
         const toast = aviso(page, 'Anticipos eliminados');
 
-        await expect(toast).toBeVisible({ timeout: 20_000 });
+        await expect(toast).toBeVisible();
         await expect(toast).toContainText('Éxito');
 
-        await expect(filaConPago).toHaveCount(0, { timeout: 20_000 });
-        await expect(filaSinPago).toHaveCount(0, { timeout: 20_000 });
+        await expect(filaConPago).toHaveCount(0);
+        await expect(filaSinPago).toHaveCount(0);
         await expect(borrar).toBeDisabled();
 
         expect(await idsDeConcepto(page, { api: estado.api, concepto: conPago })).toEqual([]);
@@ -263,7 +263,7 @@ test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
 
             const toast = aviso(page, mensaje);
 
-            await expect(toast).toBeVisible({ timeout: 20_000 });
+            await expect(toast).toBeVisible();
             await expect(toast).toContainText('Error');
 
             // El diálogo sigue abierto para reintentar y las dos filas se conservan

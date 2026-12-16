@@ -78,8 +78,8 @@ test.describe('Cambio de la propia contraseña (S-04a)', () => {
         expect(revocado.status()).toBe(401);
 
         // La sesión sigue activa con el token nuevo en la interfaz.
-        await page.goto(urlDe('/dashboard'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.goto(urlDe('/dashboard'), { waitUntil: 'domcontentloaded' });
         await expect(page).toHaveURL(/\/dashboard$/);
-        await expect(page.locator('.layout-topbar')).toBeVisible({ timeout: 20_000 });
+        await expect(page.locator('.layout-topbar')).toBeVisible();
     });
 });

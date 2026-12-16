@@ -160,7 +160,7 @@ test.describe('Categorías', () => {
         const dialogo = await abrirFila(filaCategoria(page, nombre), { page, titulo: 'Detalle de la categoría' });
         await dialogo.getByLabel('Descripción').fill(descripcion);
 
-        const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/categorias') && r.request().method() === 'POST', { timeout: 30_000 }), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
+        const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/categorias') && r.request().method() === 'POST'), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
 
         expect(respuesta.status()).toBe(201);
         await expect(aviso(page, 'Categoría guardada!')).toBeVisible();

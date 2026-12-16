@@ -109,19 +109,19 @@ async function crearAnticipoTrimestralConPago(page, { api, concepto, cuentaId })
 
 /** Recarga la pantalla, espera la fila del anticipo y la expande con sus pagos. */
 async function expandirAnticipo(page, concepto) {
-    await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
-    await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
     const filaObjetivo = fila(page, concepto);
 
-    await expect(filaObjetivo).toBeVisible({ timeout: 20_000 });
+    await expect(filaObjetivo).toBeVisible();
     await filaObjetivo.locator('button[aria-expanded]').click();
 
     const expansion = expansionDelAnticipo(page, concepto);
 
-    await expect(expansion).toBeVisible({ timeout: 20_000 });
+    await expect(expansion).toBeVisible();
     // `openNewPago` usa los pagos ya cargados: se espera a las filas de 2026-12-31 y 2027-03-31
-    await expect(expansion.locator('table tbody tr')).toHaveCount(2, { timeout: 20_000 });
+    await expect(expansion.locator('table tbody tr')).toHaveCount(2);
     await expect(expansion).toContainText('diciembre de 2026');
     await expect(expansion).toContainText('marzo de 2027');
 

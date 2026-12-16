@@ -31,11 +31,11 @@ export function fila(contenedor, texto, { conBorrado = false } = {}) {
 }
 
 /** Pulsa el lápiz de `filaObjetivo`, espera el diálogo y lo devuelve. */
-export async function abrirFila(filaObjetivo, { page = filaObjetivo.page(), titulo = null, timeout = null } = {}) {
+export async function abrirFila(filaObjetivo, { page = filaObjetivo.page(), titulo = null } = {}) {
     await filaObjetivo.locator('button:has(.pi-pencil)').first().click();
 
     const dialogo = titulo ? page.getByRole('dialog', { name: titulo }).first() : page.getByRole('dialog').first();
-    await expect(dialogo).toBeVisible(timeout ? { timeout } : undefined);
+    await expect(dialogo).toBeVisible();
 
     return dialogo;
 }
@@ -80,7 +80,7 @@ export async function cerrarDialogos(page, { dialogo = null, boton = 'Cancelar' 
 /** Filtra una tabla o tarjeta usando su buscador global (`Buscar...`). */
 export async function filtrar(contenedor, texto) {
     const buscador = contenedor.locator('input[placeholder="Buscar..."]').first();
-    await expect(buscador).toBeVisible({ timeout: 20_000 });
+    await expect(buscador).toBeVisible();
     await buscador.fill(texto);
 }
 
@@ -104,13 +104,13 @@ export async function esperarListado(page, { ruta = null, recargar = false, patr
 
     try {
         if (recargar) {
-            await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await page.reload({ waitUntil: 'domcontentloaded' });
         } else {
-            await page.goto(urlDe(ruta), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await page.goto(urlDe(ruta), { waitUntil: 'domcontentloaded' });
         }
 
         if (boton) await expect(page.getByRole('button', { name: boton })).toBeVisible();
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
+        await expect.poll(() => respuestas.length).toBeGreaterThan(0);
 
         return respuestas[0];
     } finally {

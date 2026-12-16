@@ -104,19 +104,16 @@ async function filasDeRecibo(pedir, nombre, periodicidad = 'anual') {
 
 /** Abre el diálogo de edición del recibo anual desde su lápiz. */
 async function abrirDialogoRecibo(page, nombre) {
-    await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded' });
     await filtrar(page, nombre);
 
     const fila = filaUi(page, nombre);
-    await expect(fila).toBeVisible({ timeout: 20_000 });
+    await expect(fila).toBeVisible();
 
-    return abrirFila(fila, { page, titulo: 'Detalle del recibo', timeout: 20_000 });
+    return abrirFila(fila, { page, titulo: 'Detalle del recibo' });
 }
 
-test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
-    // Cada caso abre contextos con login; el límite por defecto (60 s) no alcanza
-    test.describe.configure({ timeout: 240_000 });
-
+test.describe('Privacidad y regla de propiedad (F-49, DC-75)', () => {
     test.beforeAll(async ({ paginaSesion: page, conexion }) => {
         estado.api = await origenApi(page);
         estado.pedirUserA = clienteDeEstado(await estadoDePerfil(conexion, 'USER_A'));
@@ -151,13 +148,13 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             const [peticion] = await Promise.all([page.waitForRequest((r) => r.url().includes('/api/recibos') && r.method() === 'POST'), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
             expect(peticion.postDataJSON().es_privado, 'el payload lleva la privacidad').toBe(1);
 
-            await expect(dialogo).toBeHidden({ timeout: 20_000 });
+            await expect(dialogo).toBeHidden();
 
             // Persistencia tras recargar y candado en la fila
             await page.reload({ waitUntil: 'domcontentloaded' });
             await filtrar(page, nombre);
             const fila = filaUi(page, nombre);
-            await expect(fila).toBeVisible({ timeout: 20_000 });
+            await expect(fila).toBeVisible();
             await expect(fila.locator('.pi-lock')).toHaveCount(1);
         });
 
@@ -167,17 +164,19 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
     });
 
     test('otro user y un reader no ven el recibo privado, y el admin sí', async ({ conexion, paginaSesion: pageAdmin }) => {
+        // Dos logins en frío por UI (USER_B y READER): 50,7 s medidos en F7
+        test.setTimeout(90_000);
         const nombre = await crearRecibo(estado.pedirUserA, 'oculto', true);
 
         await conPerfil(conexion, 'USER_B', async (pageUserB) => {
-            await pageUserB.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-            await expect(pageUserB.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
+            await pageUserB.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded' });
+            await expect(pageUserB.getByRole('table').first()).toBeVisible();
             await filtrar(pageUserB, nombre);
             await expect(filasUi(pageUserB).filter({ hasText: nombre })).toHaveCount(0);
 
             await conPerfil(conexion, 'READER', async (pageReader) => {
-                await pageReader.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-                await expect(pageReader.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
+                await pageReader.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded' });
+                await expect(pageReader.getByRole('table').first()).toBeVisible();
                 await filtrar(pageReader, nombre);
                 await expect(filasUi(pageReader).filter({ hasText: nombre })).toHaveCount(0);
             });
@@ -197,12 +196,12 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             ]);
             expect(peticion.postDataJSON().es_privado).toBe(0);
             expect(respuesta.status()).toBe(201);
-            await expect(dialogo).toBeHidden({ timeout: 20_000 });
+            await expect(dialogo).toBeHidden();
 
             // El otro user lo ve después de que el admin lo desmarque
-            await pageUserB.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await pageUserB.reload({ waitUntil: 'domcontentloaded' });
             await filtrar(pageUserB, nombre);
-            await expect(filaUi(pageUserB, nombre)).toBeVisible({ timeout: 20_000 });
+            await expect(filaUi(pageUserB, nombre)).toBeVisible();
         });
     });
 
@@ -254,20 +253,20 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
 
             const [peticion] = await Promise.all([page.waitForRequest((r) => r.url().includes('/api/anticipos') && r.method() === 'POST'), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
             expect(peticion.postDataJSON().es_privado).toBe(1);
-            await expect(dialogo).toBeHidden({ timeout: 20_000 });
+            await expect(dialogo).toBeHidden();
 
             await page.reload({ waitUntil: 'domcontentloaded' });
             await expect(page.locator('table tbody tr').filter({ hasText: nombre }).first().locator('.pi-lock')).toHaveCount(1);
         });
 
         await conPerfil(conexion, 'USER_B', async (page) => {
-            await page.goto(urlDe('/pages/advances'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-            await expect(page.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
+            await page.goto(urlDe('/pages/advances'), { waitUntil: 'domcontentloaded' });
+            await expect(page.getByRole('table').first()).toBeVisible();
             await expect(page.locator('table tbody tr').filter({ hasText: nombre })).toHaveCount(0);
 
             const filaPublica = filaUi(page, publico);
-            await expect(filaPublica).toBeVisible({ timeout: 20_000 });
-            const dialogo = await abrirFila(filaPublica, { page, titulo: 'Detalle del anticipo', timeout: 20_000 });
+            await expect(filaPublica).toBeVisible();
+            const dialogo = await abrirFila(filaPublica, { page, titulo: 'Detalle del anticipo' });
             await expect(dialogo.locator('#es_privado'), 'el no propietario no ve el control').toHaveCount(0);
         });
     });
@@ -285,20 +284,20 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
 
             const [peticion] = await Promise.all([page.waitForRequest((r) => r.url().includes('/api/ahorros') && r.method() === 'POST'), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
             expect(peticion.postDataJSON().es_privado).toBe(1);
-            await expect(dialogo).toBeHidden({ timeout: 20_000 });
+            await expect(dialogo).toBeHidden();
 
             await page.reload({ waitUntil: 'domcontentloaded' });
             await expect(page.locator('table tbody tr').filter({ hasText: nombre }).first().locator('.pi-lock')).toHaveCount(1);
         });
 
         await conPerfil(conexion, 'USER_B', async (page) => {
-            await page.goto(urlDe('/pages/savings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-            await expect(page.getByRole('table').first()).toBeVisible({ timeout: 20_000 });
+            await page.goto(urlDe('/pages/savings'), { waitUntil: 'domcontentloaded' });
+            await expect(page.getByRole('table').first()).toBeVisible();
             await expect(page.locator('table tbody tr').filter({ hasText: nombre })).toHaveCount(0);
 
             const filaPublica = filaUi(page, publico);
-            await expect(filaPublica).toBeVisible({ timeout: 20_000 });
-            const dialogo = await abrirFila(filaPublica, { page, titulo: 'Detalle del ahorro', timeout: 20_000 });
+            await expect(filaPublica).toBeVisible();
+            const dialogo = await abrirFila(filaPublica, { page, titulo: 'Detalle del ahorro' });
             await expect(dialogo.locator('#es_privado'), 'el no propietario no ve el control').toHaveCount(0);
         });
     });
@@ -318,11 +317,11 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             async (page) => {
                 const comprobar = async (ruta, nombre, titulo, conActivo) => {
                     await page.setViewportSize(viewports[0]);
-                    await page.goto(urlDe(ruta), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+                    await page.goto(urlDe(ruta), { waitUntil: 'domcontentloaded' });
                     if (ruta === '/pages/bills') await filtrar(page, nombre);
 
                     const fila = filaUi(page, nombre);
-                    await expect(fila).toBeVisible({ timeout: 20_000 });
+                    await expect(fila).toBeVisible();
 
                     for (const viewport of viewports) {
                         const tamano = `${viewport.width}x${viewport.height}`;
@@ -332,7 +331,7 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
                             h: viewport.height
                         });
 
-                        const dialogo = await abrirFila(fila, { page, titulo, timeout: 20_000 });
+                        const dialogo = await abrirFila(fila, { page, titulo });
                         await expect(dialogo.locator('#es_privado'), `${titulo} (${tamano}): control de privacidad`).toBeVisible();
 
                         const guardar = dialogo.getByRole('button', { name: 'Guardar' });
@@ -374,7 +373,7 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
         };
 
         await conPerfil(conexion, 'USER_A', async (page) => {
-            await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded' });
 
             const conCandado = async (titulo, nombre, conBuscador = true) => {
                 const tarjetaDeLaPeriodicidad = tarjeta(page, titulo);
@@ -382,7 +381,7 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
                 if (conBuscador) await filtrar(tarjetaDeLaPeriodicidad, nombre);
 
                 const fila = filaUi(tarjetaDeLaPeriodicidad, nombre);
-                await expect(fila, `${titulo}: fila del recibo`).toBeVisible({ timeout: 20_000 });
+                await expect(fila, `${titulo}: fila del recibo`).toBeVisible();
                 await expect(fila.locator('.pi-lock'), `${titulo}: candado`).toHaveCount(1);
             };
 
@@ -393,7 +392,7 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             await conCandado('Inactivos', nombres.inactivo, false);
 
             const fila = filaUi(tarjeta(page, 'Trimestrales'), nombres.trimestral);
-            const dialogo = await abrirFila(fila, { page, titulo: 'Detalle del recibo', timeout: 20_000 });
+            const dialogo = await abrirFila(fila, { page, titulo: 'Detalle del recibo' });
             await expect(dialogo.locator('#es_privado_tb'), 'el diálogo agrupado usa es_privado_tb').toHaveCount(1);
             await expect(dialogo.locator('#es_privado_tb')).toBeChecked();
             await expect(dialogo.locator('#es_privado'), 'no usa el id del diálogo anual').toHaveCount(0);
@@ -407,7 +406,6 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
             const dialogo = await abrirDialogoRecibo(page, nombre);
             const TEXTO = 'Se aplica a todos los años de este recibo, también a los que se generen después.';
             const ayuda = dialogo.locator('[role="img"][aria-label]').first();
-            const UNO = { timeout: 10_000 };
 
             await expect(ayuda).toHaveAttribute('aria-label', TEXTO);
             await expect(ayuda).toHaveAttribute('tabindex', '0');
@@ -417,23 +415,23 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
 
             // 1) ratón: tooltip del icono
             await ayuda.locator('i').hover();
-            await expect(tooltips, 'hover: un solo tooltip').toHaveCount(1, UNO);
+            await expect(tooltips, 'hover: un solo tooltip').toHaveCount(1);
 
             await page.mouse.move(5, 5);
-            await expect(tooltips, 'hover: se retira').toHaveCount(0, UNO);
+            await expect(tooltips, 'hover: se retira').toHaveCount(0);
 
             // 2) teclado: tooltip del contenedor enfocable
             await ayuda.focus();
-            await expect(tooltips, 'foco: un solo tooltip').toHaveCount(1, UNO);
+            await expect(tooltips, 'foco: un solo tooltip').toHaveCount(1);
             await expect(tooltips.first()).toBeVisible();
 
             // 3) clic: el icono retira el suyo y queda el del foco
             await ayuda.evaluate((elemento) => elemento.blur());
             await page.mouse.move(5, 5);
-            await expect(tooltips).toHaveCount(0, UNO);
+            await expect(tooltips).toHaveCount(0);
 
             await ayuda.click();
-            await expect(tooltips, 'clic: un solo tooltip').toHaveCount(1, UNO);
+            await expect(tooltips, 'clic: un solo tooltip').toHaveCount(1);
             await expect(tooltips.first()).toBeVisible();
         });
     });
@@ -441,20 +439,20 @@ test.describe.serial('Privacidad y regla de propiedad (F-49, DC-75)', () => {
 
 /** Abre el diálogo de un anticipo desde su lápiz. */
 async function abrirDialogoAnticipo(page, nombre) {
-    await page.goto(urlDe('/pages/advances'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.goto(urlDe('/pages/advances'), { waitUntil: 'domcontentloaded' });
     const fila = filaUi(page, nombre);
-    await expect(fila).toBeVisible({ timeout: 20_000 });
+    await expect(fila).toBeVisible();
 
-    return abrirFila(fila, { page, titulo: 'Detalle del anticipo', timeout: 20_000 });
+    return abrirFila(fila, { page, titulo: 'Detalle del anticipo' });
 }
 
 /** Abre el diálogo de un ahorro desde su lápiz. */
 async function abrirDialogoAhorro(page, nombre) {
-    await page.goto(urlDe('/pages/savings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.goto(urlDe('/pages/savings'), { waitUntil: 'domcontentloaded' });
     const fila = filaUi(page, nombre);
-    await expect(fila).toBeVisible({ timeout: 20_000 });
+    await expect(fila).toBeVisible();
 
-    return abrirFila(fila, { page, titulo: 'Detalle del ahorro', timeout: 20_000 });
+    return abrirFila(fila, { page, titulo: 'Detalle del ahorro' });
 }
 
 /** Crea un anticipo sin plan de pagos (la API devuelve solo un mensaje: el id se busca en el listado). */

@@ -24,8 +24,6 @@ const estado = {
     recibo: null
 };
 
-test.describe.configure({ timeout: 180_000, mode: 'serial' });
-
 test.describe('Borrados en uso y validación de cuerpos (F-10, F-43)', () => {
     test.beforeAll(async ({ paginaSesion: page }) => {
         estado.api = await origenApi(page);

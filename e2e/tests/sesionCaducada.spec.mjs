@@ -40,7 +40,7 @@ function tokenCaducado() {
 async function sembrarSesion(page, almacen) {
     // Se siembra desde una ruta pública sin el componente Login: montarlo con el token ya
     // escrito haría que su verificación lo borrase antes de navegar a la ruta protegida.
-    await page.goto(urlDe('/pages/notfound'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.goto(urlDe('/pages/notfound'), { waitUntil: 'domcontentloaded' });
 
     await page.evaluate(
         ({ almacen, token }) => {
@@ -93,7 +93,7 @@ function observarVerificacion(page) {
 
 /** Comprueba el cierre de sesión completo tras caducar el token. */
 async function comprobarCaducidad(page, { exigirAviso = true } = {}) {
-    await expect(page).toHaveURL(/\/auth\/login(\?|$)/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/auth\/login(\?|$)/);
     await expect(page.getByRole('button', { name: 'Iniciar Sesión' })).toBeVisible();
 
     if (exigirAviso) {
@@ -102,10 +102,10 @@ async function comprobarCaducidad(page, { exigirAviso = true } = {}) {
         const aviso = page.getByText('Tu sesión ha caducado. Vuelve a iniciar sesión.');
 
         try {
-            await expect(aviso).toBeVisible({ timeout: 10_000 });
+            await expect(aviso).toBeVisible();
         } catch {
-            await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
-            await expect(aviso).toBeVisible({ timeout: 10_000 });
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await expect(aviso).toBeVisible();
         }
     }
 
@@ -133,12 +133,12 @@ test.describe('Autenticación: sesión caducada (S-17)', () => {
         // El guard llama a /api/auth/verify al entrar en la ruta protegida
         const respuestas = observarVerificacion(page);
 
-        await page.goto(urlDe(RUTA_PROTEGIDA), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.goto(urlDe(RUTA_PROTEGIDA), { waitUntil: 'domcontentloaded' });
 
         await comprobarCaducidad(page);
 
         // S-16: token inválido o caducado => 401, no 403
-        await expect.poll(() => respuestas.length, { timeout: 15_000 }).toBeGreaterThan(0);
+        await expect.poll(() => respuestas.length).toBeGreaterThan(0);
         expect(respuestas[0].status()).toBe(401);
         expect((await respuestas[0].json()).message).toBe('Token inválido o expirado');
     });
@@ -146,7 +146,7 @@ test.describe('Autenticación: sesión caducada (S-17)', () => {
     test('un token caducado en sessionStorage se comporta igual', async ({ paginaAuth: page }) => {
         await sembrarSesion(page, 'session');
 
-        await page.goto(urlDe(RUTA_PROTEGIDA), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.goto(urlDe(RUTA_PROTEGIDA), { waitUntil: 'domcontentloaded' });
 
         // Este caso comprueba la redirección y la limpieza de los dos almacenes. El 401 del
         // guard y el aviso visual se verifican en el caso de localStorage y en el del interceptor.
@@ -155,7 +155,7 @@ test.describe('Autenticación: sesión caducada (S-17)', () => {
 
     test('el interceptor de apiClient avisa de la caducidad al recibir un 401 (S-07, U-16)', async ({ conexion }, testInfo) => {
         await conAdminAislado(conexion, testInfo, async (page) => {
-            await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await page.goto(urlDe('/pages/bills'), { waitUntil: 'domcontentloaded' });
             await expect(page.getByRole('button', { name: 'Actualizar' })).toBeVisible();
 
             const respuestas401 = [];
@@ -174,22 +174,22 @@ test.describe('Autenticación: sesión caducada (S-17)', () => {
                 .catch(() => {});
 
             // El interceptor limpia la sesión y lleva al login con el aviso
-            await expect(page).toHaveURL(/\/auth\/login(\?|$)/, { timeout: 30_000 });
-            await expect(page.getByText('Tu sesión ha caducado. Vuelve a iniciar sesión.')).toBeVisible({ timeout: 20_000 });
-            await expect.poll(() => respuestas401.length, { timeout: 15_000 }).toBeGreaterThan(0);
+            await expect(page).toHaveURL(/\/auth\/login(\?|$)/);
+            await expect(page.getByText('Tu sesión ha caducado. Vuelve a iniciar sesión.')).toBeVisible();
+            await expect.poll(() => respuestas401.length).toBeGreaterThan(0);
         });
     });
 
     test('el aviso de caducidad se consume una sola vez (U-16, U-19)', async ({ paginaAuth: page }) => {
         await sembrarSesion(page, 'local');
-        await page.goto(urlDe(RUTA_PROTEGIDA), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.goto(urlDe(RUTA_PROTEGIDA), { waitUntil: 'domcontentloaded' });
         await comprobarCaducidad(page);
 
         const aviso = page.getByText('Tu sesión ha caducado. Vuelve a iniciar sesión.');
         await expect(aviso).toBeVisible();
 
         // Volver al login sin el motivo ni la marca: ya se consumió en el primer montaje
-        await page.goto(urlDe('/auth/login'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.goto(urlDe('/auth/login'), { waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('button', { name: 'Iniciar Sesión' })).toBeVisible();
         await expect(aviso).toBeHidden();
     });
@@ -210,11 +210,11 @@ test.describe('Autenticación: sesión caducada (S-17)', () => {
             );
 
             try {
-                await page.goto(urlDe(RUTA_PROTEGIDA), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+                await page.goto(urlDe(RUTA_PROTEGIDA), { waitUntil: 'domcontentloaded' });
 
-                await expect(page).toHaveURL(/\/pages\/bills/, { timeout: 30_000 });
-                await expect(page.getByRole('button', { name: 'Actualizar' })).toBeVisible({ timeout: 20_000 });
-                await expect(page.getByText(/No se ha podido verificar la sesión/).first()).toBeVisible({ timeout: 20_000 });
+                await expect(page).toHaveURL(/\/pages\/bills/);
+                await expect(page.getByRole('button', { name: 'Actualizar' })).toBeVisible();
+                await expect(page.getByText(/No se ha podido verificar la sesión/).first()).toBeVisible();
                 expect(await tokenDePagina(page)).toBe(tokenAntes);
             } finally {
                 await page.unroute('**/api/auth/verify');
