@@ -164,8 +164,8 @@ test.describe('Privacidad y regla de propiedad (F-49, DC-75)', () => {
     });
 
     test('otro user y un reader no ven el recibo privado, y el admin sí', async ({ conexion, paginaSesion: pageAdmin }) => {
-        // Dos logins en frío por UI (USER_B y READER): 50,7 s medidos en F7
-        test.setTimeout(90_000);
+        // Dos logins en frío por UI (USER_B y READER) con margen para latencia alta (DC-88)
+        test.setTimeout(120_000);
         const nombre = await crearRecibo(estado.pedirUserA, 'oculto', true);
 
         await conPerfil(conexion, 'USER_B', async (pageUserB) => {

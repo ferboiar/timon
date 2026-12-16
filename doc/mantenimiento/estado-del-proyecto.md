@@ -71,6 +71,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-85 | Logs y resultados de la E2E: se conservan siempre los 5 últimos logs del servidor ordenados por nombre de creación (runtime 700, logs 600) y el JSON de resultados se copia a `os.tmpdir()/timon-e2e-tiempos/` antes de vaciar `tmp/`, también con `--reporter` y salvo `--list` (S-34, O-32). |
 | DC-86 | Medición de líneas de la serie E2E (O-30, O-31): líneas físicas de los `.mjs` versionados de `e2e/` en un commit (C1), con código efectivo (C1b) como complemento; las pruebas de backend del lanzador no cuentan. |
 | DC-87 | Datos E2E en `datos.mjs`, lista cerrada, protección por entorno (`E2E_USER` y `E2E_ROL_*_USER`), barrido §C.4 con guarda `_test`, restos nuevos en `teardown`, `replica.mjs restos` y suelo descriptivo `6.373` sobre código de pruebas con infraestructura aparte (F6; nota F7: actualizado a `6.149` C1 tras `#269`). |
+| DC-88 | Umbrales globales E2E en `60/20/30/30 s` (`timeout 60 s`, `expect 20 s`, `action 30 s`, `navigation 30 s`), `privacidad` Test 2 en `120 s`, `0` `describe.configure({timeout})` y sin literales redundantes (F7, `#269`). |
 
 
 

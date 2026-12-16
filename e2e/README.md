@@ -469,7 +469,7 @@ carga inicial. Ver la sección «Aislamiento y sesión».
 
 ## Timeouts y medición de líneas
 
-- Timeouts globales en `playwright.config.mjs`: `timeout: 60_000`, `expect: { timeout: 10_000 }`, `actionTimeout: 15_000`, `navigationTimeout: 30_000`. Sin `describe.configure({ timeout })` y con `mode: 'serial'` solo en `configuracionBd`, `categorias` y `usuarios`. Lista blanca de literales en `doc/pruebas/e2e.md` («Helpers comunes y política de timeouts (F7)»).
+- Timeouts globales en `playwright.config.mjs`: `timeout: 60_000`, `expect: { timeout: 20_000 }`, `actionTimeout: 30_000`, `navigationTimeout: 30_000` (DC-88). Sin `describe.configure({ timeout })` y con `mode: 'serial'` solo en `configuracionBd`, `categorias` y `usuarios`. Lista blanca de literales en `doc/pruebas/e2e.md` («Helpers comunes y política de timeouts (F7)»).
 - Medición de líneas (indicador del tamaño del código, no un objetivo; criterio DC-86 y nota en DC-87 con suelo descriptivo `6.149` C1 tras F7). Tras F7 (43 ficheros `.mjs`): `8.098 C1 / 5.120 C1b` totales (`6.142 C1 / 3.844 C1b` código de pruebas; `1.956 C1 / 1.276 C1b` infraestructura). Sobre los `.mjs` versionados:
 
 ```bash

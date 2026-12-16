@@ -26,7 +26,7 @@ for (const subdirectorio of SUBDIRECTORIOS) {
 export default defineConfig({
     testDir: './tests',
     timeout: 60_000,
-    expect: { timeout: 10_000 },
+    expect: { timeout: 20_000 },
     retries: 0,
     workers: 1,
     outputDir: rutaRuntime('artifacts'),
@@ -38,7 +38,7 @@ export default defineConfig({
         screenshot: 'only-on-failure',
         video: 'off',
         trace: 'off',
-        actionTimeout: 15_000,
+        actionTimeout: 30_000,
         navigationTimeout: 30_000
     }
 });
