@@ -44,8 +44,8 @@ async function calentarPagina(pagina, { ruta, selector }) {
     await pagina.locator(selector).first().waitFor({ state: 'visible', timeout: PLAZO_CALENTAMIENTO });
 }
 
-/** Plazo de la sonda de alcance (O-33): solo espera la respuesta del front, no su compilación. */
-const PLAZO_SONDA = 15_000;
+/** Plazo de la sonda de alcance (O-33, O-34): solo espera la respuesta del front, no su compilación. */
+const PLAZO_SONDA = 5_000;
 
 /** ¿Llega el navegador al front en `url`? Cualquier respuesta HTTP cuenta; la compilación de Vite la cubre el calentamiento. */
 async function llegaElNavegador(navegador, url) {

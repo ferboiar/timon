@@ -21,7 +21,9 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   `LOCK IN SHARE MODE`, a nombre de `timon_admin`.
 - Siguiente trabajo y bloqueos: la serie de refactorización de `e2e/` vive en la issue padre
   [#230](https://github.com/ferboiar/timon/issues/230) del Project, con una sub-issue por fase que se
-  abre al empezar (DC-77); el resto, en los issues del Project.
+  abre al empezar (DC-77); el resto, en los issues del Project. Tras #262 y #263 (respaldo de la URL
+  del front, logs y resultados del lanzador) y la corrección de O-34 (sonda de `E2E_BASE_URL`), la
+  serie queda lista para F6; O-29, O-30 y O-31 siguen abiertas.
 - Dependabot: se aborda al preparar la release 1.0; no se abren hallazgos por avisos sueltos. El aviso
   `minimatch` consta como S-24, con issue #155, y queda aplazado a esa release.
 - Identificadores: `npm run iter:ids` da el último de cada familia antes de asignar uno nuevo.

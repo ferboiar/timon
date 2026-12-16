@@ -93,6 +93,15 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 - `E2E_LOG_SERVIDOR` lo publica la propia suite con la ruta del log que crea, así que `g2` de
   `configuracionBd` no depende de que se exporte a mano.
 
+### Antes de reintentar un fallo
+
+- Conserva las capturas y `error-context.md` de `<runtime>/artifacts/` y lo que haya en
+  `<runtime>/tmp/` antes de repetir la ejecución: el siguiente intento sobrescribe `artifacts/` y
+  vacía `tmp/` al terminar. En el fallo del smoke filtrado del 2026-12-15 se perdió el
+  `error-context.md` así; quedaron el log del intento y el del servidor.
+- El lanzador no hace esa copia automáticamente: hacerla antes de repetir es una acción manual del
+  diagnóstico y evita añadir código y copias en cada pasada.
+
 ## Estructura
 
 | Ruta | Contenido |
