@@ -39,9 +39,8 @@ test.describe('Categorías', () => {
 
     test.afterAll(async ({ paginaSesion: page }) => {
         if (creadas.length === 0) return;
-        const api = /^https?:/.test(page.url()) ? new URL(page.url()).origin : await origenApi(page);
 
-        await registro.limpiar(clienteDePagina(page, api));
+        await registro.limpiar(clienteDePagina(page, await origenApi(page)));
         creadas.length = 0;
     });
 

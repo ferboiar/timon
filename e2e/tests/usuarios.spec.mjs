@@ -42,9 +42,7 @@ test.describe('Usuarios: mensajes de error (F-48)', () => {
 
     test.afterAll(async ({ paginaSesion: page }) => {
         if (nombre) {
-            const api = /^https?:/.test(page.url()) ? new URL(page.url()).origin : await origenApi(page);
-
-            await registro.limpiar(clienteDePagina(page, api));
+            await registro.limpiar(clienteDePagina(page, await origenApi(page)));
         }
 
         if (huerfanos.length > 0) {
