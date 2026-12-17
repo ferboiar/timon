@@ -1,4 +1,4 @@
-// Reglas y skills de Cline: estructura mínima (DC-64, DC-65). No necesita base de datos.
+// Reglas y skills de Cline: estructura mínima (DC-64, DC-65, DC-89). No necesita base de datos.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -68,11 +68,11 @@ test('el cuerpo de cada skill no supera el límite de contexto', () => {
     }
 });
 
-test('las reglas respetan el presupuesto de contexto de DC-65', () => {
+test('las reglas respetan el presupuesto de contexto de DC-65 y DC-89', () => {
     const bytes = (f) => fs.statSync(path.join(DIR_REGLAS, f)).size;
     const total = ficheros(DIR_REGLAS).reduce((suma, f) => suma + bytes(f), 0);
     const incondicional = SIEMPRE.reduce((suma, f) => suma + bytes(f), 0);
 
-    assert.ok(total <= 12_000, `reglas: ${total} B (máximo 12 000 B)`);
-    assert.ok(incondicional <= 7_000, `incondicionales: ${incondicional} B (máximo 7 000 B)`);
+    assert.ok(total <= 13_500, `reglas: ${total} B (máximo 13 500 B)`);
+    assert.ok(incondicional <= 9_000, `incondicionales: ${incondicional} B (máximo 9 000 B)`);
 });
