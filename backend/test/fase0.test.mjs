@@ -7,6 +7,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import mysql from 'mysql2/promise';
 import { ErrorDeNegocio } from '../src/utils/errorDeNegocio.mjs';
+import { ejecutarMigracion } from '../../scripts/basePruebas.mjs';
 
 const dbName = process.env.TEST_DB_NAME ?? 'conta_hogar_test';
 const conexion = {
@@ -22,30 +23,6 @@ if (!/^[a-z0-9_]+_test$/.test(dbName)) {
     throw new Error(`TEST_DB_NAME debe terminar en _test (recibido: ${dbName}).`);
 }
 
-// Ejecuta una migración; si usa DELIMITER (procedimientos y eventos) la parte como lo hace el cliente de línea de comandos
-async function ejecutarMigracion(conexion, sql) {
-    if (!/^\s*DELIMITER\s/im.test(sql)) {
-        await conexion.query(sql);
-        return;
-    }
-    let delimitador = ';';
-    let acumulado = [];
-    for (const linea of sql.split('\n')) {
-        const texto = linea.replace(/\r$/, '');
-        const cambio = texto.match(/^\s*DELIMITER\s+(\S+)\s*$/i);
-        if (cambio) {
-            delimitador = cambio[1];
-            continue;
-        }
-        if (texto.trim() === '' || texto.trim().startsWith('--')) continue;
-        acumulado.push(texto);
-        if (texto.trimEnd().endsWith(delimitador)) {
-            const sentencia = acumulado.join('\n').trimEnd();
-            acumulado = [];
-            await conexion.query(sentencia.slice(0, sentencia.length - delimitador.length));
-        }
-    }
-}
 let db;
 let cerrarPool;
 let completarFechasAnio, deleteRecibo, fechasFaltantes, generarFechasDelAnio, getRecibos, importeDelCargo, pushRecibo;
