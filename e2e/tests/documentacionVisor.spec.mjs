@@ -22,12 +22,12 @@ const DIAGRAMA = 'db/schema/presupuestos';
 
 /** Abre el visor en un documento concreto y espera a que `marked` haya pintado. */
 async function abrirDocumento(page, ruta) {
-    await page.goto(urlDe(`/tech-docs?doc=${ruta}`), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.goto(urlDe(`/tech-docs?doc=${ruta}`), { waitUntil: 'domcontentloaded' });
 
     const contenido = page.locator('.documentation-content');
 
     // `v-if="!isLoading"`: el contenedor solo existe cuando el documento ya se ha cargado
-    await expect(contenido).toBeVisible({ timeout: 30_000 });
+    await expect(contenido).toBeVisible();
 
     return contenido;
 }
@@ -42,10 +42,10 @@ test.describe('Documentación: diagramas del visor (U-24, DC-56)', () => {
     test('el diagrama nomnoml se dibuja en el visor', async ({ paginaSesion: page }) => {
         const contenido = await abrirDocumento(page, DIAGRAMA);
 
-        await expect(contenido).toContainText('Diagrama de Relaciones', { timeout: 20_000 });
+        await expect(contenido).toContainText('Diagrama de Relaciones');
 
         const svg = contenido.locator('.nomnoml-diagram svg');
-        await expect(svg).toBeVisible({ timeout: 30_000 });
+        await expect(svg).toBeVisible();
         await expect(contenido.locator('.diagram-loader')).toHaveCount(0);
         expect(await svg.locator('rect').count()).toBeGreaterThan(0);
     });
@@ -53,7 +53,7 @@ test.describe('Documentación: diagramas del visor (U-24, DC-56)', () => {
     test('el diagrama se vuelve a pintar al cambiar de tema, sin recargar', async ({ paginaSesion: page }) => {
         const contenido = await abrirDocumento(page, DIAGRAMA);
         const svg = contenido.locator('.nomnoml-diagram svg');
-        await expect(svg).toBeVisible({ timeout: 30_000 });
+        await expect(svg).toBeVisible();
 
         // El grupo de un nodo lleva fill y data-name en los dos temas (render claro y oscuro)
         expect(await contenido.locator('.nomnoml-diagram svg g[data-name][fill]').count()).toBeGreaterThan(0);
@@ -66,13 +66,13 @@ test.describe('Documentación: diagramas del visor (U-24, DC-56)', () => {
 
         await botonTema.click();
         try {
-            await expect.poll(marcado, { timeout: 15_000 }).not.toBe(antes);
+            await expect.poll(marcado).not.toBe(antes);
             await expect(contenido.locator('.diagram-error')).toHaveCount(0);
             await expect(svg).toBeVisible();
         } finally {
             // La sesión E2E es compartida: se devuelve el tema aunque falle la aserción
             try {
-                await botonTema.click({ timeout: 5_000 });
+                await botonTema.click();
             } catch (error) {
                 console.warn('No se pudo restaurar el tema de la sesión:', error.message);
             }

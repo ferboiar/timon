@@ -23,8 +23,9 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
-import { urlDe } from './helpers/timon.mjs';
+import { abrirAnticipos, fila } from './helpers/ui.mjs';
 
 /** Prefijo de los datos del caso: con `_AAAAMMDD_HHMMSS` queda en 27 caracteres. */
 const PREFIJO = 'e2e_f40_ant';
@@ -40,72 +41,6 @@ const FECHA_PROPUESTA = '30/06/2027';
 let estado = {};
 const registro = crearRegistro();
 
-/** Petición a la API desde el navegador; nunca desde el contenedor. */
-async function peticionApi(page, { metodo, url, cuerpo = null }) {
-    return page.evaluate(
-        async ({ metodo, url, cuerpo }) => {
-            const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-            const cabeceras = { Authorization: `Bearer ${token}` };
-
-            if (cuerpo !== null) cabeceras['Content-Type'] = 'application/json';
-
-            const respuesta = await fetch(url, {
-                method: metodo,
-                headers: cabeceras,
-                body: cuerpo === null ? undefined : JSON.stringify(cuerpo)
-            });
-
-            const texto = await respuesta.text();
-            let datos = null;
-
-            try {
-                datos = texto ? JSON.parse(texto) : null;
-            } catch {
-                datos = null;
-            }
-
-            return { status: respuesta.status, datos, texto };
-        },
-        { metodo, url, cuerpo }
-    );
-}
-
-/** GET de un listado y comprobación de que responde 200 con un array. */
-async function listado(page, url) {
-    const { status, datos, texto } = await peticionApi(page, { metodo: 'GET', url });
-
-    if (status !== 200 || !Array.isArray(datos)) {
-        throw new Error(`GET ${url} respondió ${status}: ${texto}`);
-    }
-
-    return datos;
-}
-
-/** Abre Anticipos y devuelve el origen de la API a partir del primer listado. */
-async function abrirAnticipos(page) {
-    const respuestas = [];
-    const manejador = (respuesta) => {
-        if (respuesta.request().method() === 'GET' && /\/api\/anticipos$/.test(respuesta.url())) respuestas.push(respuesta);
-    };
-
-    page.on('response', manejador);
-
-    try {
-        await page.goto(urlDe('/pages/advances'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
-
-        return new URL(respuestas[0].url()).origin;
-    } finally {
-        page.off('response', manejador);
-    }
-}
-
-/** Fila de la tabla que contiene el texto (Playwright compara sin distinguir mayúsculas). */
-function filaPorTexto(page, texto) {
-    return page.locator('table tbody tr').filter({ hasText: texto }).first();
-}
-
 /** Fila de expansión del anticipo (la tabla de pagos vive dentro). */
 function expansionDelAnticipo(page, concepto) {
     return page.locator('tr.p-datatable-row-expansion').filter({ hasText: concepto }).first();
@@ -113,7 +48,7 @@ function expansionDelAnticipo(page, concepto) {
 
 /** Anticipos del listado cuyo concepto coincide exactamente. */
 async function anticiposPorConcepto(page, { api, concepto }) {
-    return (await listado(page, `${api}/api/anticipos`)).filter((anticipo) => anticipo.concepto === concepto);
+    return (await listadoApi(page, api, '/api/anticipos')).filter((anticipo) => anticipo.concepto === concepto);
 }
 
 /**
@@ -133,7 +68,7 @@ async function crearAnticipoTrimestralConPago(page, { api, concepto, cuentaId })
         periodicidad: 'trimestral'
     };
 
-    const respuesta = await peticionApi(page, { metodo: 'POST', url: `${api}/api/anticipos`, cuerpo });
+    const respuesta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/anticipos', cuerpo });
 
     if (respuesta.status !== 201) {
         throw new Error(`POST /api/anticipos respondió ${respuesta.status}: ${respuesta.texto}`);
@@ -155,14 +90,14 @@ async function crearAnticipoTrimestralConPago(page, { api, concepto, cuentaId })
             estado: 'pendiente',
             cuenta_destino_id: cuentaId
         };
-        const creado = await peticionApi(page, { metodo: 'POST', url: `${api}/api/anticipos/pagos`, cuerpo: pago });
+        const creado = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/anticipos/pagos', cuerpo: pago });
 
         if (creado.status !== 201) {
             throw new Error(`POST /api/anticipos/pagos respondió ${creado.status}: ${creado.texto}`);
         }
     }
 
-    const pagos = await listado(page, `${api}/api/anticipos/${anticipo.id}/pagos`);
+    const pagos = await listadoApi(page, api, `/api/anticipos/${anticipo.id}/pagos`);
     const fechas = pagos.map((p) => String(p.fecha).slice(0, 10)).join(',');
 
     if (fechas !== `${FECHA_PAGO_ANTERIOR},${FECHA_PAGO}`) {
@@ -174,23 +109,23 @@ async function crearAnticipoTrimestralConPago(page, { api, concepto, cuentaId })
 
 /** Recarga la pantalla, espera la fila del anticipo y la expande con sus pagos. */
 async function expandirAnticipo(page, concepto) {
-    await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
-    await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
-    const fila = filaPorTexto(page, concepto);
+    const filaObjetivo = fila(page, concepto);
 
-    await expect(fila).toBeVisible({ timeout: 20_000 });
-    await fila.locator('button[aria-expanded]').click();
+    await expect(filaObjetivo).toBeVisible();
+    await filaObjetivo.locator('button[aria-expanded]').click();
 
     const expansion = expansionDelAnticipo(page, concepto);
 
-    await expect(expansion).toBeVisible({ timeout: 20_000 });
+    await expect(expansion).toBeVisible();
     // `openNewPago` usa los pagos ya cargados: se espera a las filas de 2026-12-31 y 2027-03-31
-    await expect(expansion.locator('table tbody tr')).toHaveCount(2, { timeout: 20_000 });
+    await expect(expansion.locator('table tbody tr')).toHaveCount(2);
     await expect(expansion).toContainText('diciembre de 2026');
     await expect(expansion).toContainText('marzo de 2027');
 
-    return { fila, expansion };
+    return { fila: filaObjetivo, expansion };
 }
 
 test.describe('Anticipos: fecha propuesta según la periodicidad (F-40)', () => {
@@ -200,7 +135,7 @@ test.describe('Anticipos: fecha propuesta según la periodicidad (F-40)', () => 
         estado = { api: null, cuentaId: null, concepto };
         estado.api = await abrirAnticipos(page);
 
-        const cuentas = await listado(page, `${estado.api}/api/cuentas`);
+        const cuentas = await listadoApi(page, estado.api, '/api/cuentas');
 
         if (cuentas.length === 0) throw new Error('La base no tiene cuentas con las que crear el anticipo de prueba.');
 

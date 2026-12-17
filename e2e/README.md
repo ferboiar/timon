@@ -117,6 +117,8 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 | `scripts/tiempo.mjs` | `conTiempo`: duración de los scripts propios, también cuando fallan |
 | `tests/fixtures.mjs` | Conexión CDP, contexto aislado de auth y contexto de sesión compartida |
 | `tests/helpers/timon.mjs` | `asegurarSesion`, login, navegación y CRUD de categorías |
+| `tests/helpers/ui.mjs` | Helpers de interfaz comunes (`tarjeta`, `fila`, `abrirFila`, `confirmar`, `esperarListado`, …) |
+| `tests/helpers/api.mjs` | Utilidades de API (`origenApi`, `peticionApi`, `listadoApi`, `clienteDeEstado`, `idDeSesion`) |
 | `tests/helpers/diagnostico.mjs` | Adjuntos de fallo (`testInfo.attach`) sin secretos |
 | `tests/auth.spec.mjs` | Login incorrecto, login correcto, cierre de sesión y revocación del token anterior (S-04a); instancia única de `useAuth` con un solo intervalo (F-54) |
 | `tests/cambioPasswordPropia.spec.mjs` | Cambio de la propia contraseña: usuario desechable admin, token nuevo, sesión activa y token anterior revocado (S-04a) |
@@ -143,7 +145,7 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 - tests/usuariosValidacion.spec.mjs: la pantalla deshabilita Guardar con correo o contraseña inválidos; la API responde 400; la edición acepta contraseña omitida y valida la que llegue (F-42, DC-51).
 - tests/borradosEnUso.spec.mjs: una categoría y una cuenta usadas por un recibo responden 409 con mensaje de negocio; los cuerpos de borrado inválidos de cuentas y ahorros responden 400 (F-10, F-43).
 
-Comandos: npm run e2e:validacionUsuarios y npm run e2e:borrados. Los dos declaran timeout de 180 s y se ejecutan con --repeat-each=2 en la verificación de la Fase A.
+Comandos: `npm run e2e:validacionUsuarios` y `npm run e2e:borrados`. Ambos usan el techo global de 60 s (sin `describe.configure({ timeout })` ni `serial` desde F7) y se ejecutan con `--repeat-each=2` en la verificación de la Fase A.
 
 ## Aislamiento y sesión
 
@@ -465,10 +467,10 @@ carga inicial. Ver la sección «Aislamiento y sesión».
 - Algunos selectores dependen de textos y de la estructura actual de Timón; el mapa de
   fuentes y los comentarios de cada test indican de dónde salen.
 
-## Medición de líneas
+## Timeouts y medición de líneas
 
-Indicador del tamaño del código, no un objetivo. Criterio y comandos en `doc/pruebas/e2e.md`
-(«Medición de líneas y duplicación», DC-86). En HEAD, sobre los `.mjs` versionados:
+- Timeouts globales en `playwright.config.mjs`: `timeout: 60_000`, `expect: { timeout: 20_000 }`, `actionTimeout: 30_000`, `navigationTimeout: 30_000` (DC-88). Sin `describe.configure({ timeout })` y con `mode: 'serial'` solo en `configuracionBd`, `categorias` y `usuarios`. Lista blanca de literales en `doc/pruebas/e2e.md` («Helpers comunes y política de timeouts (F7)»).
+- Medición de líneas (indicador del tamaño del código, no un objetivo; criterio DC-86 y nota en DC-87 con suelo descriptivo `6.149` C1 tras F7). Tras F7 (43 ficheros `.mjs`): `8.098 C1 / 5.120 C1b` totales (`6.142 C1 / 3.844 C1b` código de pruebas; `1.956 C1 / 1.276 C1b` infraestructura). Sobre los `.mjs` versionados:
 
 ```bash
 git ls-files 'e2e/*.mjs' 'e2e/**/*.mjs' | xargs wc -l | tail -1

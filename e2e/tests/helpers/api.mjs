@@ -3,6 +3,7 @@
  * La sesión del fixture guarda el token en localStorage o sessionStorage; se reutiliza
  * desde la propia página para no duplicar credenciales ni abrir sesiones nuevas.
  */
+import { apiLocal, clienteConToken, clienteDePagina } from './datos.mjs';
 import { expect, urlDe } from './timon.mjs';
 
 /** Origen real de la API, a partir de la primera respuesta /api/ de la aplicación. */
@@ -14,8 +15,8 @@ export async function origenApi(page) {
 
     page.on('response', escuchar);
     try {
-        await page.goto(urlDe('/dashboard'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
+        await page.goto(urlDe('/dashboard'), { waitUntil: 'domcontentloaded' });
+        await expect.poll(() => respuestas.length).toBeGreaterThan(0);
         return new URL(respuestas[0].url()).origin;
     } finally {
         page.off('response', escuchar);
@@ -24,31 +25,27 @@ export async function origenApi(page) {
 
 /** Petición a la API con el token de la sesión de la página. */
 export async function peticionApi(page, api, { metodo, ruta, cuerpo = null }) {
-    return page.evaluate(
-        async ({ api, metodo, ruta, cuerpo }) => {
-            const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-            const cabeceras = { Authorization: `Bearer ${token}` };
+    return clienteDePagina(page, api)(metodo, ruta, cuerpo);
+}
 
-            if (cuerpo !== null) cabeceras['Content-Type'] = 'application/json';
+/** GET de un listado y comprobación de que responde 200 con un array. */
+export async function listadoApi(page, api, ruta) {
+    const { status, datos, texto } = await peticionApi(page, api, { metodo: 'GET', ruta });
 
-            const respuesta = await fetch(`${api}${ruta}`, {
-                method: metodo,
-                headers: cabeceras,
-                body: cuerpo === null ? undefined : JSON.stringify(cuerpo)
-            });
-            const texto = await respuesta.text();
-            let datos = null;
+    if (status !== 200 || !Array.isArray(datos)) {
+        throw new Error(`GET ${ruta} respondió ${status}: ${texto}`);
+    }
 
-            try {
-                datos = texto ? JSON.parse(texto) : null;
-            } catch {
-                datos = null;
-            }
+    return datos;
+}
 
-            return { status: respuesta.status, datos, texto };
-        },
-        { api, metodo, ruta, cuerpo }
-    );
+/** Cliente HTTP directo a partir de un `storageState` de Playwright. */
+export function clienteDeEstado(storageState, { api = apiLocal() } = {}) {
+    const token = (storageState?.origins ?? []).flatMap((o) => o.localStorage ?? []).find((item) => item.name === 'token')?.value;
+
+    if (!token) throw new Error('El storageState no contiene token de sesión');
+
+    return clienteConToken(token, { api });
 }
 
 /** Id del usuario de la sesión guardada. */

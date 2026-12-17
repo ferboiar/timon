@@ -32,7 +32,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { abrirAjustes, exigirBaseDePrueba, haySesion, urlDeApi } from './helpers/timon.mjs';
+import { abrirAjustes, exigirBaseDePrueba, haySesion, irAPestana, urlDeApi } from './helpers/timon.mjs';
+import { aviso, confirmar } from './helpers/ui.mjs';
 
 const MENSAJE_413 = 'El fichero supera el límite de 100 MB. Reduce el tamaño o divide el volcado.';
 const TOOLTIP_MANTENIMIENTO = 'Usuario opcional con permisos para copias de seguridad y restauración. Si lo dejas vacío, se usa el usuario de la aplicación.';
@@ -59,7 +60,7 @@ test.describe('Base de Datos: configuración de la conexión (S-02, S-03, DC-06)
         await abrirAjustes(page, 'Base de Datos');
 
         for (const campo of ['#db-host', '#db-port', '#db-user', '#db-database']) {
-            await expect(page.locator(campo)).not.toHaveValue('', { timeout: 15_000 });
+            await expect(page.locator(campo)).not.toHaveValue('');
         }
 
         await expect(page.locator('#db-password input')).toHaveValue('');
@@ -87,7 +88,7 @@ test.describe('Base de Datos: configuración de la conexión (S-02, S-03, DC-06)
         await abrirAjustes(page, 'Base de Datos');
 
         await page.locator('label[for="db-maint-user"] i.pi-question-circle').hover();
-        await expect(page.locator('.p-tooltip')).toContainText(TOOLTIP_MANTENIMIENTO, { timeout: 10_000 });
+        await expect(page.locator('.p-tooltip')).toContainText(TOOLTIP_MANTENIMIENTO);
     });
 
     test('k) dos columnas, cajas de 20rem y una sola columna en pantalla pequeña', async ({ paginaSesion: page, conexion }) => {
@@ -160,17 +161,12 @@ test.describe('Base de Datos: configuración de la conexión (S-02, S-03, DC-06)
     });
 });
 
-/** Confirma el diálogo visible de la pestaña. */
-async function confirmarDialogo(page) {
-    await page.locator('.p-dialog:visible').getByRole('button', { name: 'Sí' }).click();
-}
-
 /** Guarda la configuración y espera la respuesta del servidor. */
 async function guardarConfiguracion(page) {
-    const respuesta = page.waitForResponse((r) => r.url().includes('/api/db-config') && r.request().method() === 'PUT', { timeout: 60_000 });
+    const respuesta = page.waitForResponse((r) => r.url().includes('/api/db-config') && r.request().method() === 'PUT');
 
     await page.getByRole('button', { name: 'Guardar' }).click();
-    await confirmarDialogo(page);
+    await confirmar(page);
 
     return respuesta;
 }
@@ -204,14 +200,15 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
         const respuesta = await guardarConfiguracion(page);
 
         expect(respuesta.status()).toBe(200);
-        await expect(page.getByRole('alert').filter({ hasText: 'Configuración de la conexión con base de datos guardada' })).toBeVisible();
+        await expect(aviso(page, 'Configuración de la conexión con base de datos guardada')).toBeVisible();
 
         // La contraseña de la aplicación sigue guardada: probar con el campo vacío funciona
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await abrirAjustes(page, 'Base de Datos');
+        await expect(page.getByRole('tab').first()).toBeVisible();
+        await irAPestana(page, 'Base de Datos');
         await expect(page.locator('#db-password input')).toHaveValue('');
 
-        const [prueba] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db-config/test'), { timeout: 60_000 }), page.getByRole('button', { name: 'Probar' }).click()]);
+        const [prueba] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db-config/test')), page.getByRole('button', { name: 'Probar' }).click()]);
 
         expect(prueba.status()).toBe(200);
     });
@@ -239,7 +236,7 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
         volcado = { name: 'volcado.sql', mimeType: 'application/sql', buffer: cuerpo };
 
         // El volcado temporal del servidor se borra al terminar de enviarlo
-        await expect.poll(() => temporalesDeBase(), { timeout: 15_000 }).toEqual([]);
+        await expect.poll(() => temporalesDeBase()).toEqual([]);
     });
 
     test('d) un fichero de más de 100 MB responde 413 con el mensaje del servidor', async ({ paginaSesion: page }) => {
@@ -278,9 +275,9 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
 
         try {
             await page.locator('input[type="file"]').setInputFiles({ name: 'pequeno.sql', mimeType: 'application/sql', buffer: Buffer.from('no es un volcado') });
-            await confirmarDialogo(page);
+            await confirmar(page);
 
-            await expect(page.getByRole('alert').filter({ hasText: MENSAJE_413 })).toBeVisible({ timeout: 30_000 });
+            await expect(aviso(page, MENSAJE_413)).toBeVisible();
         } finally {
             await page.unroute('**/api/db/restore');
         }
@@ -295,9 +292,9 @@ test.describe('Base de Datos: guardado, copias y restauración', () => {
         await exigirBaseDePrueba(page);
 
         await page.locator('input[type="file"]').setInputFiles(volcado);
-        await confirmarDialogo(page);
+        await confirmar(page);
 
-        await expect(page.getByRole('alert').filter({ hasText: 'Base de datos restaurada correctamente' })).toBeVisible({ timeout: 180_000 });
+        await expect(aviso(page, 'Base de datos restaurada correctamente')).toBeVisible({ timeout: 180_000 });
         expect(temporalesDeBase()).toEqual([]);
 
         // Restaurar no debe cerrar la sesión ni llevar al login.
@@ -325,14 +322,15 @@ test.describe('Base de Datos: CA TLS y usuario de mantenimiento', () => {
         expect(respuesta.status()).toBe(400);
 
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await abrirAjustes(page, 'Base de Datos');
+        await expect(page.getByRole('tab').first()).toBeVisible();
+        await irAPestana(page, 'Base de Datos');
         await expect(page.locator('#db-ca')).toHaveValue(caOriginal);
     });
 
     test('g2) sin CA la conexión vuelve a no verificar el certificado y el aviso queda en el log', async ({ paginaSesion: page }) => {
         await abrirAjustes(page, 'Base de Datos');
 
-        const [prueba] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db-config/test'), { timeout: 60_000 }), page.getByRole('button', { name: 'Probar' }).click()]);
+        const [prueba] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db-config/test')), page.getByRole('button', { name: 'Probar' }).click()]);
 
         expect(prueba.status()).toBe(200);
 
@@ -357,7 +355,8 @@ test.describe('Base de Datos: CA TLS y usuario de mantenimiento', () => {
         fs.writeFileSync(ruta, contenido + String.fromCharCode(10) + 'DB_SSL_CA="-----BEGIN CERTIFICATE-----MIIB-----END CERTIFICATE-----"' + String.fromCharCode(10));
 
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await abrirAjustes(page, 'Base de Datos');
+        await expect(page.getByRole('tab').first()).toBeVisible();
+        await irAPestana(page, 'Base de Datos');
 
         await expect(page.locator('#db-ca')).toHaveValue(/BEGIN CERTIFICATE/);
 
@@ -397,7 +396,8 @@ test.describe('Base de Datos: CA TLS y usuario de mantenimiento', () => {
         expect((await guardarConfiguracion(page)).status()).toBe(200);
 
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await abrirAjustes(page, 'Base de Datos');
+        await expect(page.getByRole('tab').first()).toBeVisible();
+        await irAPestana(page, 'Base de Datos');
         await expect(page.locator('#db-maint-user')).toHaveValue('');
 
         // Si la contraseña se hubiera conservado, esto se guardaría sin pedir nada

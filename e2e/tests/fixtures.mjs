@@ -92,9 +92,6 @@ async function estadoDe(conexion, estados, clave) {
         const contexto = await conexion.newContext({ viewport: null, baseURL: baseUrl() });
         const pagina = await contexto.newPage();
 
-        // Siembra única desde una página pública: la reserva que prevé el plan.
-        await pagina.goto('/pages/notfound', { waitUntil: 'domcontentloaded', timeout: 45_000 });
-
         try {
             await iniciarSesion(pagina, credencialesDe(clave), { recordar: true });
         } catch (error) {
@@ -125,7 +122,7 @@ export async function conPerfil(conexion, clave, funcion, opciones = {}) {
     const page = await contexto.newPage();
 
     if (page.url() === 'about:blank') {
-        await page.goto('/favicon.ico', { waitUntil: 'commit', timeout: 45_000 });
+        await page.goto('/favicon.ico', { waitUntil: 'commit' });
 
         let token = null;
 
@@ -135,7 +132,7 @@ export async function conPerfil(conexion, clave, funcion, opciones = {}) {
             // Un documento de imagen puede no exponer localStorage; se usa la página de la app.
         }
 
-        if (!token) await page.goto('/pages/notfound', { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        if (!token) await page.goto('/pages/notfound', { waitUntil: 'domcontentloaded' });
     }
 
     try {

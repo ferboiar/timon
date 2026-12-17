@@ -18,7 +18,7 @@ test.afterEach(async ({ paginaSesion: page }, testInfo) => {
 });
 
 test('Timón carga en Edge del portátil', async ({ paginaSesion: page }) => {
-    const respuesta = await page.goto(urlDe('/dashboard'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    const respuesta = await page.goto(urlDe('/dashboard'), { waitUntil: 'domcontentloaded' });
 
     expect(respuesta).not.toBeNull();
     expect(respuesta.status()).toBeLessThan(400);

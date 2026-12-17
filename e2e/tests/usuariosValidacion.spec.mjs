@@ -11,11 +11,10 @@ import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { LIMITES, clienteDePagina, contrasenaDeUsuario, crearRegistro, emailDeUsuario, nombre as nombreE2E } from './helpers/datos.mjs';
 import { abrirAjustes, cerrarDialogoUsuario, dialogoUsuario, filaUsuario, irAPestana, urlDe } from './helpers/timon.mjs';
 import { origenApi, peticionApi } from './helpers/api.mjs';
+import { abrirFila } from './helpers/ui.mjs';
 
 const estado = { api: null, nombre: null };
 const registro = crearRegistro();
-
-test.describe.configure({ timeout: 180_000, mode: 'serial' });
 
 test.describe('Validación de usuarios (F-42, DC-51)', () => {
     test.beforeAll(async ({ paginaSesion: page }) => {
@@ -64,24 +63,20 @@ test.describe('Validación de usuarios (F-42, DC-51)', () => {
         registro.usuario(nombre);
 
         try {
-            await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-            await expect(page.getByRole('tab').first()).toBeVisible({ timeout: 30_000 });
+            await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded' });
+            await expect(page.getByRole('tab').first()).toBeVisible();
             await irAPestana(page, 'Usuarios');
 
             const fila = filaUsuario(page, nombre);
 
             await expect(fila).toHaveCount(1);
-            await fila.locator('button:has(.pi-pencil)').first().click();
-
-            const dialogo = dialogoUsuario(page);
-
-            await expect(dialogo).toBeVisible();
+            const dialogo = await abrirFila(fila, { page, titulo: 'Detalle del usuario' });
 
             const nuevoEmail = emailDeUsuario(nombre + '-edit');
 
             await dialogo.locator('#email').fill(nuevoEmail);
 
-            const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/users') && r.request().method() === 'PUT', { timeout: 30_000 }), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
+            const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/users') && r.request().method() === 'PUT'), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
 
             expect(respuesta.status()).toBe(200);
             await expect(dialogo).toBeHidden();

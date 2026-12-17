@@ -16,14 +16,12 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { origenApi } from './helpers/api.mjs';
-import { LIMITES, clienteDePagina, contrasenaDeUsuario, crearRegistro, emailDeUsuario, nombre } from './helpers/datos.mjs';
-import { abrirAjustes, cambiarPasswordPropia, crearUsuarioApi, iniciarSesion, tokenDePagina, urlDe, urlDeApi } from './helpers/timon.mjs';
+import { LIMITES, clienteAdmin, contrasenaDeUsuario, crearRegistro, emailDeUsuario, nombre } from './helpers/datos.mjs';
+import { abrirAjustes, cambiarPasswordPropia, iniciarSesion, tokenDePagina, urlDe, urlDeApi } from './helpers/timon.mjs';
 
 test.describe('Cambio de la propia contraseña (S-04a)', () => {
     /** Usuario desechable de esta ejecución. */
     const registro = crearRegistro();
-    let api = null;
     let contrasena = null;
     let contrasenaNueva = null;
 
@@ -33,25 +31,24 @@ test.describe('Cambio de la propia contraseña (S-04a)', () => {
         }
     });
 
-    test.afterAll(async ({ paginaSesion: page }) => {
-        await registro.limpiar(clienteDePagina(page, api || (await origenApi(page))));
+    test.afterAll(async () => {
+        await registro.limpiar(await clienteAdmin());
     });
 
-    test('cambia la propia contraseña, conserva la sesión y revoca el token anterior', async ({ paginaSesion: adminPage, paginaAuth: page }) => {
-        api = await origenApi(adminPage);
+    test('cambia la propia contraseña, conserva la sesión y revoca el token anterior', async ({ paginaAuth: page }) => {
         const usuarioNombre = await nombre('e2e_usuario_pwd', LIMITES.usuarios);
         const email = emailDeUsuario(usuarioNombre);
         contrasena = contrasenaDeUsuario(usuarioNombre);
         contrasenaNueva = `Nueva_${usuarioNombre.slice(-6)}!aB3`;
 
-        const creada = await crearUsuarioApi(adminPage, { username: usuarioNombre, email, password: contrasena, rol: 'admin' });
-        const cuerpoAlta = await creada.json().catch(() => null);
+        const pedirAdmin = await clienteAdmin();
+        const creada = await pedirAdmin('POST', '/api/users', { username: usuarioNombre, email, password: contrasena, rol: 'admin' });
 
-        if (creada.status() !== 201 || !cuerpoAlta?.id) {
-            throw new Error(`No se pudo crear el usuario desechable: HTTP ${creada.status()} ${JSON.stringify(cuerpoAlta)}`);
+        if (creada.status !== 201 || !creada.datos?.id) {
+            throw new Error(`No se pudo crear el usuario desechable: HTTP ${creada.status} ${creada.texto}`);
         }
 
-        registro.usuario({ id: cuerpoAlta.id, username: usuarioNombre });
+        registro.usuario({ id: creada.datos.id, username: usuarioNombre });
         console.log(`[CREADO] ${usuarioNombre}`);
 
         await iniciarSesion(page, { usuario: usuarioNombre, password: contrasena });
@@ -81,8 +78,8 @@ test.describe('Cambio de la propia contraseña (S-04a)', () => {
         expect(revocado.status()).toBe(401);
 
         // La sesión sigue activa con el token nuevo en la interfaz.
-        await page.goto(urlDe('/dashboard'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.goto(urlDe('/dashboard'), { waitUntil: 'domcontentloaded' });
         await expect(page).toHaveURL(/\/dashboard$/);
-        await expect(page.locator('.layout-topbar')).toBeVisible({ timeout: 20_000 });
+        await expect(page.locator('.layout-topbar')).toBeVisible();
     });
 });

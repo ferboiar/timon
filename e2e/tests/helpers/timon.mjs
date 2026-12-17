@@ -21,6 +21,7 @@ import { errors, expect, test } from '@playwright/test';
 import { credenciales, credencialesDeRol, urlDe } from '../../scripts/entorno.mjs';
 import { baseDeConfiguracion, baseEsDePrueba } from './bases.mjs';
 import { clasificarNombre } from './datos.mjs';
+import { cerrarDialogos, confirmar } from './ui.mjs';
 
 export { expect, credenciales, credencialesDeRol, urlDe };
 
@@ -43,11 +44,11 @@ export async function haySesion(page) {
  * y el pie de página, no solo la ausencia de error.
  */
 export async function iniciarSesion(page, { usuario, password } = credenciales(), { recordar = false } = {}) {
-    await page.goto(urlDe('/auth/login'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.goto(urlDe('/auth/login'), { waitUntil: 'domcontentloaded' });
     // 20 s, como el resto del fichero: los 5 s por defecto son demasiado justos para el
     // primer pintado del formulario en un contexto nuevo bajo carga (fallo visto en
     // sesionCaducada: «element(s) not found», Timeout 5000ms).
-    await expect(page.getByLabel('Usuario')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByLabel('Usuario')).toBeVisible();
 
     await page.getByLabel('Usuario').fill(usuario);
     await page.getByPlaceholder('Contraseña').fill(password);
@@ -56,9 +57,9 @@ export async function iniciarSesion(page, { usuario, password } = credenciales()
     // label apunta al wrapper de PrimeVue, no al input: el checkbox se marca por su input.
     if (recordar) await page.locator('#rememberme1 input[type=checkbox]').check();
 
-    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/auth/login') && r.request().method() === 'POST', { timeout: 30_000 }), page.getByRole('button', { name: 'Iniciar Sesión' }).click()]);
+    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/auth/login') && r.request().method() === 'POST'), page.getByRole('button', { name: 'Iniciar Sesión' }).click()]);
 
-    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/dashboard$/);
 
     return respuesta;
 }
@@ -72,7 +73,7 @@ export async function iniciarSesion(page, { usuario, password } = credenciales()
  * usa la aserción.
  */
 export async function abrirCategorias(page) {
-    await page.goto(urlDe('/pages/categories'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.goto(urlDe('/pages/categories'), { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('button', { name: 'Nueva' })).toBeVisible();
     await expect(page.getByRole('table')).toBeVisible();
 }
@@ -123,7 +124,7 @@ export async function crearCategoria(page, nombre) {
 
     await dialogo.getByLabel('Nombre').fill(nombre);
 
-    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/categorias') && r.request().method() === 'POST', { timeout: 30_000 }), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
+    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/categorias') && r.request().method() === 'POST'), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
 
     return respuesta;
 }
@@ -143,10 +144,7 @@ export async function eliminarCategoria(page, nombre) {
 
     await fila.first().locator('button:has(.pi-trash)').click();
 
-    const confirmacion = page.getByRole('dialog', { name: 'Confirmar' });
-    await expect(confirmacion).toBeVisible();
-
-    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/categorias') && r.request().method() === 'DELETE', { timeout: 30_000 }), confirmacion.getByRole('button', { name: 'Sí' }).click()]);
+    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/categorias') && r.request().method() === 'DELETE'), confirmar(page)]);
 
     return respuesta;
 }
@@ -225,14 +223,14 @@ export async function cambiarPasswordPropia(page, nombre, password) {
     const guardar = dialogo.getByRole('button', { name: 'Guardar' });
     await expect(guardar).toBeEnabled();
 
-    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/users/password') && r.request().method() === 'PUT', { timeout: 30_000 }), guardar.click()]);
+    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/users/password') && r.request().method() === 'PUT'), guardar.click()]);
 
     return { respuesta, dialogo };
 }
 
 /** Abre `/settings` y, si se indica, activa una pestaña concreta. */
 export async function abrirAjustes(page, pestana = null) {
-    await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('tab').first()).toBeVisible();
 
     if (pestana) await irAPestana(page, pestana);
@@ -269,19 +267,14 @@ export async function crearUsuario(page, { username, email, password }) {
     await dialogo.locator('input[type="password"]').first().fill(password);
     await dialogo.locator('#email').fill(email);
 
-    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/users') && r.request().method() === 'POST', { timeout: 30_000 }), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
+    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/users') && r.request().method() === 'POST'), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
 
     return respuesta;
 }
 
 /** Cierra el diálogo de usuario sin guardar, si sigue abierto. */
 export async function cerrarDialogoUsuario(page) {
-    const dialogo = dialogoUsuario(page);
-
-    if (await dialogo.isVisible()) {
-        await dialogo.getByRole('button', { name: 'Cancelar' }).click();
-        await expect(dialogo).toBeHidden();
-    }
+    await cerrarDialogos(page, { dialogo: dialogoUsuario(page) });
 }
 
 /**
@@ -295,30 +288,14 @@ export async function eliminarUsuario(page, nombre) {
 
     await fila.first().locator('button:has(.pi-trash)').click();
 
-    const confirmacion = page.getByRole('dialog', { name: 'Confirmar' });
-    await expect(confirmacion).toBeVisible();
-
-    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/users') && r.request().method() === 'DELETE', { timeout: 30_000 }), confirmacion.getByRole('button', { name: 'Sí' }).click()]);
+    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/users') && r.request().method() === 'DELETE'), confirmar(page)]);
 
     return respuesta;
 }
 
-/**
- * Filtra por el concepto la tabla de una tarjeta de Recibos usando su buscador global.
- *
- * Las tarjetas de Recibos paginan de 8 en 8 y ordenan por fecha, así que un recibo con fecha de
- * diciembre puede caer en la segunda página y no estar en el DOM. El buscador de la tarjeta lo
- * deja en la primera. `contenedor` puede ser la página (primera tarjeta) o una tarjeta concreta.
- */
-export async function filtrarPorBuscador(contenedor, concepto) {
-    const buscador = contenedor.locator('input[placeholder="Buscar..."]').first();
-    await expect(buscador).toBeVisible({ timeout: 20_000 });
-    await buscador.fill(concepto);
-}
-
 /** Abre /pages/accounts y espera la tabla de cuentas. */
 export async function abrirCuentas(page) {
-    await page.goto(urlDe('/pages/accounts'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.goto(urlDe('/pages/accounts'), { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('button', { name: 'Nueva' })).toBeVisible();
     await expect(page.getByRole('table')).toBeVisible();
 }
@@ -341,7 +318,7 @@ export async function eliminarCuenta(page, nombre) {
     const fila = filaCuenta(page, nombre);
 
     try {
-        await fila.first().waitFor({ state: 'visible', timeout: 20_000 });
+        await fila.first().waitFor({ state: 'visible' });
     } catch (error) {
         if (error instanceof errors.TimeoutError) return null;
 
@@ -350,10 +327,7 @@ export async function eliminarCuenta(page, nombre) {
 
     await fila.first().locator('button:has(.pi-trash)').click();
 
-    const confirmacion = page.getByRole('dialog', { name: 'Confirmar' });
-    await expect(confirmacion).toBeVisible();
-
-    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/cuentas') && r.request().method() === 'DELETE', { timeout: 30_000 }), confirmacion.getByRole('button', { name: 'Sí' }).click()]);
+    const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/cuentas') && r.request().method() === 'DELETE'), confirmar(page)]);
 
     return respuesta;
 }
@@ -401,7 +375,7 @@ export async function baseEnUso(page) {
     }
 
     await expect(page.locator('#db-database'))
-        .not.toHaveValue('', { timeout: 15_000 })
+        .not.toHaveValue('')
         .catch(() => {});
 
     const enPantalla = await page

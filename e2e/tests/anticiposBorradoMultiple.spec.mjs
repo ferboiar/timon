@@ -21,8 +21,9 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
-import { urlDe } from './helpers/timon.mjs';
+import { abrirAnticipos, aviso, dialogoConfirmar, fila } from './helpers/ui.mjs';
 
 /** Prefijo de los datos del caso: con `_AAAAMMDD_HHMMSS` queda en 27 caracteres. */
 const PREFIJO = 'e2e_f39_ant';
@@ -31,78 +32,9 @@ const PREFIJO = 'e2e_f39_ant';
 let estado = {};
 const registro = crearRegistro();
 
-/** Petición a la API desde el navegador; nunca desde el contenedor. */
-async function peticionApi(page, { metodo, url, cuerpo = null }) {
-    return page.evaluate(
-        async ({ metodo, url, cuerpo }) => {
-            const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-            const cabeceras = { Authorization: `Bearer ${token}` };
-
-            if (cuerpo !== null) cabeceras['Content-Type'] = 'application/json';
-
-            const respuesta = await fetch(url, {
-                method: metodo,
-                headers: cabeceras,
-                body: cuerpo === null ? undefined : JSON.stringify(cuerpo)
-            });
-
-            const texto = await respuesta.text();
-            let datos = null;
-
-            try {
-                datos = texto ? JSON.parse(texto) : null;
-            } catch {
-                datos = null;
-            }
-
-            return { status: respuesta.status, datos, texto };
-        },
-        { metodo, url, cuerpo }
-    );
-}
-
-/** GET de un listado y comprobación de que responde 200 con un array. */
-async function listado(page, url) {
-    const { status, datos, texto } = await peticionApi(page, { metodo: 'GET', url });
-
-    if (status !== 200 || !Array.isArray(datos)) {
-        throw new Error(`GET ${url} respondió ${status}: ${texto}`);
-    }
-
-    return datos;
-}
-
-/** Abre Anticipos y devuelve el origen de la API a partir del primer listado. */
-async function abrirAnticipos(page) {
-    const respuestas = [];
-    const manejador = (respuesta) => {
-        if (respuesta.request().method() === 'GET' && /\/api\/anticipos$/.test(respuesta.url())) respuestas.push(respuesta);
-    };
-
-    page.on('response', manejador);
-
-    try {
-        await page.goto(urlDe('/pages/advances'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
-
-        return new URL(respuestas[0].url()).origin;
-    } finally {
-        page.off('response', manejador);
-    }
-}
-
-/** Fila de la tabla por su texto, sin distinguir mayúsculas (la pantalla capitaliza). */
-function filaPorTexto(page, texto) {
-    return page
-        .locator('table tbody tr')
-        .filter({ hasText: new RegExp(texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') })
-        .first();
-}
-
 /** Anticipos del listado cuyo concepto coincide exactamente. */
 async function anticiposPorConcepto(page, { api, concepto }) {
-    return (await listado(page, `${api}/api/anticipos`)).filter((anticipo) => anticipo.concepto === concepto);
+    return (await listadoApi(page, api, '/api/anticipos')).filter((anticipo) => anticipo.concepto === concepto);
 }
 
 /** IDs del anticipo por concepto. */
@@ -114,7 +46,7 @@ async function idsDeConcepto(page, { api, concepto }) {
 async function idsAjenos(page) {
     const conceptos = new Set(estado.conceptos ?? []);
 
-    return (await listado(page, `${estado.api}/api/anticipos`))
+    return (await listadoApi(page, estado.api, '/api/anticipos'))
         .filter((anticipo) => !conceptos.has(anticipo.concepto))
         .map((anticipo) => anticipo.id)
         .sort((a, b) => a - b);
@@ -134,7 +66,7 @@ async function crearAnticipo(page, { api, concepto, cuentaId, conPago = false })
         periodicidad: null
     };
 
-    const respuesta = await peticionApi(page, { metodo: 'POST', url: `${api}/api/anticipos`, cuerpo });
+    const respuesta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/anticipos', cuerpo });
 
     if (respuesta.status !== 201) {
         throw new Error(`POST /api/anticipos respondió ${respuesta.status}: ${respuesta.texto}`);
@@ -156,13 +88,13 @@ async function crearAnticipo(page, { api, concepto, cuentaId, conPago = false })
             estado: 'pendiente',
             cuenta_destino_id: cuentaId
         };
-        const creado = await peticionApi(page, { metodo: 'POST', url: `${api}/api/anticipos/pagos`, cuerpo: pago });
+        const creado = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/anticipos/pagos', cuerpo: pago });
 
         if (creado.status !== 201) {
             throw new Error(`POST /api/anticipos/pagos respondió ${creado.status}: ${creado.texto}`);
         }
 
-        const pagos = await listado(page, `${api}/api/anticipos/${anticipo.id}/pagos`);
+        const pagos = await listadoApi(page, api, `/api/anticipos/${anticipo.id}/pagos`);
 
         if (pagos.length !== 1) {
             throw new Error(`El anticipo ${concepto} debería tener un pago y tiene ${pagos.length}`);
@@ -172,23 +104,18 @@ async function crearAnticipo(page, { api, concepto, cuentaId, conPago = false })
     return anticipo.id;
 }
 
-/** Diálogo de confirmación del borrado múltiple. */
-function dialogoBorradoMultiple(page) {
-    return page.getByRole('dialog', { name: 'Confirmar' }).filter({ hasText: 'anticipos seleccionados' });
-}
-
 /** Recarga la pantalla y espera a la barra y a las dos filas de prueba. */
 async function recargarYEsperarFilas(page, conceptos) {
-    await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
-    await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible({ timeout: 20_000 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
-    const filas = conceptos.map((concepto) => filaPorTexto(page, concepto));
+    const filasObjetivo = conceptos.map((concepto) => fila(page, concepto));
 
-    for (const fila of filas) {
-        await expect(fila).toBeVisible({ timeout: 20_000 });
+    for (const filaObjetivo of filasObjetivo) {
+        await expect(filaObjetivo).toBeVisible();
     }
 
-    return filas;
+    return filasObjetivo;
 }
 
 test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
@@ -198,7 +125,7 @@ test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
         estado = { api: null, cuentaId: null, conceptos };
         estado.api = await abrirAnticipos(page);
 
-        const cuentas = await listado(page, `${estado.api}/api/cuentas`);
+        const cuentas = await listadoApi(page, estado.api, '/api/cuentas');
 
         if (cuentas.length === 0) throw new Error('La base no tiene cuentas con las que crear los anticipos de prueba.');
 
@@ -248,7 +175,7 @@ test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
 
         await borrar.click();
 
-        const dialogo = dialogoBorradoMultiple(page);
+        const dialogo = dialogoConfirmar(page, 'anticipos seleccionados');
 
         await expect(dialogo).toBeVisible();
         await dialogo.getByRole('button', { name: 'No' }).click();
@@ -275,8 +202,8 @@ test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
         await expect(dialogo).toBeVisible();
         await dialogo.getByRole('button', { name: 'Sí' }).click();
 
-        await expect.poll(() => respuestas.length, { timeout: 30_000 }).toBe(1);
-        await expect.poll(() => borrados, { timeout: 30_000 }).toBe(1);
+        await expect.poll(() => respuestas.length).toBe(1);
+        await expect.poll(() => borrados).toBe(1);
         page.off('response', recoger);
         page.off('request', contarBorrados);
         expect(respuestas).toEqual([200]);
@@ -288,13 +215,13 @@ test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
             'el DELETE debe llevar exactamente los dos IDs seleccionados'
         ).toEqual([idConPago, idSinPago].sort((a, b) => a - b));
 
-        const aviso = page.locator('.p-toast-message').filter({ hasText: 'Anticipos eliminados' });
+        const toast = aviso(page, 'Anticipos eliminados');
 
-        await expect(aviso).toBeVisible({ timeout: 20_000 });
-        await expect(aviso).toContainText('Éxito');
+        await expect(toast).toBeVisible();
+        await expect(toast).toContainText('Éxito');
 
-        await expect(filaConPago).toHaveCount(0, { timeout: 20_000 });
-        await expect(filaSinPago).toHaveCount(0, { timeout: 20_000 });
+        await expect(filaConPago).toHaveCount(0);
+        await expect(filaSinPago).toHaveCount(0);
         await expect(borrar).toBeDisabled();
 
         expect(await idsDeConcepto(page, { api: estado.api, concepto: conPago })).toEqual([]);
@@ -329,15 +256,15 @@ test.describe('Anticipos: borrado múltiple desde la barra (F-39)', () => {
         try {
             await borrar.click();
 
-            const dialogo = dialogoBorradoMultiple(page);
+            const dialogo = dialogoConfirmar(page, 'anticipos seleccionados');
 
             await expect(dialogo).toBeVisible();
             await dialogo.getByRole('button', { name: 'Sí' }).click();
 
-            const aviso = page.locator('.p-toast-message').filter({ hasText: mensaje });
+            const toast = aviso(page, mensaje);
 
-            await expect(aviso).toBeVisible({ timeout: 20_000 });
-            await expect(aviso).toContainText('Error');
+            await expect(toast).toBeVisible();
+            await expect(toast).toContainText('Error');
 
             // El diálogo sigue abierto para reintentar y las dos filas se conservan
             await expect(dialogo).toBeVisible();

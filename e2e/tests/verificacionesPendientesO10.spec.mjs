@@ -21,118 +21,19 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
+import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
-import { abrirAjustes, exigirBaseDePrueba, filtrarPorBuscador, urlDe } from './helpers/timon.mjs';
+import { abrirAjustes, exigirBaseDePrueba, urlDe } from './helpers/timon.mjs';
+import { abrirAhorros, abrirAnticipos, abrirFila, abrirRecibos, dialogoConfirmar, fila, filas, filtrar, tarjeta } from './helpers/ui.mjs';
 
 /** Estado del test en curso, para la limpieza segura de `afterEach`. */
 let estado = {};
 const registro = crearRegistro();
 
-/** Tarjeta de periodicidad cuyo título exacto es `titulo`. */
-function tarjeta(page, titulo) {
-    return page.locator('.card').filter({ has: page.getByText(titulo, { exact: true }) });
-}
-
-/** Filas de datos de una tarjeta de Recibos (las únicas que tienen papelera). */
-function filasConBorrado(contenedor) {
-    return contenedor.locator('table tbody tr:has(button .pi-trash)');
-}
-
-/** Fila de una tabla por su texto, sin distinguir mayúsculas (la pantalla capitaliza). */
-function filaPorTexto(page, texto) {
-    return page
-        .locator('table tbody tr')
-        .filter({ hasText: new RegExp(texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') })
-        .first();
-}
-
-/** Petición a la API desde el navegador; nunca desde el contenedor. */
-async function peticionApi(page, { metodo, url, cuerpo = null }) {
-    return page.evaluate(
-        async ({ metodo, url, cuerpo }) => {
-            const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-            const cabeceras = { Authorization: `Bearer ${token}` };
-
-            if (cuerpo !== null) cabeceras['Content-Type'] = 'application/json';
-
-            const respuesta = await fetch(url, {
-                method: metodo,
-                headers: cabeceras,
-                body: cuerpo === null ? undefined : JSON.stringify(cuerpo)
-            });
-
-            const texto = await respuesta.text();
-            let datos = null;
-
-            try {
-                datos = texto ? JSON.parse(texto) : null;
-            } catch {
-                datos = null;
-            }
-
-            return { status: respuesta.status, datos, texto };
-        },
-        { metodo, url, cuerpo }
-    );
-}
-
-/** GET de un listado y comprobación de que responde 200 con un array. */
-async function listado(page, url) {
-    const { status, datos, texto } = await peticionApi(page, { metodo: 'GET', url });
-
-    if (status !== 200 || !Array.isArray(datos)) {
-        throw new Error(`GET ${url} respondió ${status}: ${texto}`);
-    }
-
-    return datos;
-}
-
-/** Abre una pantalla y devuelve el origen de la API a partir de la primera respuesta indicada. */
-async function origenDesde(page, { ruta, patron, boton = 'Nuevo' }) {
-    const respuestas = [];
-    const manejador = (respuesta) => {
-        if (respuesta.request().method() === 'GET' && patron.test(respuesta.url())) respuestas.push(respuesta);
-    };
-
-    page.on('response', manejador);
-
-    try {
-        await page.goto(urlDe(ruta), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-        await expect(page.getByRole('button', { name: boton })).toBeVisible();
-        await expect.poll(() => respuestas.length, { timeout: 20_000 }).toBeGreaterThan(0);
-
-        return respuestas[0];
-    } finally {
-        page.off('response', manejador);
-    }
-}
-
-/** Captura el origen de la API y el año desde el primer listado de Recibos. */
-async function abrirRecibos(page) {
-    const respuesta = await origenDesde(page, { ruta: '/pages/bills', patron: /\/api\/recibos\?.*a%C3%B1o=|.*año=/ });
-    const url = new URL(respuesta.url());
-
-    return { api: url.origin, anio: url.searchParams.get('año') ?? String(new Date().getFullYear()) };
-}
-
-/** Captura el origen de la API desde el listado de Ahorros. */
-async function abrirAhorros(page) {
-    const respuesta = await origenDesde(page, { ruta: '/pages/savings', patron: /\/api\/ahorros$/ });
-
-    return new URL(respuesta.url()).origin;
-}
-
-/** Captura el origen de la API desde el listado de Anticipos. */
-async function abrirAnticipos(page) {
-    const respuesta = await origenDesde(page, { ruta: '/pages/advances', patron: /\/api\/anticipos$/ });
-
-    return new URL(respuesta.url()).origin;
-}
-
 /** Datos mínimos para crear un recibo: primera categoría y primera cuenta. */
 async function catalogos(page, api) {
-    const categorias = await listado(page, `${api}/api/categorias`);
-    const cuentas = await listado(page, `${api}/api/cuentas`);
+    const categorias = await listadoApi(page, api, '/api/categorias');
+    const cuentas = await listadoApi(page, api, '/api/cuentas');
 
     if (categorias.length === 0) throw new Error('La base no tiene categorías con las que crear el recibo de prueba.');
     if (cuentas.length === 0) throw new Error('La base no tiene cuentas con las que crear el recibo de prueba.');
@@ -142,13 +43,10 @@ async function catalogos(page, api) {
 
 /** Ids de un recibo por concepto y año. */
 async function idsDelRecibo(page, { api, anio, concepto, periodicidad = 'anual' }) {
-    const url = new URL(`${api}/api/recibos`);
-    url.searchParams.set('periodicidad', periodicidad);
-    url.searchParams.set('año', String(anio));
+    const consulta = new URLSearchParams({ periodicidad, año: String(anio) });
+    const filasApi = await listadoApi(page, api, `/api/recibos?${consulta}`);
 
-    const filas = await listado(page, url.toString());
-
-    return [...new Set(filas.filter((fila) => fila.concepto === concepto).map((fila) => fila.id))];
+    return [...new Set(filasApi.filter((filaApi) => filaApi.concepto === concepto).map((filaApi) => filaApi.id))];
 }
 
 /** Crea un recibo mensual con un cargo pagado de enero y otro pendiente de febrero. */
@@ -168,7 +66,7 @@ async function crearReciboMensualConPagado(page, { api, anio, concepto }) {
         ]
     };
 
-    const respuesta = await peticionApi(page, { metodo: 'POST', url: `${api}/api/recibos`, cuerpo });
+    const respuesta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo });
 
     if (respuesta.status !== 201) {
         throw new Error(`POST /api/recibos (mensual) respondió ${respuesta.status}: ${respuesta.texto}`);
@@ -190,7 +88,7 @@ async function crearReciboAnual(page, { api, anio, concepto, estadoCargo = 'pend
         cargo: [{ fecha, estado: estadoCargo, comentario: '', activo: 1, importe: 10 }]
     };
 
-    const respuesta = await peticionApi(page, { metodo: 'POST', url: `${api}/api/recibos`, cuerpo });
+    const respuesta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo });
 
     if (respuesta.status !== 201) {
         throw new Error(`POST /api/recibos respondió ${respuesta.status}: ${respuesta.texto}`);
@@ -199,7 +97,7 @@ async function crearReciboAnual(page, { api, anio, concepto, estadoCargo = 'pend
 
 /** Crea un ahorro con fecha objetivo, para probar el reintento sin mutar el formulario. */
 async function crearAhorro(page, { api, concepto }) {
-    const respuesta = await peticionApi(page, { metodo: 'POST', url: `${api}/api/ahorros`, cuerpo: { concepto, descripcion: '', ahorrado: 10, fecha_objetivo: '2027-01-31', activo: 1 } });
+    const respuesta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/ahorros', cuerpo: { concepto, descripcion: '', ahorrado: 10, fecha_objetivo: '2027-01-31', activo: 1 } });
 
     if (respuesta.status !== 201) {
         throw new Error(`POST /api/ahorros respondió ${respuesta.status}: ${respuesta.texto}`);
@@ -208,7 +106,7 @@ async function crearAhorro(page, { api, concepto }) {
 
 /** Crea un anticipo con fechas, sin plan de pagos, para probar el reintento sin mutar el formulario. */
 async function crearAnticipo(page, { api, concepto }) {
-    const cuentas = await listado(page, `${api}/api/cuentas`);
+    const cuentas = await listadoApi(page, api, '/api/cuentas');
 
     if (cuentas.length === 0) throw new Error('La base no tiene cuentas con las que crear el anticipo de prueba.');
 
@@ -224,7 +122,7 @@ async function crearAnticipo(page, { api, concepto }) {
         periodicidad: null
     };
 
-    const respuesta = await peticionApi(page, { metodo: 'POST', url: `${api}/api/anticipos`, cuerpo });
+    const respuesta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/anticipos', cuerpo });
 
     if (respuesta.status !== 201) {
         throw new Error(`POST /api/anticipos respondió ${respuesta.status}: ${respuesta.texto}`);
@@ -248,17 +146,13 @@ test.describe('O-10 / F-16: el reintento tras un rechazo conserva el formulario'
 
         await crearAhorro(page, { api: estado.api, concepto: estado.ahorro });
 
-        await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.reload({ waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
-        const fila = filaPorTexto(page, estado.ahorro);
+        const filaAhorro = fila(page, estado.ahorro);
 
-        await expect(fila).toBeVisible({ timeout: 20_000 });
-        await fila.locator('button:has(.pi-pencil)').first().click();
-
-        const dialogo = page.getByRole('dialog', { name: 'Detalle del ahorro' });
-
-        await expect(dialogo).toBeVisible();
+        await expect(filaAhorro).toBeVisible();
+        const dialogo = await abrirFila(filaAhorro, { page, titulo: 'Detalle del ahorro' });
         await dialogo.locator('#descripcion').fill('reintento O-10');
 
         let intentos = 0;
@@ -281,23 +175,23 @@ test.describe('O-10 / F-16: el reintento tras un rechazo conserva el formulario'
         await page.route(/\/api\/ahorros$/, observarGuardado);
 
         try {
-            const rechazo = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()), { timeout: 30_000 });
+            const rechazo = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()));
 
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
             expect((await rechazo).status()).toBe(500);
-            await expect(page.getByText(/Fallo simulado del servidor/)).toBeVisible({ timeout: 10_000 });
+            await expect(page.getByText(/Fallo simulado del servidor/)).toBeVisible();
             await expect(dialogo).toBeVisible();
 
             // F-16: el formulario no se mutó; la fecha sigue en el control
             await expect(dialogo.locator('#fecha_objetivo input')).toHaveValue('31/01/2027');
 
-            const exito = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()), { timeout: 30_000 });
+            const exito = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()));
 
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
             expect((await exito).status()).toBe(201);
-            await expect(dialogo).toBeHidden({ timeout: 20_000 });
+            await expect(dialogo).toBeHidden();
 
             expect(cuerpos).toHaveLength(2);
             expect(cuerpos[1].fecha_objetivo).toBe('2027-01-31');
@@ -315,17 +209,13 @@ test.describe('O-10 / F-16: el reintento tras un rechazo conserva el formulario'
 
         await crearAnticipo(page, { api: estado.api, concepto: estado.anticipo });
 
-        await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.reload({ waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
-        const fila = filaPorTexto(page, estado.anticipo);
+        const filaAnticipo = fila(page, estado.anticipo);
 
-        await expect(fila).toBeVisible({ timeout: 20_000 });
-        await fila.locator('button:has(.pi-pencil)').first().click();
-
-        const dialogo = page.getByRole('dialog', { name: 'Detalle del anticipo' });
-
-        await expect(dialogo).toBeVisible();
+        await expect(filaAnticipo).toBeVisible();
+        const dialogo = await abrirFila(filaAnticipo, { page, titulo: 'Detalle del anticipo' });
         await dialogo.locator('#descripcion').fill('reintento O-10');
 
         let intentos = 0;
@@ -348,23 +238,23 @@ test.describe('O-10 / F-16: el reintento tras un rechazo conserva el formulario'
         await page.route(/\/api\/anticipos$/, observarGuardado);
 
         try {
-            const rechazo = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/anticipos$/.test(r.url()), { timeout: 30_000 });
+            const rechazo = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/anticipos$/.test(r.url()));
 
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
             expect((await rechazo).status()).toBe(500);
-            await expect(page.getByText(/Fallo simulado del servidor/)).toBeVisible({ timeout: 10_000 });
+            await expect(page.getByText(/Fallo simulado del servidor/)).toBeVisible();
             await expect(dialogo).toBeVisible();
 
             // F-16: el formulario no se mutó; las fechas siguen en sus controles
             await expect(dialogo.locator('#fecha_inicio input')).toHaveValue('31/01/2027');
 
-            const exito = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/anticipos$/.test(r.url()), { timeout: 30_000 });
+            const exito = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/anticipos$/.test(r.url()));
 
             await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
             expect((await exito).status()).toBe(201);
-            await expect(dialogo).toBeHidden({ timeout: 20_000 });
+            await expect(dialogo).toBeHidden();
 
             expect(cuerpos).toHaveLength(2);
             expect(cuerpos[1].fecha_inicio).toBe('2027-01-31');
@@ -394,33 +284,33 @@ test.describe('O-10: borrado de un recibo con cargos pagados en pantalla', () =>
         // Recibo mensual agrupado: su fila no lleva fecha, así que el borrado comprueba el recibo completo
         await crearReciboMensualConPagado(page, { ...estado, concepto: estado.recibo });
 
-        await page.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await page.reload({ waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
 
         const tarjetaMensual = tarjeta(page, 'Mensuales');
 
-        await filtrarPorBuscador(tarjetaMensual, estado.recibo);
+        await filtrar(tarjetaMensual, estado.recibo);
 
-        const fila = filasConBorrado(tarjetaMensual).filter({ hasText: estado.recibo }).first();
+        const filaRecibo = filas(tarjetaMensual, { conBorrado: true }).filter({ hasText: estado.recibo }).first();
 
-        await expect(fila).toBeVisible({ timeout: 20_000 });
-        await fila.locator('button:has(.pi-trash)').first().click();
+        await expect(filaRecibo).toBeVisible();
+        await filaRecibo.locator('button:has(.pi-trash)').first().click();
 
-        const dialogo = page.getByRole('dialog', { name: 'Confirmar' }).filter({ hasText: estado.recibo });
+        const dialogo = dialogoConfirmar(page, estado.recibo);
 
         await expect(dialogo).toBeVisible();
 
-        const borrado = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/api/recibos/'), { timeout: 30_000 });
+        const borrado = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/api/recibos/'));
 
         await dialogo.getByRole('button', { name: 'Sí' }).click();
 
         expect((await borrado).status()).toBe(409);
-        await expect(page.getByText(/Error al eliminar el recibo: No se puede borrar un recibo con cargos pagados\./)).toBeVisible({ timeout: 10_000 });
+        await expect(page.getByText(/Error al eliminar el recibo: No se puede borrar un recibo con cargos pagados\./)).toBeVisible();
         // Ante el error la pantalla no cierra el diálogo: se comprueba y se cancela
         await expect(dialogo).toBeVisible();
         await dialogo.getByRole('button', { name: 'No' }).click();
         await expect(dialogo).toBeHidden();
-        await expect(fila).toBeVisible();
+        await expect(filaRecibo).toBeVisible();
 
         expect(await idsDelRecibo(page, { ...estado, concepto: estado.recibo })).toHaveLength(1);
     });
@@ -442,16 +332,16 @@ test.describe('O-10 / U-13: ejecución real desde Ajustes', () => {
         await crearReciboAnual(page, { ...estado, concepto: estado.recibo, fechaInicial: `${Number(estado.anio) - 2}-01-15` });
 
         try {
-            await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded' });
             await page.getByRole('tab', { name: 'Administrar recibos' }).click();
             await page.getByRole('button', { name: 'Vista previa de hoy' }).click();
 
             const generar = page.getByRole('button', { name: 'Generar ahora' });
 
-            await expect(generar).toBeEnabled({ timeout: 30_000 });
+            await expect(generar).toBeEnabled();
             await generar.click();
 
-            const dialogo = page.getByRole('dialog', { name: 'Confirmar' }).filter({ hasText: 'vista previa' });
+            const dialogo = dialogoConfirmar(page, 'vista previa');
 
             await expect(dialogo).toBeVisible();
 
@@ -460,7 +350,7 @@ test.describe('O-10 / U-13: ejecución real desde Ajustes', () => {
             await dialogo.getByRole('button', { name: 'Sí' }).click();
 
             expect((await ejecucion).status()).toBe(200);
-            await expect(page.getByText(/Recibos generados|Sin altas/)).toBeVisible({ timeout: 30_000 });
+            await expect(page.getByText(/Recibos generados|Sin altas/)).toBeVisible();
         } finally {
             await registro.limpiar(clienteDePagina(page, estado.api));
         }
