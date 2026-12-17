@@ -34,6 +34,7 @@ import { after, before, describe, test } from 'node:test';
 import mysql from 'mysql2/promise';
 
 import { filtrarVisibles } from '../src/utils/autorizacion.mjs';
+import { ejecutarMigracion } from '../../scripts/basePruebas.mjs';
 
 const base = (process.env.TEST_DB_NAME ?? 'conta_hogar_test').replace(/_test$/, '');
 const dbName = base + '_f49_test';
@@ -115,37 +116,6 @@ async function crearBase(nombre) {
     assert.match(nombre, /_test$/, 'la base debe terminar en _test');
     await admin.query('DROP DATABASE IF EXISTS ' + mysql.escapeId(nombre));
     await admin.query('CREATE DATABASE ' + mysql.escapeId(nombre) + ' CHARACTER SET utf8mb4 COLLATE utf8mb4_spanish_ci');
-}
-
-/** Aplica una migración respetando los bloques DELIMITER (procedimientos y eventos). */
-async function ejecutarMigracion(conexionDestino, sql) {
-    if (!/^\s*DELIMITER\s/im.test(sql)) {
-        await conexionDestino.query(sql);
-        return;
-    }
-
-    let delimitador = ';';
-    let acumulado = [];
-
-    for (const linea of sql.split('\n')) {
-        const texto = linea.replace(/\r$/, '');
-        const cambio = texto.match(/^\s*DELIMITER\s+(\S+)\s*$/i);
-
-        if (cambio) {
-            delimitador = cambio[1];
-            continue;
-        }
-
-        if (texto.trim() === '' || texto.trim().startsWith('--')) continue;
-
-        acumulado.push(texto);
-
-        if (texto.trimEnd().endsWith(delimitador)) {
-            const sentencia = acumulado.join('\n').trimEnd();
-            acumulado = [];
-            await conexionDestino.query(sentencia.slice(0, sentencia.length - delimitador.length));
-        }
-    }
 }
 
 /** Fila mínima de una tabla con propietario, privacidad y autor. */

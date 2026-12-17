@@ -11,65 +11,14 @@
 // `backend/src/db`. Si el usuario de pruebas no puede crear la base, la prueba falla con el error
 // real: no se omite, porque una omisión no es evidencia.
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
 import { after, before, describe, test } from 'node:test';
 
-import mysql from 'mysql2/promise';
+import { abrirBaseConservada } from '../../scripts/basePruebas.mjs';
 
-const base = (process.env.TEST_DB_NAME ?? 'conta_hogar_test').replace(/_test$/, '');
-const dbName = base + '_o10_test';
-if (!/_test$/.test(dbName)) throw new Error(`La base de pruebas debe terminar en _test: ${dbName}`);
-
-const conexion = {
-    host: process.env.TEST_DB_HOST ?? 'mariadb-test',
-    port: Number(process.env.TEST_DB_PORT ?? 3306),
-    user: process.env.TEST_DB_USER ?? 'root',
-    password: process.env.TEST_DB_PASSWORD ?? 'test_root_pw',
-    multipleStatements: true
-};
-
+let basePruebas;
 let db;
-let admin;
 let cerrarPool;
 let deleteRecibo, generarRecibosAnio;
-
-/** Crea la base de la prueba; si el usuario no tiene permiso, el error se propaga. */
-async function crearBase(nombre) {
-    assert.match(nombre, /_test$/, 'la base debe terminar en _test');
-    await admin.query('DROP DATABASE IF EXISTS ' + mysql.escapeId(nombre));
-    await admin.query('CREATE DATABASE ' + mysql.escapeId(nombre) + ' CHARACTER SET utf8mb4 COLLATE utf8mb4_spanish_ci');
-}
-
-/** Divide las migraciones por `DELIMITER`, como el cliente de línea de comandos. */
-async function ejecutarMigracion(conexionDestino, sql) {
-    if (!/^\s*DELIMITER\s/im.test(sql)) {
-        await conexionDestino.query(sql);
-        return;
-    }
-
-    let delimitador = ';';
-    let acumulado = [];
-
-    for (const linea of sql.split('\n')) {
-        const texto = linea.replace(/\r$/, '');
-        const cambio = texto.match(/^\s*DELIMITER\s+(\S+)\s*$/i);
-
-        if (cambio) {
-            delimitador = cambio[1];
-            continue;
-        }
-
-        if (texto.trim() === '' || texto.trim().startsWith('--')) continue;
-
-        acumulado.push(texto);
-
-        if (texto.trimEnd().endsWith(delimitador)) {
-            const sentencia = acumulado.join('\n').trimEnd();
-            acumulado = [];
-            await conexionDestino.query(sentencia.slice(0, sentencia.length - delimitador.length));
-        }
-    }
-}
 
 /** Id del recibo por concepto (`pushRecibo` no devuelve el id del alta). */
 async function idDelRecibo(concepto) {
@@ -95,28 +44,14 @@ async function contarLogs() {
 }
 
 before(async () => {
-    admin = await mysql.createConnection(conexion);
-    await crearBase(dbName);
-
-    db = await mysql.createConnection({ ...conexion, database: dbName });
-
-    const migraciones = (await readdir(new URL('../src/db/migrations/', import.meta.url))).filter((f) => f.endsWith('.sql')).sort();
-
-    for (const fichero of migraciones) {
-        await ejecutarMigracion(db, await readFile(new URL(`../src/db/migrations/${fichero}`, import.meta.url), 'utf8'));
-    }
+    basePruebas = await abrirBaseConservada({ sufijo: 'o10' });
+    db = basePruebas.db;
 
     await db.query(`INSERT INTO users (id, username, email, password, rol) VALUES (1, 'o10_admin', 'o10_admin@example.test', 'x', 'admin')`);
     await db.query(`INSERT INTO cuentas (id, nombre, tipo, iban, propietario_id) VALUES (1, 'Cuenta O-10', 'corriente', 'ES0000000000000000000110', 1)`);
     await db.query(`INSERT INTO categorias (id, nombre, descripcion, propietario_id) VALUES (1, 'General', NULL, 1)`);
 
-    Object.assign(process.env, {
-        DB_HOST: conexion.host,
-        DB_PORT: String(conexion.port),
-        DB_USER: conexion.user,
-        DB_PASSWORD: conexion.password,
-        DB_DATABASE: dbName
-    });
+    Object.assign(process.env, basePruebas.entorno);
 
     ({ closePool: cerrarPool } = await import('../src/db/db_connection.mjs'));
     ({ deleteRecibo, generarRecibosAnio } = await import('../src/db/db_utils.mjs'));
@@ -124,11 +59,7 @@ before(async () => {
 
 after(async () => {
     if (cerrarPool) await cerrarPool();
-    if (db) await db.end();
-    if (admin) {
-        await admin.query('DROP DATABASE IF EXISTS ' + mysql.escapeId(dbName));
-        await admin.end();
-    }
+    if (basePruebas) await basePruebas.cerrar();
 });
 
 describe('O-10 / U-13: ejecución real del proceso anual', () => {

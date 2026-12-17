@@ -13,6 +13,8 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import mysql from 'mysql2/promise';
 
+import { ejecutarMigracion } from '../../scripts/basePruebas.mjs';
+
 const ORIGEN = 'conta_hogar_o08_origen_test';
 const DESTINO = 'conta_hogar_o08_destino_test';
 const NL = String.fromCharCode(10);
@@ -77,37 +79,6 @@ async function crearBase(nombre) {
 
 function conectar(base) {
     return mysql.createConnection({ ...entorno, port: Number(entorno.port), database: base, multipleStatements: true });
-}
-
-/** Divide las migraciones por `DELIMITER`, como el cliente de línea de comandos. */
-async function ejecutarMigracion(conexion, sql) {
-    if (!/^\s*DELIMITER\s/im.test(sql)) {
-        await conexion.query(sql);
-        return;
-    }
-
-    let delimitador = ';';
-    let acumulado = [];
-
-    for (const linea of sql.split('\n')) {
-        const texto = linea.replace(/\r$/, '');
-        const cambio = texto.match(/^\s*DELIMITER\s+(\S+)\s*$/i);
-
-        if (cambio) {
-            delimitador = cambio[1];
-            continue;
-        }
-
-        if (texto.trim() === '' || texto.trim().startsWith('--')) continue;
-
-        acumulado.push(texto);
-
-        if (texto.trimEnd().endsWith(delimitador)) {
-            const sentencia = acumulado.join('\n').trimEnd();
-            acumulado = [];
-            await conexion.query(sentencia.slice(0, sentencia.length - delimitador.length));
-        }
-    }
 }
 
 /** Copias previas presentes antes de una restauración, para borrar solo las nuevas. */

@@ -18,78 +18,19 @@
 // El caso de fecha e importe nuevos en la misma petición es de F-62 y ya se cubre en `repartoPagoEditado.test.mjs`:
 // aquí no se repite.
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 
-import mysql from 'mysql2/promise';
-
-const base = (process.env.TEST_DB_NAME ?? 'conta_hogar_test').replace(/_test$/, '');
-const dbName = base + '_f58_test';
-if (!/_test$/.test(dbName)) throw new Error(`La base de pruebas debe terminar en _test: ${dbName}`);
-if (dbName === 'conta_hogar') throw new Error('La base de pruebas nunca puede ser conta_hogar');
+import { abrirBaseConservada } from '../../scripts/basePruebas.mjs';
 
 const PROPIETARIO = 58;
 
-const conexion = {
-    host: process.env.TEST_DB_HOST ?? 'mariadb-test',
-    port: Number(process.env.TEST_DB_PORT ?? 3306),
-    user: process.env.TEST_DB_USER ?? 'root',
-    password: process.env.TEST_DB_PASSWORD ?? 'test_root_pw',
-    multipleStatements: true,
-    dateStrings: ['DATE']
-};
-
+let basePruebas;
 let db;
-let admin;
 let cerrarPool;
 let pushAdvance;
 let pushPago;
 let recalculatePaymentPlan;
 let handlePaymentDeletion;
-
-/** Aplica una migración respetando los bloques DELIMITER (procedimientos y eventos). */
-async function ejecutarMigracion(conexionDestino, sql) {
-    if (!/^\s*DELIMITER\s/im.test(sql)) {
-        await conexionDestino.query(sql);
-        return;
-    }
-
-    let delimitador = ';';
-    let acumulado = [];
-
-    for (const linea of sql.split('\n')) {
-        const texto = linea.replace(/\r$/, '');
-        const cambio = texto.match(/^\s*DELIMITER\s+(\S+)\s*$/i);
-
-        if (cambio) {
-            delimitador = cambio[1];
-            continue;
-        }
-
-        if (texto.trim() === '' || texto.trim().startsWith('--')) continue;
-
-        acumulado.push(texto);
-
-        if (texto.trimEnd().endsWith(delimitador)) {
-            const sentencia = acumulado.join('\n').trimEnd();
-            acumulado = [];
-            await conexionDestino.query(sentencia.slice(0, sentencia.length - delimitador.length));
-        }
-    }
-}
-
-/** Crea la base dedicada comprobando el destino: solo nombres que acaban en `_test`. */
-async function crearBase() {
-    assert.match(dbName, /_test$/, 'la base debe terminar en _test');
-    assert.notEqual(dbName, 'conta_hogar');
-
-    admin = await mysql.createConnection(conexion);
-    const [[{ actual }]] = await admin.query('SELECT DATABASE() AS actual');
-    assert.notEqual(actual, 'conta_hogar', 'la conexión administrativa nunca debe estar dentro de conta_hogar');
-
-    await admin.query('DROP DATABASE IF EXISTS ' + mysql.escapeId(dbName));
-    await admin.query('CREATE DATABASE ' + mysql.escapeId(dbName) + ' CHARACTER SET utf8mb4 COLLATE utf8mb4_spanish_ci');
-}
 
 /** Fecha como texto YYYY-MM-DD (la conexión de la prueba pide los DATE como texto). */
 function textoFecha(valor) {
@@ -171,24 +112,13 @@ async function editarPago({ anticipoId, pagoId, importe, fecha, estado = 'pendie
 }
 
 before(async () => {
-    await crearBase();
-
-    db = await mysql.createConnection({ ...conexion, database: dbName });
-    const migraciones = (await readdir(new URL('../src/db/migrations/', import.meta.url))).filter((f) => f.endsWith('.sql')).sort();
-    for (const fichero of migraciones) {
-        await ejecutarMigracion(db, await readFile(new URL(`../src/db/migrations/${fichero}`, import.meta.url), 'utf8'));
-    }
+    basePruebas = await abrirBaseConservada({ sufijo: 'f58', extrasConexion: { dateStrings: ['DATE'] } });
+    db = basePruebas.db;
 
     await db.execute("INSERT INTO users (id, username, email, password, rol) VALUES (?, 'f58_user', 'f58_user@example.test', 'x', 'user')", [PROPIETARIO]);
     await db.execute("INSERT INTO cuentas (id, nombre, tipo, iban, propietario_id) VALUES (?, 'Cuenta F58', 'corriente', 'ES0000000000000000000058', ?)", [PROPIETARIO, PROPIETARIO]);
 
-    Object.assign(process.env, {
-        DB_HOST: conexion.host,
-        DB_PORT: String(conexion.port),
-        DB_USER: conexion.user,
-        DB_PASSWORD: conexion.password,
-        DB_DATABASE: dbName
-    });
+    Object.assign(process.env, basePruebas.entorno);
 
     ({ closePool: cerrarPool } = await import('../src/db/db_connection.mjs'));
     ({ pushAdvance, pushPago, recalculatePaymentPlan, handlePaymentDeletion } = await import('../src/db/db_utilsAdv.mjs'));
@@ -196,11 +126,7 @@ before(async () => {
 
 after(async () => {
     if (cerrarPool) await cerrarPool();
-    if (db) await db.end();
-    if (admin) {
-        if (/_test$/.test(dbName) && dbName !== 'conta_hogar') await admin.query('DROP DATABASE IF EXISTS ' + mysql.escapeId(dbName));
-        await admin.end();
-    }
+    if (basePruebas) await basePruebas.cerrar();
 });
 
 // ---------------------------------------------------------------------------------------------------------------

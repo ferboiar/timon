@@ -22,7 +22,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
 - Siguiente trabajo y bloqueos: la serie de refactorización de `e2e/` vive en la issue padre
   [#230](https://github.com/ferboiar/timon/issues/230) del Project (F1–F7 cerradas; queda F8 por
   iniciar), con una sub-issue por fase que se abre al empezar (DC-77); el resto, en los issues del
-  Project. O-29 sigue abierta y O-36 queda en observación.
+  Project. O-36 queda en observación.
 - Dependabot: se aborda al preparar la release 1.0; no se abren hallazgos por avisos sueltos. El aviso
   `minimatch` consta como S-24, con issue #155, y queda aplazado a esa release.
 - Identificadores: `npm run iter:ids` da el último de cada familia antes de asignar uno nuevo.
@@ -65,13 +65,14 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-77 | Hoja de ruta activa en el relevo §0: cuando una serie ordenada de iteraciones se agrupa en una issue padre con sub-issues nativas en el Project, §0 puede enlazar únicamente a esa issue padre —sin copiar su tabla, estados, ramas ni PRs—; se edita solo al activarla y al cerrarla para poner o retirar ese enlace, y el avance intermedio lo marcan los `Closes` de cada PR (precisa DC-61 y DC-69). |
 | DC-78 | Guardas E2E con señal obligatoria: solo las pruebas destructivas (restauran, escriben configuración o generan datos fuera de `e2e_`) exigen base `*_test` antes de escribir. Fallan si la API no devuelve la base; se omiten, con el motivo visible, si el nombre no termina en `_test` o si la pantalla discrepa de ella. La señal es la configuración guardada y la pantalla solo contrasta (límite: S-30, severidad Medio). Sustituye el criterio de S-27. |
 | DC-79 | Medición de la E2E por prueba: reporter `list` y top-10 desde el JSON de Playwright, sin `reportSlowTests`; todo script propio imprime su duración, también al fallar; `.last-green.json` solo con la suite completa y sin filtros (F1). |
-| DC-82 | Bases de pruebas: lo nuevo conserva la base por defecto (con opción documentada para no hacerlo); la réplica E2E se borra y los tests existentes no se tocan (O-26). |
+| DC-82 | Bases de pruebas: lo nuevo conserva la base por defecto (con opción documentada para no hacerlo); la réplica E2E se borra y los tests existentes no se tocan (O-26; ampliada en DC-90). |
 | DC-84 | Respaldo de la URL del front en la E2E (conmuta si la principal no responde; si ninguna, avisa y sigue) y `API_BASE_URL` deducida del host de la página solo en desarrollo; en producción `VITE_API_URL` es obligatoria y sin ella falla (O-33, O-01). |
 | DC-85 | Logs y resultados de la E2E: se conservan siempre los 5 últimos logs del servidor ordenados por nombre de creación (runtime 700, logs 600) y el JSON de resultados se copia a `os.tmpdir()/timon-e2e-tiempos/` antes de vaciar `tmp/`, también con `--reporter` y salvo `--list` (S-34, O-32). |
 | DC-86 | Medición de líneas de la serie E2E (O-30, O-31): líneas físicas de los `.mjs` versionados de `e2e/` en un commit (C1), con código efectivo (C1b) como complemento; las pruebas de backend del lanzador no cuentan. |
 | DC-87 | Datos E2E en `datos.mjs`, lista cerrada, protección por entorno (`E2E_USER` y `E2E_ROL_*_USER`), barrido §C.4 con guarda `_test`, restos nuevos en `teardown`, `replica.mjs restos` y suelo descriptivo `6.373` sobre código de pruebas con infraestructura aparte (F6; nota F7: actualizado a `6.149` C1 tras `#269`). |
 | DC-88 | Umbrales globales E2E en `60/20/30/30 s` (`timeout 60 s`, `expect 20 s`, `action 30 s`, `navigation 30 s`), `privacidad` Test 2 en `120 s`, `0` `describe.configure({timeout})` y sin literales redundantes (F7, `#269`). |
 | DC-89 | Memoria persistente Engram solo conocimiento transversal duradero y con autorización expresa en el prompt (sin `mem_session_summary` al cerrar; prevalece sobre protocolos globales); lectura obligatoria en sesión de `cierre-iteracion`/`limpieza-ramas` con desglose de pasos; fusión oficial `gh pr merge <n> --merge` sin `--squash`/`--rebase`/`--admin`/`--delete-branch`; umbrales de reglas DC-65 ampliados a 13 500 B totales y 9 000 B incondicionales (`#271`). |
+| DC-90 | Conservación de bases en tests de backend (`scripts/basePruebas.mjs`, `TEST_DB_CONSERVAR=1`, alias prioritario `HTTP_BANCO_CONSERVAR`): 9 tests del Grupo A + `bancoHttp` conservan y reutilizan su base; quedan exceptuados los tests de esquema desde cero o transición (`fase0`, `migracionEstadoRechazado`, `migracionTrazabilidadFilas`, `privacidadRegistros`) y los de bases transitorias (`mantenimientoEsquema`, `mantenimientoVolcado`); `ejecutarMigracion()` unificada en `scripts/basePruebas.mjs` (O-29, `#253`). |
 
 
 
