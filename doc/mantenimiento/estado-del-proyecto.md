@@ -51,11 +51,11 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-62 | Sesión revocable con `users.token_version`. |
 | DC-63 | Límite de intentos de login por IP+usuario y por IP. |
 | DC-64 | Reglas en `.cline/rules/`, skills de proceso, autorización por prompt y sin cadena de SHA. El modo autónomo añade dos aprobaciones (DC-69). |
-| DC-65 | Umbrales: 12 000 B de reglas, 7 000 B incondicionales y 12 000 B por cuerpo de skill. |
+| DC-65 | Umbrales: 13 500 B de reglas, 9 000 B incondicionales (ampliados desde 12 000 / 7 000 B por DC-89) y 12 000 B por cuerpo de skill. |
 | DC-66 | Cierre completo: sin flecos en otro PR; lo no cerrado se registra con ID e issue. El relevo ya no copia PR ni SHA (DC-69). |
 | DC-67 | CORS restringido por `CORS_ALLOWED_ORIGINS` (nombres) y `CORS_ALLOWED_NETWORKS` (CIDR, IPs literales); validado al arrancar y cerrado por defecto. |
 | DC-68 | Actualización de dependencias solo de lo gobernado por `package.json` y `package-lock.json`; Node, npm e imagen no se actualizan desde el repositorio. |
-| DC-69 | Proceso ligero: relevo mínimo sin PR, SHA ni ramas; registro por ID y no entero; niveles ligero y completo con modo autónomo; edición con la herramienta normal; umbral de reglas 12 000 B. |
+| DC-69 | Proceso ligero: relevo mínimo sin PR, SHA ni ramas; registro por ID y no entero; niveles ligero y completo con modo autónomo; edición con la herramienta normal; umbral de reglas 12 000 B (ampliado en DC-89). |
 | DC-70 | Lint y formato: `e2e/` se analiza con la configuración raíz de ESLint y sus 33 avisos `prettier/prettier` se aceptan; `dev/utils/` se formatea con `.prettierrc.json` y no se exceptúa. *(Completada por DC-71 y matizada por DC-76: `e2e/` está formateado y `lint:frontend` ya no usa `--fix`.)* |
 | DC-71 | Estabilidad de la E2E: calentamiento en `globalSetup` con `retries` en 0; `eliminarCuenta` espera la fila; `e2e/` formateado con Prettier; el `--fix` de `lint:frontend` lo sustituye `format:frontend` (DC-76). |
 | DC-72 | Vocabulario de interfaz (`Guardar`/`Cancelar`/`Sí`/`No`, `Confirmar`, resúmenes `Éxito`/`Aviso`/`Error`) e importes de tabla con `Intl.NumberFormat('es-ES', …, EUR)` tolerando `null`; «Ahorro sugerido» en Ahorros; `Reset` suelto se conserva en inglés. |
@@ -72,6 +72,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-86 | Medición de líneas de la serie E2E (O-30, O-31): líneas físicas de los `.mjs` versionados de `e2e/` en un commit (C1), con código efectivo (C1b) como complemento; las pruebas de backend del lanzador no cuentan. |
 | DC-87 | Datos E2E en `datos.mjs`, lista cerrada, protección por entorno (`E2E_USER` y `E2E_ROL_*_USER`), barrido §C.4 con guarda `_test`, restos nuevos en `teardown`, `replica.mjs restos` y suelo descriptivo `6.373` sobre código de pruebas con infraestructura aparte (F6; nota F7: actualizado a `6.149` C1 tras `#269`). |
 | DC-88 | Umbrales globales E2E en `60/20/30/30 s` (`timeout 60 s`, `expect 20 s`, `action 30 s`, `navigation 30 s`), `privacidad` Test 2 en `120 s`, `0` `describe.configure({timeout})` y sin literales redundantes (F7, `#269`). |
+| DC-89 | Memoria persistente Engram solo conocimiento transversal duradero y con autorización expresa en el prompt (sin `mem_session_summary` al cerrar; prevalece sobre protocolos globales); lectura obligatoria en sesión de `cierre-iteracion`/`limpieza-ramas` con desglose de pasos; fusión oficial `gh pr merge <n> --merge` sin `--squash`/`--rebase`/`--admin`/`--delete-branch`; umbrales de reglas DC-65 ampliados a 13 500 B totales y 9 000 B incondicionales (`#271`). |
 
 
 

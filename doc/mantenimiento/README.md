@@ -46,7 +46,7 @@ Todo lo que sigue está verificado contra `main` en `34f443d` (PR #163). Cada af
 | `npm run iter:previa\|pruebas\|cierre\|ids` | pasos mecánicos (PR #161) | cuando se ejecutan |
 | `.clineignore` | histórico congelado, dependencias, `tmp/`, plantilla; **no** resultados de la E2E | siempre (lectura) |
 
-Presupuesto: **10 877 B** de reglas (límite 12 000) e **incondicionales 6 934 B** (límite 7 000).
+Presupuesto: **10 877 B** de reglas (límite 12 000, ampliado a 13 500 en DC-89) e **incondicionales 6 934 B** (límite 7 000, ampliado a 9 000 en DC-89).
 
 ---
 
@@ -163,7 +163,7 @@ Los cinco intermedios (**cierre §0**), con ejemplo real del repo:
 
 ### 2.5 Aprobación 2: fusión y limpieza
 
-Condición: **checks en verde**. `gh pr merge <n> --squash` (método usado en #159, #161, #162 y #163), verificación con `gh pr view` de `MERGED`, `git switch main && git pull --ff-only`, y borrado de la rama **nombrada** (con squash, `-d` falla: `limpieza-ramas §2` autoriza `-D` si el PR consta `MERGED` y la rama está en el prompt).
+Condición: **checks en verde**. `gh pr merge <n> --merge` (los PR #159, #161, #162 y #163 usaron `--squash`), verificación con `gh pr view` de `MERGED`, `git switch main && git pull --ff-only`, y borrado de la rama **nombrada** (con `--merge`, `git branch -d` funciona; con `--squash` fallaría y `limpieza-ramas §2` autoriza `-D` si el PR consta `MERGED` y la rama está en el prompt).
 
 ---
 
@@ -190,6 +190,6 @@ Condición: **checks en verde**. `gh pr merge <n> --squash` (método usado en #1
 1. Lee **00 «Al empezar»**: `git branch/status/log/rev-parse`, y el relevo (`estado-del-proyecto.md`); el registro **no** se lee entero (`iter:ids` para IDs).
 2. Pregunta o deduce el nivel con **01 «Niveles»** y **cierre §0**; si duda, **completo**.
 3. Ligero: pide/usa la plantilla, rama `mantenimiento/<tema>`, `iter:previa`, prueba, `iter:cierre`, PR de tres líneas con `nivel:ligero`.
-4. Completo: Plan + aprobación 1; implementación; `iter:pruebas`; `iter:cierre`; PR de tres secciones con `nivel:completo`; checks; aprobación 2; fusión squash; limpieza de la rama nombrada.
+4. Completo: Plan + aprobación 1; implementación; `iter:pruebas`; `iter:cierre`; PR de tres secciones con `nivel:completo`; checks; aprobación 2; fusión `--merge`; limpieza de la rama nombrada.
 5. Nunca: `git add -A`, tocar `.db_connection`, publicar sin autorización, fusionar con checks rojos o usar `--admin` sin que lo autorice el usuario.
 

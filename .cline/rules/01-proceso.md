@@ -50,3 +50,7 @@
 - Ramas: `correccion/fase-<n>-<tema>` y `mantenimiento/<tema>`. Preparación: `git switch main && git
   pull --ff-only origin main && git fetch --prune && git switch -c <rama>`; si un paso falla, para.
 - Borrado de ramas: `/limpieza-ramas`, solo las nombradas en el prompt.
+- Antes de `gh pr create`, `gh pr merge` o del borrado de ramas, lee en la sesión el `SKILL.md` de
+  `cierre-iteracion` o de `limpieza-ramas` y sigue sus pasos. Si el prompt define un procedimiento
+  propio, aplica ambos y señala cualquier contradicción antes de ejecutar. No digas que has aplicado
+  una skill sin haberla leído: indica qué pasos hiciste y cuáles no.

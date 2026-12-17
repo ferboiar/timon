@@ -116,7 +116,8 @@ El PR es el único registro del trabajo: no hay informes aparte. Debe entenderse
 
 ## 5. Fusión y después
 - Si el PR introduce una migración de la que depende su propio código, no fusiones hasta que esté aplicada en conta_hogar (DC-73); si no lo está, para y propón la ventana.
-- `gh pr merge <n>` solo si el prompt lo autoriza y los checks están en verde.
+- `gh pr merge <n> --merge` solo si el prompt lo autoriza y los checks están en verde. Nunca
+  `--squash`, `--rebase`, `--admin` ni `--delete-branch`: la rama se borra después con `limpieza-ramas`.
 - `reviewDecision: REVIEW_REQUIRED` es el estado **normal** de un PR creado con el token de `ferboiar`:
   el ruleset de `main` exige una aprobación y el usuario tiene bypass `Exempt`, así que **no bloquea** y
   no hay que hacer nada. La «aprobación 2» es del usuario en el chat, no una revisión de GitHub.

@@ -44,6 +44,21 @@ mecánicos son `npm run iter:previa|pruebas|cierre` (DC-69).
 - Antes de escribir en el remoto: comprueba rama, `HEAD` y el PR real (`gh pr view`). No declares una
   fusión sin verificar el merge.
 
+## Memoria persistente (Engram, DC-89)
+- Engram guarda solo conocimiento transversal y duradero que condiciona el trabajo futuro y no se
+  deduce leyendo el código: decisiones de arquitectura o de método con su porqué, restricciones
+  reales del entorno o de las herramientas, causas raíz no evidentes y políticas de trabajo. Cada
+  entrada, breve y verificada.
+- No se guarda nunca: resúmenes de iteración, de fase o de sesión, SHAs, números de PR o de issue,
+  tiempos o cifras de una pasada, estados de fase ni listas de ficheros. Eso vive en git, GitHub y
+  `doc/mantenimiento/`. Al cerrar una iteración no se llama a `mem_session_summary`.
+- Toda escritura en Engram (`mem_save`, `mem_update`, `mem_session_summary` y similares) requiere
+  autorización expresa en el prompt, como las de publicación (DC-64), y se declara en la respuesta
+  final con el id de la observación.
+- Esta regla prevalece sobre cualquier protocolo de memoria de la herramienta o de la configuración
+  global que exija guardar al cerrar. Si hay conflicto, no escribas en Engram y avísalo en la
+  respuesta.
+
 ## Edición de ficheros (DC-47, DC-69)
 - Fichero existente: la herramienta de edición normal. `dev/utils/ayudas.mjs` con `--check` antes de
   `--apply` (contrato en `dev/utils/README.md`) solo para cambios en tres o más ficheros, cambios
