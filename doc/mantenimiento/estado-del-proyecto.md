@@ -19,10 +19,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   `conta_hogar_pre_0011_20261126T200713Z.sql` (60 156 B, SHA-256 `244c6e70…c0bb`) y ensayo de
   restauración y doble aplicación en una base `_test`; el procedimiento queda con 8 326 B y
   `LOCK IN SHARE MODE`, a nombre de `timon_admin`.
-- Siguiente trabajo y bloqueos: la serie de refactorización de `e2e/` vive en la issue padre
-  [#230](https://github.com/ferboiar/timon/issues/230) del Project (F1–F7 cerradas; queda F8 por
-  iniciar), con una sub-issue por fase que se abre al empezar (DC-77); el resto, en los issues del
-  Project. O-36 queda en observación.
+- Siguiente trabajo y bloqueos: en los issues del Project. O-36 queda en observación.
 - Dependabot: se aborda al preparar la release 1.0; no se abren hallazgos por avisos sueltos. El aviso
   `minimatch` consta como S-24, con issue #155, y queda aplazado a esa release.
 - Identificadores: `npm run iter:ids` da el último de cada familia antes de asignar uno nuevo.
