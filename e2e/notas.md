@@ -10,6 +10,8 @@ Puedo arrancar el entorno desde VS Code o directamente en `timon`:
 npm run nas
 ```
 
+Para ejecutar la suite E2E completa se usa `npm run e2e` desde `e2e/` (el lanzador arranca y detiene los servidores automáticamente). En entornos de agentes que cierran procesos hijos al terminar un comando, las ejecuciones largas van como tarea gestionada en segundo plano.
+
 ## Variables de entorno para E2E
 
 ```bash

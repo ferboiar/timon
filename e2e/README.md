@@ -67,7 +67,7 @@ El lanzador (`lanzador.mjs`):
    `.last-green.json` **solo si la ejecución fue la suite completa, sin filtros**.
 6. Imprime la duración de la suite, de la limpieza y del total con `[tiempo]`, también cuando falla.
 
-Ejecuciones largas (sin `E2E_DESTACADO` ni reporter propio): desacopla y sigue por el log.
+Ejecuciones largas (sin `E2E_DESTACADO` ni reporter propio): desacopla y sigue por el log. En entornos de agentes que cierran los procesos hijos al terminar un comando, lanza `npm run e2e` como tarea gestionada en segundo plano en lugar de usar `setsid nohup … &`.
 
 ```bash
 cd e2e
@@ -134,7 +134,7 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 | `tests/guardadoYNormalizacion.spec.mjs` | Guardar sin cambios y normalización (U-21): sin petición al guardar sin tocar nada (DC-30) y con una al pasar a modo de fechas automático (F-45); concepto en mayúsculas guardado en minúsculas, con la API en minúsculas exactas y la pantalla comparada sin distinguir mayúsculas (F-44); datos `e2e_f45_rec_…`, `e2e_f44_rec_…`, `e2e_dc30_aho_…` y `e2e_f44_aho_…` |
 | `tests/recibosCargaYCapitalizacion.spec.mjs` | Recibos: fallos de carga y capitalización del concepto (U-27, U-29; DC-31, DC-72); un 500 en `GET /api/recibos` al abrir la vista avisa «Error» y deja las tarjetas vacías, un 500 solo de la petición del año anterior al cambiar de año avisa y no conserva las filas del año anterior, y el concepto se ve capitalizado en la tarjeta, en la tabla de inactivos y en el desplegable de cuentas sin cambiar el valor guardado; crea y borra `e2e_u27_rec_…` y una cuenta `e2e_u27_cta_…` |
 | `tests/verificacionesPendientesO10.spec.mjs` | Verificaciones pendientes (O-10): reintento tras un 500 sin mutar el formulario en Ahorros y Anticipos (F-16), 409 al borrar un recibo con cargos pagados (DC-18, DC-21) y ejecución real desde Ajustes con la guarda de base `*_test` (U-13, S-27/S-29); datos `e2e_f16_aho_…`, `e2e_f16_ant_…`, `e2e_pag_rec_…` y `e2e_gen_rec_…` |
-| `tests/autorizacion.spec.mjs` | Autorización: matriz de roles, propiedad, privacidad y rutas de documentación (S-01, S-06, S-12); crea y borra usuarios, cuentas y recibos `e2e_` |
+| `tests/autorizacion.spec.mjs` | Autorización de interfaz (S-06, DC-48): con `USER_A` (no administrador), `/tech-docs` y `/documentation` redirigen a `/auth/access` y `/manual` queda accesible; en `/settings`, `ADMIN` ve las pestañas `Usuarios` y `Base de Datos`, `LIMITED` no las ve, y en ambos casos el pie muestra el usuario autenticado; usa el plantel fijo sin crear ni borrar datos en BD (la matriz completa de roles, propiedad y privacidad está en `backend/test/httpApi.test.mjs`) |
 | `tests/autorizacionSubrecursos.spec.mjs` | Subrecursos: un `limited_user` no guarda desde la pantalla un pago ni un movimiento ajenos (403, toast de error, importe y saldo sin cambiar; S-18); permisos mixtos: catálogos legibles y recibo creado (U-18, DC-49); crea y borra datos `e2e_sub_*` |
 | `tests/privacidad.spec.mjs` | Privacidad (`es_privado`, F-49, DC-75): el propietario marca y desmarca desde el diálogo en Recibos, Anticipos y Ahorros; el otro user y el reader no ven el registro y el control no existe en el DOM para ellos; el admin sí lo ve y lo cambia en registros ajenos; la API responde 403 `PRIVACIDAD_NO_PERMITIDA`; el candado aparece en las cinco tarjetas de Recibos y en las tablas de Anticipos y Ahorros; DC-30 al activar solo la privacidad; la ayuda se ve con ratón, teclado y clic con un solo tooltip; diálogo completo en 1366×768. Crea y borra datos `e2e_priv_*` |
 | `tests/documentacionVisor.spec.mjs` | Documentación: el diagrama nomnoml se dibuja y se repinta al cambiar de tema (U-24, DC-56), sin datos |
@@ -205,7 +205,7 @@ Comandos: `npm run e2e:validacionUsuarios` y `npm run e2e:borrados`. Ambos usan 
 Las E2E prueban la interfaz: el actor es el navegador. Una comprobación que solo mira lo que responde el servidor, sin una acción de usuario en pantalla, es una prueba de backend y no vive en `e2e/tests`:
 
 - Pruebas de API por HTTP (aplicación real y base propia `*_http_test`): `backend/test/httpApi.test.mjs`, con el arnés en `scripts/bancoHttp.mjs`.
-- Utilidades de esta suite (guarda de bases, preparación de la réplica): `backend/test/basePruebasE2E.test.mjs` y `backend/test/preparaBasePruebas.test.mjs`.
+- Utilidades de esta suite (guarda de bases, URL de respaldo, datos y barrido, lanzador y preparación de la réplica): `backend/test/basePruebasE2E.test.mjs`, `backend/test/baseUrlRespaldoE2E.test.mjs`, `backend/test/datosE2E.test.mjs`, `backend/test/lanzadorE2E.test.mjs` y `backend/test/preparaBasePruebas.test.mjs`.
 - Se ejecutan con `npm run test:backend:local` desde la raíz del repositorio, no con `npm run e2e`. El porqué de no usar `e2e/tests/backend/` (Playwright recogería los `*.test.mjs` de su `testDir`) está en `doc/pruebas/e2e.md`.
 
 ## Servidores
@@ -307,8 +307,7 @@ que **no pueden ejecutarse contra la base de desarrollo**. El procedimiento es:
    que crea y `g2` lo lee de ahí (F1). Sin las de mantenimiento, esos casos de
    `configuracionBd.spec.mjs` se omiten sin fallar; el arranque imprime `[omitidos]` con lo que
    falta.
-4. La suite del backend (`npm run test:backend:local`) **borra `conta_hogar_test`** al
-   terminar: vuelve a ejecutar el paso 1 antes de la siguiente tanda.
+4. La suite del backend (`npm run test:backend:local`) **borra `conta_hogar_test`** al terminar (la recrea y borra `fase0`): vuelve a ejecutar el paso 1 antes de la siguiente tanda. Por el contrario, las **10 bases conservadas de DC-90** (`TEST_DB_CONSERVAR=1`: `conta_hogar_http_test` y los 9 tests del Grupo A) permanecen en el servidor para reutilizarse y **no deben borrarse**, mientras que la réplica E2E (`conta_hogar_e2e_test`) se elimina siempre al terminar cada pasada.
 
    **No lances la suite del backend con un servidor e2e vivo ni con un clon a medio cargar**:
    los fallos de esquema que aparecen así no son defectos del código. Para el servidor y
@@ -330,18 +329,21 @@ sobre `conta_hogar_e2e_test` (nombre por defecto; `E2E_TEST_DB_NAME` solo se ace
 la primera línea, antes de leer `backend/test/.env.test` o abrir ninguna conexión.
 
 ```bash
-node e2e/scripts/replica.mjs crear          # delega en prepara-base-pruebas.mjs con E2E_CLONAR=1
+node e2e/scripts/replica.mjs crear          # delega en prepara-base-pruebas.mjs con E2E_CLONAR=1 (no siembra el plantel)
 node e2e/scripts/replica.mjs migrar 0011    # una migración concreta, con su DELIMITER
+E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection node e2e/scripts/sembrar-usuarios.mjs
+node e2e/scripts/replica.mjs restos         # antes de lanzar la pasada: debe confirmar plantel 7/7
 node e2e/scripts/replica.mjs estado         # solo lectura: también con una pasada en marcha
-node e2e/scripts/replica.mjs restos         # solo lectura: comprueba restos 0 y plantel 7/7
 node e2e/scripts/replica.mjs eliminar       # DROP + SCHEMATA = 0 + borra el fichero de credenciales
 ```
+
+- `replica.mjs crear` no siembra el plantel fijo de F4: tras `migrar 0011` hay que ejecutar `sembrar-usuarios.mjs` contra la réplica y verificar con `replica.mjs restos` que da plantel `7/7` antes de lanzar la pasada.
 
 - `crear` escribe siempre el fichero de configuración en `/tmp/timon-e2e-db-connection`, nunca en
   `e2e/.runtime-db-connection`, y **falla si la réplica ya existe**: no machaca la de una pasada
   anterior. Tarda **28-45 s**; en entornos con límite de tiempo por comando, lánzalo con
   `setsid nohup node e2e/scripts/replica.mjs crear > /tmp/timon-e2e-crear.log 2>&1 &` y sigue el
-  log (es un temporal de una sola creación: **bórralo al terminar** con `rm -f /tmp/timon-e2e-crear.log`). Si `crear` se interrumpe, la réplica queda a medias (tablas sin `users`) y se recupera con
+  log (en entornos de agentes que cierran procesos hijos al terminar un comando, lánzalo como tarea gestionada en segundo plano; es un temporal de una sola creación: **bórralo al terminar** con `rm -f /tmp/timon-e2e-crear.log`). Si `crear` se interrumpe, la réplica queda a medias (tablas sin `users`) y se recupera con
   `eliminar` y volviendo a `crear`.
 - `migrar <nnnn>` exige cuatro dígitos, una sola migración con ese prefijo y la réplica presente.
 - `estado` informa de la existencia, las sesiones por base de `information_schema.PROCESSLIST`, los
@@ -376,7 +378,7 @@ fichero de configuración de las E2E, y la variable no dice sobre qué base se e
 responden 400 antes de escribir).
 
 Por eso la línea base de omitidos es de **8** en un entorno sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR`
-ni `E2E_DB_CONFIG`: `b`, `e`, `g2`, `g3`, `h1`, `h2`, `h3` y U-13
+ni `E2E_DB_CONFIG` (cuando el lanzador arranca los servidores publica `E2E_LOG_SERVIDOR` automáticamente, así que `g2` solo se omite si ya estaban vivos sin exportar la variable): `b`, `e`, `g2`, `g3`, `h1`, `h2`, `h3` y U-13
 (`verificacionesPendientesO10.spec.mjs`, que se omite por el nombre de la base y ya no por la
 variable).
 
@@ -467,10 +469,14 @@ carga inicial. Ver la sección «Aislamiento y sesión».
 - Algunos selectores dependen de textos y de la estructura actual de Timón; el mapa de
   fuentes y los comentarios de cada test indican de dónde salen.
 
-## Timeouts y medición de líneas
+## Timeouts, workers y medición de líneas
 
 - Timeouts globales en `playwright.config.mjs`: `timeout: 60_000`, `expect: { timeout: 20_000 }`, `actionTimeout: 30_000`, `navigationTimeout: 30_000` (DC-88). Sin `describe.configure({ timeout })` y con `mode: 'serial'` solo en `configuracionBd`, `categorias` y `usuarios`. Lista blanca de literales en `doc/pruebas/e2e.md` («Helpers comunes y política de timeouts (F7)»).
-- Medición de líneas (indicador del tamaño del código, no un objetivo; criterio DC-86 y nota en DC-87 con suelo descriptivo `6.149` C1 tras F7). Tras F7 (43 ficheros `.mjs`): `8.098 C1 / 5.120 C1b` totales (`6.142 C1 / 3.844 C1b` código de pruebas; `1.956 C1 / 1.276 C1b` infraestructura). Sobre los `.mjs` versionados:
+- **`workers: 1` (decisión de F8):** se mantiene `1` por DC-81 (la caché de sesiones `<runtime>/estado/sesiones-<marca>.json` asume `workers: 1` y `fullyParallel` desactivado, y `auth.spec.mjs` revoca `e2e_usuario_sesion`), por el único Edge remoto por CDP y la única réplica compartida (`conta_hogar_e2e_test`), por los 3 ficheros `serial` (incluida la restauración en `configuracionBd`) y porque infraestructura y hooks representaron el 6,1 % de 1.425,6 s en F6 (camino `respaldo`).
+- Decisiones de la serie `#230`: **DC-79** a **DC-88** (y **DC-90** en bases de backend).
+- Medición de líneas (indicador del tamaño del código, no un objetivo; criterio DC-86 y suelo descriptivo DC-87 actualizado en F7/F8 a **`6.142` C1**, que sustituye a `6.149`): al cierre de la serie (43 ficheros `.mjs` sobre `53bdf91`), **`8.098 C1 / 5.120 C1b`** totales = **`6.142 C1 / 3.844 C1b`** código de pruebas (29 `.mjs`; cumple el suelo descriptivo de `6.373` con −18,1 % respecto a `7.498` en `c82802b`) + **`1.956 C1 / 1.276 C1b`** infraestructura (14 `.mjs`). El suelo total histórico de `7.478` no se cumple (`8.098`). Neto desde `c82802b`: `−700` C1 en `.mjs` (`−500` líneas en todo `e2e/`).
+- Pasada final `f8-control` (`53bdf91`): **`76 passed, 0 failed, 0 skipped, 0 flaky`** en **`1.076,1 s`** (`17,9 min`; suite `1.075,9 s`; top-10 `326,0 s`, `30,3 %`; `4` pruebas >30 s; `15` logins de formulario) sobre el camino de red **`respaldo`** (`[base-url]` conmutó a `E2E_BASE_URL_BACKUP`). Comparada exclusivamente con las pasadas completas (76/76) del mismo camino **`respaldo`** en `historico.csv`: `sesion1` (`1.248,3 s` y `1.330,6 s`, camino `respaldo`), F6 (`1.482,2 s` y `1.368,9 s`, camino `respaldo`) y F7 (`1.000,8 s`, `1.101,0 s`, `1.052,6 s`, `1.039,1 s` y `957,4 s`, camino `respaldo`); `1.076,1 s` queda dentro del rango de F7 en el mismo camino `respaldo` (sin cambio de código ni ahorro atribuible a F8).
+- Métricas medidas del backend (sin relanzar): `575` pruebas en `2.698,9 s` antes de F2; `616` en `2.042,85 s` antes de O-29; `623` pruebas, `2.486,50 s` en frío y `1.202,38 s` con las 10 bases conservadas de DC-90 tras O-29. Sobre los `.mjs` versionados:
 
 ```bash
 git ls-files 'e2e/*.mjs' 'e2e/**/*.mjs' | xargs wc -l | tail -1
