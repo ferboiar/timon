@@ -725,3 +725,315 @@ test('POST /api/cuentas normaliza nombre e IBAN y conserva descripción con COAL
         }
     }
 });
+
+test('DELETE /api/categorias exige sesión y permiso de borrado (DC-48)', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+    const nombre = 'http_c_auth_' + sufijo;
+    let categoriaId = null;
+
+    try {
+        const alta = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre, descripcion: null }
+        });
+
+        assert.equal(alta.estado, 201, JSON.stringify(alta.cuerpo));
+
+        const lista = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+        categoriaId = lista.find((fila) => fila.nombre === nombre)?.id ?? null;
+        assert.ok(categoriaId, 'la categoría temporal debe existir');
+
+        const sinToken = await peticion('DELETE', '/api/categorias', { cuerpo: { categoriaIds: [categoriaId] } });
+
+        assert.equal(sinToken.estado, 401, JSON.stringify(sinToken.cuerpo));
+        assert.equal(sinToken.cuerpo?.message, 'Se requiere token de autenticación');
+
+        for (const rol of ['reader', 'limited', 'mixto']) {
+            const denegado = await peticion('DELETE', '/api/categorias', {
+                token: banco.tokens[rol],
+                cuerpo: { categoriaIds: [categoriaId] }
+            });
+
+            assert.equal(denegado.estado, 403, `${rol}: ${JSON.stringify(denegado.cuerpo)}`);
+        }
+
+        const trasIntentos = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+
+        assert.ok(trasIntentos.some((fila) => fila.id === categoriaId), 'la categoría debe seguir existiendo');
+    } finally {
+        if (categoriaId) {
+            await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: [categoriaId] } });
+        }
+    }
+});
+
+test('DELETE /api/categorias con cuerpos inválidos responde 400 con { error, received }', async () => {
+    const sinIds = await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: {} });
+
+    assert.equal(sinIds.estado, 400, JSON.stringify(sinIds.cuerpo));
+    assert.equal(sinIds.cuerpo?.error, 'No se han proporcionado IDs de categorías');
+    assert.equal('received' in (sinIds.cuerpo ?? {}), false);
+
+    const nulo = await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: null } });
+
+    assert.equal(nulo.estado, 400, JSON.stringify(nulo.cuerpo));
+    assert.equal(nulo.cuerpo?.error, 'No se han proporcionado IDs de categorías');
+    assert.equal(nulo.cuerpo?.received, null);
+
+    const noArray = await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: 'no-array' } });
+
+    assert.equal(noArray.estado, 400, JSON.stringify(noArray.cuerpo));
+    assert.equal(noArray.cuerpo?.error, 'El parámetro categoriaIds debe ser un array');
+    assert.deepEqual(noArray.cuerpo?.received, { type: 'string', value: 'no-array' });
+
+    for (const cuerpo of [{ categoriaIds: [] }, { categoriaIds: { categoriaIds: [] } }]) {
+        const vacio = await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo });
+
+        assert.equal(vacio.estado, 400, JSON.stringify(vacio.cuerpo));
+        assert.equal(vacio.cuerpo?.error, 'La lista de IDs no puede estar vacía');
+        assert.deepEqual(vacio.cuerpo?.received, []);
+    }
+});
+
+test('DELETE /api/categorias con IDs no enteros caracteriza el comportamiento vigente', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+    const nombre = 'http_c_basura_' + sufijo;
+    let categoriaId = null;
+
+    try {
+        const alta = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre, descripcion: null }
+        });
+
+        assert.equal(alta.estado, 201, JSON.stringify(alta.cuerpo));
+
+        const listaAntes = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+        categoriaId = listaAntes.find((fila) => fila.nombre === nombre)?.id ?? null;
+        assert.ok(categoriaId, 'la categoría temporal debe existir');
+        const totalAntes = listaAntes.length;
+
+        // Caracteriza el comportamiento actual (F-65): 200 sin validar ni borrar nada con IDs no numéricos, 0 o negativos; no fija el contrato deseado.
+        for (const entrada of [['abc'], [0], [-1]]) {
+            const respuesta = await peticion('DELETE', '/api/categorias', {
+                token: banco.tokens.admin,
+                cuerpo: { categoriaIds: entrada }
+            });
+
+            assert.equal(respuesta.estado, 200, `${JSON.stringify(entrada)}: ${JSON.stringify(respuesta.cuerpo)}`);
+            assert.equal('codigo' in (respuesta.cuerpo ?? {}), false);
+        }
+
+        const listaDespues = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+
+        assert.ok(listaDespues.some((fila) => fila.id === categoriaId), 'la categoría temporal debe seguir existiendo');
+        assert.equal(listaDespues.length, totalAntes, 'el número de categorías no debe cambiar');
+    } finally {
+        if (categoriaId) {
+            await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: [categoriaId] } });
+        }
+    }
+});
+
+test('DELETE /api/categorias en uso responde 409 sin codigo y conserva la categoría (F-10)', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+    const nombreCat = 'http_cat_uso_' + sufijo;
+    const conceptoRecibo = 'http_rec_cat_' + sufijo;
+    let categoriaId = null;
+    let reciboId = null;
+
+    try {
+        const altaCat = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: nombreCat, descripcion: null }
+        });
+
+        assert.equal(altaCat.estado, 201, JSON.stringify(altaCat.cuerpo));
+
+        const listaCats = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+        categoriaId = listaCats.find((fila) => fila.nombre === nombreCat)?.id ?? null;
+        assert.ok(categoriaId, 'la categoría temporal debe existir');
+
+        const { cuenta_id } = await datosDeRecibo();
+        const altaRecibo = await peticion('POST', '/api/recibos', {
+            token: banco.tokens.admin,
+            cuerpo: {
+                concepto: conceptoRecibo,
+                periodicidad: 'anual',
+                importe: 10,
+                categoria: nombreCat,
+                cuenta_id,
+                fecha_inicial: ANIO + '-12-31',
+                modoFechas: 'auto',
+                cargo: [],
+                es_privado: 0
+            }
+        });
+
+        assert.equal(altaRecibo.estado, 201, JSON.stringify(altaRecibo.cuerpo));
+
+        const recibos = (await peticion('GET', '/api/recibos?periodicidad=anual&a%C3%B1o=' + ANIO, { token: banco.tokens.admin })).cuerpo ?? [];
+        reciboId = recibos.find((fila) => fila.concepto === conceptoRecibo)?.id ?? null;
+        assert.ok(reciboId, 'el recibo temporal debe existir');
+
+        const borrado = await peticion('DELETE', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { categoriaIds: [categoriaId] }
+        });
+
+        assert.equal(borrado.estado, 409, JSON.stringify(borrado.cuerpo));
+        assert.equal('codigo' in (borrado.cuerpo ?? {}), false);
+        assert.equal(borrado.cuerpo?.error, 'No se puede eliminar la categoría porque está en uso (recibos, presupuestos u otros registros)');
+
+        const trasFallo = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+
+        assert.ok(trasFallo.some((fila) => fila.id === categoriaId), 'la categoría en uso debe seguir existiendo');
+    } finally {
+        if (reciboId) {
+            await peticion('DELETE', '/api/recibos/' + reciboId + '?periodicidad=anual', { token: banco.tokens.admin });
+        }
+        if (categoriaId) {
+            await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: [categoriaId] } });
+        }
+    }
+});
+
+test('DELETE /api/categorias borra con cuerpo plano y con cuerpo envuelto', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+    const nombre1 = 'http_c_d1_' + sufijo;
+    const nombre2 = 'http_c_d2_' + sufijo;
+    let id1 = null;
+    let id2 = null;
+
+    try {
+        for (const nombre of [nombre1, nombre2]) {
+            const alta = await peticion('POST', '/api/categorias', {
+                token: banco.tokens.admin,
+                cuerpo: { nombre, descripcion: null }
+            });
+
+            assert.equal(alta.estado, 201, JSON.stringify(alta.cuerpo));
+        }
+
+        const lista = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+        id1 = lista.find((fila) => fila.nombre === nombre1)?.id ?? null;
+        id2 = lista.find((fila) => fila.nombre === nombre2)?.id ?? null;
+        assert.ok(id1 && id2, 'las dos categorías temporales deben existir');
+
+        const plano = await peticion('DELETE', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { categoriaIds: [id1] }
+        });
+
+        assert.equal(plano.estado, 200, JSON.stringify(plano.cuerpo));
+        assert.equal(plano.cuerpo?.message, 'Categoría(s) eliminada(s) correctamente');
+
+        const envuelto = await peticion('DELETE', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { categoriaIds: { categoriaIds: [id2] } }
+        });
+
+        assert.equal(envuelto.estado, 200, JSON.stringify(envuelto.cuerpo));
+        assert.equal(envuelto.cuerpo?.message, 'Categoría(s) eliminada(s) correctamente');
+
+        const trasBorrado = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+
+        assert.equal(trasBorrado.some((fila) => fila.id === id1 || fila.id === id2), false);
+    } finally {
+        const restantes = [id1, id2].filter(Boolean);
+        if (restantes.length) {
+            await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: restantes } });
+        }
+    }
+});
+
+test('POST /api/categorias valida nombre obligatorio y responde 404 con id inexistente', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+
+    const sinNombre = await peticion('POST', '/api/categorias', {
+        token: banco.tokens.admin,
+        cuerpo: {}
+    });
+
+    assert.equal(sinNombre.estado, 400, JSON.stringify(sinNombre.cuerpo));
+    assert.equal(sinNombre.cuerpo?.error, 'El nombre de la categoría es obligatorio');
+
+    const soloEspacios = await peticion('POST', '/api/categorias', {
+        token: banco.tokens.admin,
+        cuerpo: { nombre: '   ', descripcion: null }
+    });
+
+    assert.equal(soloEspacios.estado, 400, JSON.stringify(soloEspacios.cuerpo));
+    assert.equal(soloEspacios.cuerpo?.error, 'El nombre de la categoría es obligatorio.');
+
+    const noExiste = await peticion('POST', '/api/categorias', {
+        token: banco.tokens.admin,
+        cuerpo: { id: 999999, nombre: 'http_cat_404_' + sufijo, descripcion: null }
+    });
+
+    assert.equal(noExiste.estado, 404, JSON.stringify(noExiste.cuerpo));
+    assert.equal(noExiste.cuerpo?.error, 'Categoría con ID 999999 no encontrada');
+});
+
+test('POST /api/categorias normaliza nombre, rechaza duplicado y conserva descripción al editar (DC-31, F-22, F-09)', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+    const nombreAlta = 'http_cat_n_' + sufijo;
+    const nombreEdit = 'http_cat_e_' + sufijo;
+    let categoriaId = null;
+
+    try {
+        const alta = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: '  Http_Cat_N_' + sufijo + '  ', descripcion: 'Desc inicial' }
+        });
+
+        assert.equal(alta.estado, 201, JSON.stringify(alta.cuerpo));
+
+        const lista = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+        const creada = lista.find((fila) => fila.nombre === nombreAlta);
+
+        assert.ok(creada, 'la categoría debe haberse guardado normalizada en minúsculas');
+        assert.equal(creada.descripcion, 'Desc inicial');
+        categoriaId = creada.id;
+
+        const duplicado = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: 'HTTP_CAT_N_' + sufijo, descripcion: null }
+        });
+
+        assert.equal(duplicado.estado, 400, JSON.stringify(duplicado.cuerpo));
+        assert.equal(duplicado.cuerpo?.error, `Ya existe otra categoría con el nombre «${nombreAlta}».`);
+
+        const edicion = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { id: categoriaId, nombre: '  Http_Cat_E_' + sufijo + '  ', descripcion: null }
+        });
+
+        assert.equal(edicion.estado, 201, JSON.stringify(edicion.cuerpo));
+
+        const trasEdicion = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+        const editada = trasEdicion.find((fila) => fila.id === categoriaId);
+
+        assert.ok(editada, 'la categoría editada debe conservar su id');
+        assert.equal(editada.nombre, nombreEdit);
+        assert.equal(editada.descripcion, 'Desc inicial');
+
+        const edicion2 = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { id: categoriaId, nombre: '  HTTP_CAT_E_' + sufijo + '  ', descripcion: 'Desc editada' }
+        });
+
+        assert.equal(edicion2.estado, 201, JSON.stringify(edicion2.cuerpo));
+
+        const trasEdicion2 = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+        const editada2 = trasEdicion2.find((fila) => fila.id === categoriaId);
+
+        assert.ok(editada2, 'la categoría debe conservar su id tras la segunda edición');
+        assert.equal(editada2.nombre, nombreEdit);
+        assert.equal(editada2.descripcion, 'Desc editada');
+    } finally {
+        if (categoriaId) {
+            await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: [categoriaId] } });
+        }
+    }
+});

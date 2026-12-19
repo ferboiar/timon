@@ -37,6 +37,21 @@ describe('F-41: descripción de categorías', () => {
         rechaza({ nombre: '   ', descripcion: null }, 'El nombre de la categoría es obligatorio.');
         rechaza({ nombre: 'General', descripcion: 12 }, 'La descripción de la categoría debe ser texto.');
     });
+
+    test('rechaza ausencia de argumentos, nombre nulo/vacío y nombre no texto', () => {
+        assert.throws(() => validarCategoria(), (error) => {
+            assert.equal(error.name, 'ErrorDeNegocio');
+            assert.equal(error.status, 400);
+            assert.equal(error.message, 'El nombre de la categoría es obligatorio.');
+            return true;
+        });
+        for (const entrada of [{}, { nombre: undefined }, { nombre: null }, { nombre: '' }]) {
+            rechaza(entrada, 'El nombre de la categoría es obligatorio.');
+        }
+        for (const entrada of [{ nombre: 123 }, { nombre: {} }]) {
+            rechaza(entrada, 'El nombre de la categoría debe ser texto.');
+        }
+    });
 });
 
 describe('F-55: nombre de categorías', () => {
