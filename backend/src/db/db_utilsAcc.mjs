@@ -27,30 +27,50 @@ async function getAccounts() {
     }
 }
 
+function normalizarIban(iban) {
+    // El IBAN es opcional: vacío o solo espacios se guarda como NULL, porque UNIQUE(iban) admite varios NULL pero no varias cadenas vacías (F-06)
+    const ibanNormalizado = String(iban ?? '').trim() || null;
+    if (iban !== ibanNormalizado) {
+        console.log(`pushAccount - IBAN normalizado: ${JSON.stringify(iban)} -> ${JSON.stringify(ibanNormalizado)}`);
+    }
+    return ibanNormalizado;
+}
+
+function normalizarNombre(nombre) {
+    // DC-31/F-44: el nombre se guarda en minúsculas; la pantalla lo capitaliza al mostrarlo
+    const nombreNormalizado = typeof nombre === 'string' ? nombre.trim().toLowerCase() : nombre;
+    if (nombre !== nombreNormalizado) {
+        console.log(`pushAccount - Nombre normalizado a minúsculas: ${JSON.stringify(nombre)} -> ${JSON.stringify(nombreNormalizado)}`);
+    }
+    return nombreNormalizado;
+}
+
+async function errorIbanDuplicado(connection, iban) {
+    console.error('Error: Entrada duplicada para IBAN:', iban);
+    let mensaje = `El IBAN ${iban} ya está asignado a otra cuenta.`;
+    try {
+        const [filas] = await connection.execute('SELECT nombre FROM cuentas WHERE iban = ?', [iban]);
+        if (filas.length > 0) {
+            mensaje = `El IBAN ${iban} ya está asignado a la cuenta «${filas[0].nombre}».`;
+        }
+    } catch (consultaError) {
+        console.error('pushAccount - No se pudo identificar la cuenta con el IBAN duplicado:', consultaError);
+    }
+    return new ErrorDeNegocio(mensaje, 409, 'IBAN_DUPLICADO');
+}
+
 async function pushAccount(id, nombre, tipo, iban = null, saldo_actual = 0, descripcion = null, activa = 1, propietario_id, usuarioId = null) {
-    usuarioId = usuarioId ?? null;
     let connection;
     try {
         connection = await getConnection();
-
-        // El IBAN es opcional: vacío o solo espacios se guarda como NULL, porque UNIQUE(iban) admite varios NULL pero no varias cadenas vacías (F-06)
-        const ibanRecibido = iban;
-        const ibanTexto = iban === null || iban === undefined ? '' : String(iban).trim();
-        iban = ibanTexto !== '' ? ibanTexto : null;
-        if (ibanRecibido !== iban) {
-            console.log(`pushAccount - IBAN normalizado: ${JSON.stringify(ibanRecibido)} -> ${JSON.stringify(iban)}`);
-        }
-
-        // DC-31/F-44: el nombre se guarda en minúsculas; la pantalla lo capitaliza al mostrarlo
-        const nombreOriginal = nombre;
-        nombre = typeof nombre === 'string' ? nombre.trim().toLowerCase() : nombre;
-        if (nombreOriginal !== nombre) {
-            console.log(`pushAccount - Nombre normalizado a minúsculas: ${JSON.stringify(nombreOriginal)} -> ${JSON.stringify(nombre)}`);
-        }
+        iban = normalizarIban(iban);
+        nombre = normalizarNombre(nombre);
+        const ibanLog = iban ?? 'sin IBAN';
+        const autorLog = usuarioId ?? 'sistema';
 
         if (id) {
             // Actualizar cuenta existente
-            console.log(`pushAccount - Actualizando la cuenta ${id}: ${nombre} (${tipo}), IBAN: ${iban ?? 'sin IBAN'}, autor ${usuarioId ?? 'sistema'}`);
+            console.log(`pushAccount - Actualizando la cuenta ${id}: ${nombre} (${tipo}), IBAN: ${ibanLog}, autor ${autorLog}`);
             await connection.execute('UPDATE cuentas SET nombre = ?, tipo = ?, iban = ?, saldo_actual = ?, descripcion = COALESCE(?, descripcion), activa = ?, modificado_por = ? WHERE id = ?', [
                 nombre,
                 tipo,
@@ -64,22 +84,12 @@ async function pushAccount(id, nombre, tipo, iban = null, saldo_actual = 0, desc
         } else {
             // Insertar nueva cuenta
             if (!propietario_id) throw new ErrorDeNegocio('Falta el propietario para crear la cuenta');
-            console.log(`pushAccount - Nueva cuenta: ${nombre} (${tipo}), IBAN: ${iban ?? 'sin IBAN'}, autor ${usuarioId ?? 'sistema'}`);
+            console.log(`pushAccount - Nueva cuenta: ${nombre} (${tipo}), IBAN: ${ibanLog}, autor ${autorLog}`);
             await connection.execute('INSERT INTO cuentas (nombre, tipo, iban, saldo_actual, descripcion, activa, propietario_id, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [nombre, tipo, iban, saldo_actual, descripcion, activa, propietario_id, usuarioId]);
         }
     } catch (error) {
         if (error.code === 'ER_DUP_ENTRY') {
-            console.error('Error: Entrada duplicada para IBAN:', iban);
-            let mensaje = `El IBAN ${iban} ya está asignado a otra cuenta.`;
-            try {
-                const [filas] = await connection.execute('SELECT nombre FROM cuentas WHERE iban = ?', [iban]);
-                if (filas.length > 0) {
-                    mensaje = `El IBAN ${iban} ya está asignado a la cuenta «${filas[0].nombre}».`;
-                }
-            } catch (consultaError) {
-                console.error('pushAccount - No se pudo identificar la cuenta con el IBAN duplicado:', consultaError);
-            }
-            throw new ErrorDeNegocio(mensaje, 409, 'IBAN_DUPLICADO');
+            throw await errorIbanDuplicado(connection, iban);
         }
         console.error('Error al insertar o actualizar la cuenta:', error);
         throw error;
