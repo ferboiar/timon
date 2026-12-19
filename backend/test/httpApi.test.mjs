@@ -513,3 +513,215 @@ test('un volcado de más de 100 MB responde 413 con código (configuracionBd)', 
 
     assert.equal(cuerpo.codigo, 'VOLCADO_DEMASIADO_GRANDE');
 });
+
+test('GET /api/cuentas/tipos exige sesión y responde 200 con tipos válidos (DC-49)', async () => {
+    const sinToken = await peticion('GET', '/api/cuentas/tipos');
+
+    assert.equal(sinToken.estado, 401, JSON.stringify(sinToken.cuerpo));
+    assert.equal(sinToken.cuerpo?.message, 'Se requiere token de autenticación');
+
+    for (const rol of ['admin', 'reader', 'mixto']) {
+        const respuesta = await peticion('GET', '/api/cuentas/tipos', { token: banco.tokens[rol] });
+
+        assert.equal(respuesta.estado, 200, `${rol}: ${JSON.stringify(respuesta.cuerpo)}`);
+        assert.ok(Array.isArray(respuesta.cuerpo) && respuesta.cuerpo.length > 0, `${rol}: debe devolver un array no vacío`);
+        assert.ok(respuesta.cuerpo.every((tipo) => typeof tipo === 'string' && tipo.length > 0), `${rol}: todos los tipos deben ser texto`);
+        assert.ok(respuesta.cuerpo.includes('corriente'), `${rol}: debe incluir corriente`);
+        assert.ok(respuesta.cuerpo.includes('otros'), `${rol}: debe incluir otros`);
+    }
+});
+
+test('DELETE /api/cuentas en uso responde 409 con codigo EN_USO sin borrar la cuenta (F-10)', async () => {
+    const sufijo = String(Date.now()).slice(-10);
+    const nombreCuenta = 'http_cta_uso_' + sufijo;
+    const conceptoRecibo = 'http_rec_uso_' + sufijo;
+    let cuentaId = null;
+    let reciboId = null;
+
+    try {
+        const altaCuenta = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: nombreCuenta, tipo: 'corriente', saldo_actual: 0, activa: 1 }
+        });
+
+        assert.equal(altaCuenta.estado, 201, JSON.stringify(altaCuenta.cuerpo));
+
+        const listaCuentas = await peticion('GET', '/api/cuentas', { token: banco.tokens.admin });
+
+        cuentaId = (listaCuentas.cuerpo ?? []).find((fila) => fila.nombre === nombreCuenta)?.id ?? null;
+        assert.ok(cuentaId, 'la cuenta temporal debe existir');
+
+        const { categoria } = await datosDeRecibo();
+        const altaRecibo = await peticion('POST', '/api/recibos', {
+            token: banco.tokens.admin,
+            cuerpo: {
+                concepto: conceptoRecibo,
+                periodicidad: 'anual',
+                importe: 10,
+                categoria,
+                cuenta_id: cuentaId,
+                fecha_inicial: ANIO + '-12-31',
+                modoFechas: 'auto',
+                cargo: [],
+                es_privado: 0
+            }
+        });
+
+        assert.equal(altaRecibo.estado, 201, JSON.stringify(altaRecibo.cuerpo));
+
+        const recibos = await peticion('GET', '/api/recibos?periodicidad=anual&a%C3%B1o=' + ANIO, { token: banco.tokens.admin });
+
+        reciboId = (recibos.cuerpo ?? []).find((fila) => fila.concepto === conceptoRecibo)?.id ?? null;
+        assert.ok(reciboId, 'el recibo temporal debe existir');
+
+        const borrado = await peticion('DELETE', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { accounts: [cuentaId] }
+        });
+
+        assert.equal(borrado.estado, 409, JSON.stringify(borrado.cuerpo));
+        assert.equal(borrado.cuerpo?.codigo, 'EN_USO');
+        assert.ok(String(borrado.cuerpo?.error).includes('No se puede eliminar la cuenta porque está en uso'), JSON.stringify(borrado.cuerpo));
+
+        const trasFallo = await peticion('GET', '/api/cuentas', { token: banco.tokens.admin });
+
+        assert.ok((trasFallo.cuerpo ?? []).some((fila) => fila.id === cuentaId), 'la cuenta en uso debe seguir existiendo');
+    } finally {
+        if (reciboId) {
+            await peticion('DELETE', '/api/recibos/' + reciboId + '?periodicidad=anual', { token: banco.tokens.admin });
+        }
+        if (cuentaId) {
+            await peticion('DELETE', '/api/cuentas', { token: banco.tokens.admin, cuerpo: { accounts: [cuentaId] } });
+        }
+    }
+});
+
+test('DELETE /api/cuentas con id no entero responde 400 antes de la base (F-43)', async () => {
+    const respuesta = await peticion('DELETE', '/api/cuentas', {
+        token: banco.tokens.admin,
+        cuerpo: { accounts: ['no-es-un-id'] }
+    });
+
+    assert.equal(respuesta.estado, 400, JSON.stringify(respuesta.cuerpo));
+    assert.ok(String(respuesta.cuerpo?.error).includes('accounts'), JSON.stringify(respuesta.cuerpo));
+});
+
+test('POST /api/cuentas con IBAN duplicado responde 409 IBAN_DUPLICADO con el nombre normalizado (F-06, DC-31)', async () => {
+    const sufijo = String(Date.now()).slice(-10);
+    const ibanUnico = 'ES9100000000' + sufijo;
+    const nombre1 = 'http_iban_dup_' + sufijo;
+    const nombre2 = 'http_iban_dup_2_' + sufijo;
+    const ids = [];
+
+    try {
+        const alta1 = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: '  Http_Iban_Dup_' + sufijo + '  ', tipo: 'corriente', iban: ibanUnico, saldo_actual: 0, activa: 1 }
+        });
+
+        assert.equal(alta1.estado, 201, JSON.stringify(alta1.cuerpo));
+
+        const trasAlta1 = (await peticion('GET', '/api/cuentas', { token: banco.tokens.admin })).cuerpo ?? [];
+        const cuenta1 = trasAlta1.find((fila) => fila.nombre === nombre1);
+
+        assert.ok(cuenta1, 'la primera cuenta debe existir normalizada en minúsculas');
+        ids.push(cuenta1.id);
+
+        const alta2 = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: nombre2, tipo: 'ahorro', iban: '  ' + ibanUnico + '  ', saldo_actual: 0, activa: 1 }
+        });
+
+        assert.equal(alta2.estado, 409, JSON.stringify(alta2.cuerpo));
+        assert.equal(alta2.cuerpo?.codigo, 'IBAN_DUPLICADO');
+        assert.equal(alta2.cuerpo?.error, `El IBAN ${ibanUnico} ya está asignado a la cuenta «${nombre1}».`);
+
+        const trasAlta2 = (await peticion('GET', '/api/cuentas', { token: banco.tokens.admin })).cuerpo ?? [];
+
+        assert.equal(trasAlta2.some((fila) => fila.nombre === nombre2), false, 'la cuenta duplicada no debe insertarse');
+    } finally {
+        if (ids.length) {
+            await peticion('DELETE', '/api/cuentas', { token: banco.tokens.admin, cuerpo: { accounts: ids } });
+        }
+    }
+});
+
+test('POST /api/cuentas normaliza nombre e IBAN y conserva descripción con COALESCE al editar (F-06, DC-31)', async () => {
+    const sufijo = String(Date.now()).slice(-10);
+    const ibanLimpio = 'ES9200000000' + sufijo;
+    const nombreNorm = 'http_cta_norm_' + sufijo;
+    const nombreVacioA = 'http_cta_vacio_a_' + sufijo;
+    const nombreVacioB = 'http_cta_vacio_b_' + sufijo;
+    const ids = [];
+
+    try {
+        const altaNorm = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: {
+                nombre: '  Http_Cta_Norm_' + sufijo + '  ',
+                tipo: 'corriente',
+                iban: '  ' + ibanLimpio + '  ',
+                saldo_actual: 25,
+                descripcion: 'Descripción inicial',
+                activa: 1
+            }
+        });
+
+        assert.equal(altaNorm.estado, 201, JSON.stringify(altaNorm.cuerpo));
+
+        const altaVacioA = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: nombreVacioA, tipo: 'corriente', iban: '', saldo_actual: 0, activa: 1 }
+        });
+
+        assert.equal(altaVacioA.estado, 201, JSON.stringify(altaVacioA.cuerpo));
+
+        const altaVacioB = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: nombreVacioB, tipo: 'ahorro', iban: '   ', saldo_actual: 0, activa: 1 }
+        });
+
+        assert.equal(altaVacioB.estado, 201, JSON.stringify(altaVacioB.cuerpo));
+
+        const cuentas = (await peticion('GET', '/api/cuentas', { token: banco.tokens.admin })).cuerpo ?? [];
+        const ctaNorm = cuentas.find((fila) => fila.nombre === nombreNorm);
+        const ctaVacioA = cuentas.find((fila) => fila.nombre === nombreVacioA);
+        const ctaVacioB = cuentas.find((fila) => fila.nombre === nombreVacioB);
+
+        assert.ok(ctaNorm, 'la cuenta normalizada debe existir');
+        assert.ok(ctaVacioA, 'la cuenta con IBAN vacío debe existir');
+        assert.ok(ctaVacioB, 'la cuenta con IBAN de espacios debe existir');
+        ids.push(ctaNorm.id, ctaVacioA.id, ctaVacioB.id);
+
+        assert.equal(ctaNorm.iban, ibanLimpio);
+        assert.equal(ctaNorm.descripcion, 'Descripción inicial');
+        assert.equal(ctaVacioA.iban, null);
+        assert.equal(ctaVacioB.iban, null);
+
+        const edicion = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: {
+                id: ctaNorm.id,
+                nombre: '  HTTP_CTA_NORM_' + sufijo + '  ',
+                tipo: 'corriente',
+                iban: ibanLimpio,
+                saldo_actual: 100.5,
+                descripcion: null,
+                activa: 1
+            }
+        });
+
+        assert.equal(edicion.estado, 201, JSON.stringify(edicion.cuerpo));
+
+        const trasEdicion = (await peticion('GET', '/api/cuentas', { token: banco.tokens.admin })).cuerpo ?? [];
+        const editada = trasEdicion.find((fila) => fila.id === ctaNorm.id);
+
+        assert.equal(editada.nombre, nombreNorm);
+        assert.equal(Number(editada.saldo_actual), 100.5);
+        assert.equal(editada.descripcion, 'Descripción inicial');
+    } finally {
+        if (ids.length) {
+            await peticion('DELETE', '/api/cuentas', { token: banco.tokens.admin, cuerpo: { accounts: ids } });
+        }
+    }
+});
