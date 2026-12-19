@@ -12,6 +12,7 @@
 import { deleteCategorias, getCategorias, pushCategoria } from '#backend/db/db_utilsCats.mjs';
 import { autorizar } from '#backend/middleware/auth.mjs';
 import { responderError } from '../utils/errorDeNegocio.mjs';
+import { leerListaEnterosPositivos } from '../utils/parametros.mjs';
 import { Router } from 'express';
 
 const router = Router();
@@ -44,32 +45,9 @@ router.delete('/', autorizar('categorias', 'borrado'), async (req, res) => {
     if (categoriaIds && typeof categoriaIds === 'object' && 'categoriaIds' in categoriaIds) {
         categoriaIds = categoriaIds.categoriaIds;
     }
-    if (!categoriaIds) {
-        return res.status(400).json({
-            error: 'No se han proporcionado IDs de categorías',
-            received: categoriaIds
-        });
-    }
-
-    if (!Array.isArray(categoriaIds)) {
-        return res.status(400).json({
-            error: 'El parámetro categoriaIds debe ser un array',
-            received: {
-                type: typeof categoriaIds,
-                value: categoriaIds
-            }
-        });
-    }
-
-    if (categoriaIds.length === 0) {
-        return res.status(400).json({
-            error: 'La lista de IDs no puede estar vacía',
-            received: categoriaIds
-        });
-    }
     try {
-        const numericCategoriaIds = categoriaIds.map(Number); // Asegurarse de que todos los IDs sean números
-        await deleteCategorias(numericCategoriaIds);
+        const ids = leerListaEnterosPositivos(categoriaIds, 'categoriaIds');
+        await deleteCategorias(ids);
         res.status(200).json({ message: 'Categoría(s) eliminada(s) correctamente' });
     } catch (error) {
         responderError(res, error, 'No se pudieron eliminar las categorías.', { contexto: 'categorias - DELETE' });
