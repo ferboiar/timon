@@ -34,51 +34,64 @@ async function getCategorias() {
     }
 }
 
+async function asegurarNombreDisponible(connection, id, nombre) {
+    // F-22: el nombre no puede coincidir con el de otra categoría
+    const [mismoNombre] = await connection.execute('SELECT id FROM categorias WHERE nombre = ?', [nombre]);
+    if (mismoNombre.some((fila) => Number(fila.id) !== Number(id))) {
+        console.log('pushCategoria - Rechazado: ya existe otra categoría con el nombre ' + nombre);
+        throw new ErrorDeNegocio(`Ya existe otra categoría con el nombre «${nombre}».`);
+    }
+}
+
+async function guardarCategoria(connection, { id, nombre, descripcion, propietario_id, usuarioId }) {
+    const autorLog = usuarioId ?? 'sistema';
+    // F-09: con ID se edita esa categoría (también para renombrarla); sin ID se crea una nueva
+    if (id) {
+        const [existe] = await connection.execute('SELECT id, nombre FROM categorias WHERE id = ?', [id]);
+        if (existe.length === 0) {
+            console.log('pushCategoria - Rechazado: la categoría con ID ' + id + ' no existe');
+            throw new ErrorDeNegocio('Categoría con ID ' + id + ' no encontrada', 404);
+        }
+        // Actualizar categoría existente por ID
+        console.log(`pushCategoria - Categoría ${id}: nombre ${existe[0].nombre} -> ${nombre}, autor ${autorLog}`);
+        await connection.execute('UPDATE categorias SET nombre = ?, descripcion = COALESCE(?, descripcion), modificado_por = ? WHERE id = ?', [nombre, descripcion, usuarioId, id]);
+        return;
+    }
+
+    // Insertar nueva categoría
+    if (!propietario_id) throw new ErrorDeNegocio('Falta el propietario para crear la categoría');
+    const nombreSeguro = nombre || 'Sin nombre';
+    console.log(`pushCategoria - Nueva categoría: ${nombreSeguro}, autor ${autorLog}`);
+    await connection.execute('INSERT INTO categorias (nombre, descripcion, propietario_id, modificado_por) VALUES (?, ?, ?, ?)', [nombreSeguro, descripcion, propietario_id, usuarioId]);
+}
+
+function traducirErrorDeCategoria(error, nombre) {
+    if (error.code === 'ER_DUP_ENTRY') {
+        console.log('pushCategoria - Rechazado por el índice único: ' + nombre);
+        return new ErrorDeNegocio(`Ya existe otra categoría con el nombre «${nombre}».`);
+    }
+    // F-55: si el desbordamiento de columna escapa a la validación, sigue siendo un 400
+    const campoDesbordado = campoDemasiadoLargo(error);
+    const mensajeDesbordado = mensajeDeCategoriaDemasiadoLarga(campoDesbordado);
+    if (mensajeDesbordado) {
+        console.log('pushCategoria - Rechazado: ' + campoDesbordado + ' demasiado largo');
+        return new ErrorDeNegocio(mensajeDesbordado, 400);
+    }
+    return error;
+}
+
 async function pushCategoria(id, nombre, descripcion = null, propietario_id, usuarioId = null) {
-    usuarioId = usuarioId ?? null;
     validarCategoria({ nombre, descripcion });
     // DC-31: en la base de datos los nombres de categoría van en minúsculas; la pantalla los muestra con la primera letra en mayúscula
     nombre = typeof nombre === 'string' ? nombre.trim().toLowerCase() : nombre;
     let connection;
     try {
         connection = await getConnection();
-        // F-22: el nombre no puede coincidir con el de otra categoría
-        const [mismoNombre] = await connection.execute('SELECT id FROM categorias WHERE nombre = ?', [nombre]);
-        if (mismoNombre.some((fila) => Number(fila.id) !== Number(id))) {
-            console.log('pushCategoria - Rechazado: ya existe otra categoría con el nombre ' + nombre);
-            throw new ErrorDeNegocio(`Ya existe otra categoría con el nombre «${nombre}».`);
-        }
-
-        // F-09: con ID se edita esa categoría (también para renombrarla); sin ID se crea una nueva
-        if (id) {
-            const [existe] = await connection.execute('SELECT id, nombre FROM categorias WHERE id = ?', [id]);
-            if (existe.length === 0) {
-                console.log('pushCategoria - Rechazado: la categoría con ID ' + id + ' no existe');
-                throw new ErrorDeNegocio('Categoría con ID ' + id + ' no encontrada', 404);
-            }
-            // Actualizar categoría existente por ID
-            console.log(`pushCategoria - Categoría ${id}: nombre ${existe[0].nombre} -> ${nombre}, autor ${usuarioId ?? 'sistema'}`);
-            await connection.execute('UPDATE categorias SET nombre = ?, descripcion = COALESCE(?, descripcion), modificado_por = ? WHERE id = ?', [nombre, descripcion, usuarioId, id]);
-        } else {
-            // Insertar nueva categoría
-            if (!propietario_id) throw new ErrorDeNegocio('Falta el propietario para crear la categoría');
-            console.log(`pushCategoria - Nueva categoría: ${nombre || 'Sin nombre'}, autor ${usuarioId ?? 'sistema'}`);
-            await connection.execute('INSERT INTO categorias (nombre, descripcion, propietario_id, modificado_por) VALUES (?, ?, ?, ?)', [nombre || 'Sin nombre', descripcion, propietario_id, usuarioId]);
-        }
+        await asegurarNombreDisponible(connection, id, nombre);
+        await guardarCategoria(connection, { id, nombre, descripcion, propietario_id, usuarioId });
     } catch (error) {
         console.error('Error al insertar o actualizar la categoría:', error);
-        if (error.code === 'ER_DUP_ENTRY') {
-            console.log('pushCategoria - Rechazado por el índice único: ' + nombre);
-            throw new ErrorDeNegocio(`Ya existe otra categoría con el nombre «${nombre}».`);
-        }
-        // F-55: si el desbordamiento de columna escapa a la validación, sigue siendo un 400
-        const campoDesbordado = campoDemasiadoLargo(error);
-        const mensajeDesbordado = campoDesbordado ? mensajeDeCategoriaDemasiadoLarga(campoDesbordado) : null;
-        if (mensajeDesbordado) {
-            console.log('pushCategoria - Rechazado: ' + campoDesbordado + ' demasiado largo');
-            throw new ErrorDeNegocio(mensajeDesbordado, 400);
-        }
-        throw error;
+        throw traducirErrorDeCategoria(error, nombre);
     } finally {
         if (connection) connection.release();
     }
