@@ -767,37 +767,32 @@ test('DELETE /api/categorias exige sesión y permiso de borrado (DC-48)', async 
     }
 });
 
-test('DELETE /api/categorias con cuerpos inválidos responde 400 con { error, received }', async () => {
-    const sinIds = await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: {} });
+test('DELETE /api/categorias con cuerpos inválidos responde 400 sin received (F-65, F-43)', async () => {
+    const mensajeEsperado = 'El parámetro categoriaIds debe ser una lista no vacía de números enteros positivos';
+    const cuerposInvalidos = [
+        {},
+        { categoriaIds: null },
+        { categoriaIds: 'no-array' },
+        { categoriaIds: {} },
+        { categoriaIds: [] },
+        { categoriaIds: { categoriaIds: [] } },
+        { categoriaIds: { categoriaIds: null } }
+    ];
 
-    assert.equal(sinIds.estado, 400, JSON.stringify(sinIds.cuerpo));
-    assert.equal(sinIds.cuerpo?.error, 'No se han proporcionado IDs de categorías');
-    assert.equal('received' in (sinIds.cuerpo ?? {}), false);
+    for (const cuerpo of cuerposInvalidos) {
+        const respuesta = await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo });
 
-    const nulo = await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: null } });
-
-    assert.equal(nulo.estado, 400, JSON.stringify(nulo.cuerpo));
-    assert.equal(nulo.cuerpo?.error, 'No se han proporcionado IDs de categorías');
-    assert.equal(nulo.cuerpo?.received, null);
-
-    const noArray = await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: 'no-array' } });
-
-    assert.equal(noArray.estado, 400, JSON.stringify(noArray.cuerpo));
-    assert.equal(noArray.cuerpo?.error, 'El parámetro categoriaIds debe ser un array');
-    assert.deepEqual(noArray.cuerpo?.received, { type: 'string', value: 'no-array' });
-
-    for (const cuerpo of [{ categoriaIds: [] }, { categoriaIds: { categoriaIds: [] } }]) {
-        const vacio = await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo });
-
-        assert.equal(vacio.estado, 400, JSON.stringify(vacio.cuerpo));
-        assert.equal(vacio.cuerpo?.error, 'La lista de IDs no puede estar vacía');
-        assert.deepEqual(vacio.cuerpo?.received, []);
+        assert.equal(respuesta.estado, 400, `${JSON.stringify(cuerpo)}: ${JSON.stringify(respuesta.cuerpo)}`);
+        assert.equal(respuesta.cuerpo?.error, mensajeEsperado, `${JSON.stringify(cuerpo)}: ${JSON.stringify(respuesta.cuerpo)}`);
+        assert.equal('received' in (respuesta.cuerpo ?? {}), false, `${JSON.stringify(cuerpo)}: ${JSON.stringify(respuesta.cuerpo)}`);
+        assert.equal('codigo' in (respuesta.cuerpo ?? {}), false, `${JSON.stringify(cuerpo)}: ${JSON.stringify(respuesta.cuerpo)}`);
     }
 });
 
-test('DELETE /api/categorias con IDs no enteros caracteriza el comportamiento vigente', async () => {
+test('DELETE /api/categorias rechaza IDs no enteros positivos con 400 y acepta enteros en cadena (F-65, F-43)', async () => {
     const sufijo = String(Date.now()).slice(-8);
     const nombre = 'http_c_basura_' + sufijo;
+    const mensajeEsperado = 'El parámetro categoriaIds debe ser un número entero positivo';
     let categoriaId = null;
 
     try {
@@ -813,21 +808,49 @@ test('DELETE /api/categorias con IDs no enteros caracteriza el comportamiento vi
         assert.ok(categoriaId, 'la categoría temporal debe existir');
         const totalAntes = listaAntes.length;
 
-        // Caracteriza el comportamiento actual (F-65): 200 sin validar ni borrar nada con IDs no numéricos, 0 o negativos; no fija el contrato deseado.
-        for (const entrada of [['abc'], [0], [-1]]) {
+        const entradasInvalidas = [
+            { categoriaIds: ['abc'] },
+            { categoriaIds: [0] },
+            { categoriaIds: [-1] },
+            { categoriaIds: [1.5] },
+            { categoriaIds: ['05'] },
+            { categoriaIds: [[3]] },
+            { categoriaIds: [null] },
+            { categoriaIds: [true] },
+            { categoriaIds: [Number.MAX_SAFE_INTEGER + 1] },
+            { categoriaIds: [categoriaId, 'abc'] },
+            { categoriaIds: { categoriaIds: ['abc'] } }
+        ];
+
+        for (const cuerpo of entradasInvalidas) {
             const respuesta = await peticion('DELETE', '/api/categorias', {
                 token: banco.tokens.admin,
-                cuerpo: { categoriaIds: entrada }
+                cuerpo
             });
 
-            assert.equal(respuesta.estado, 200, `${JSON.stringify(entrada)}: ${JSON.stringify(respuesta.cuerpo)}`);
-            assert.equal('codigo' in (respuesta.cuerpo ?? {}), false);
+            assert.equal(respuesta.estado, 400, `${JSON.stringify(cuerpo)}: ${JSON.stringify(respuesta.cuerpo)}`);
+            assert.equal(respuesta.cuerpo?.error, mensajeEsperado, `${JSON.stringify(cuerpo)}: ${JSON.stringify(respuesta.cuerpo)}`);
+            assert.equal('received' in (respuesta.cuerpo ?? {}), false, `${JSON.stringify(cuerpo)}: ${JSON.stringify(respuesta.cuerpo)}`);
+            assert.equal('codigo' in (respuesta.cuerpo ?? {}), false, `${JSON.stringify(cuerpo)}: ${JSON.stringify(respuesta.cuerpo)}`);
         }
 
         const listaDespues = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
 
         assert.ok(listaDespues.some((fila) => fila.id === categoriaId), 'la categoría temporal debe seguir existiendo');
         assert.equal(listaDespues.length, totalAntes, 'el número de categorías no debe cambiar');
+
+        const aceptado = await peticion('DELETE', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { categoriaIds: [String(categoriaId)] }
+        });
+
+        assert.equal(aceptado.estado, 200, JSON.stringify(aceptado.cuerpo));
+        assert.equal(aceptado.cuerpo?.message, 'Categoría(s) eliminada(s) correctamente', JSON.stringify(aceptado.cuerpo));
+
+        const trasBorrado = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+
+        assert.equal(trasBorrado.some((fila) => fila.id === categoriaId), false, 'la categoría temporal debe desaparecer tras aceptar el entero en cadena');
+        categoriaId = null;
     } finally {
         if (categoriaId) {
             await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: [categoriaId] } });

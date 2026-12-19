@@ -51,14 +51,13 @@ La API implementa las siguientes validaciones:
 - El nombre de la categoría es obligatorio para crear o actualizar
 - Un nombre que ya tiene otra categoría se rechaza con 400 (F-22); desde la migración 0006 existe el índice único uq_categorias_nombre
 - Un nombre de más de 30 caracteres se rechaza con 400 de negocio, antes de consultar la base (F-55)
-- Los IDs de categoría deben ser proporcionados como un array para eliminar
-- No se permite enviar un array vacío de IDs para eliminar
+- `DELETE /api/categorias` valida `categoriaIds` con `leerListaEnterosPositivos` (lista no vacía de enteros positivos) antes de consultar la base y responde `400` con `{ error }` y sin `received` (F-65, F-43)
 
 ## Manejo de Errores
 
 Las rutas usan la utilidad común `backend/src/utils/errorDeNegocio.mjs` (F-47):
 
-1. **Error de negocio** (`ErrorDeNegocio`): se devuelve su mensaje con su código HTTP. Un nombre repetido responde 400 con «Ya existe otra categoría con el nombre «nombre».»; una categoría en uso responde 409.
+1. **Error de negocio** (`ErrorDeNegocio`): se devuelve su mensaje con su código HTTP. Un nombre repetido responde 400 con «Ya existe otra categoría con el nombre «nombre».»; una categoría en uso responde 409; y los `400` de validación de `categoriaIds` en `DELETE` también pasan por `ErrorDeNegocio` y `responderError` (`{ error }`).
 2. **Error técnico**: se responde **500** con un texto genérico («No se pudieron obtener las categorías.», «No se pudo guardar la categoría.», «No se pudieron eliminar las categorías.»), sin detalle interno. El detalle saneado queda en el log del servidor con el contexto de la operación (`categorias - GET`, `categorias - POST`, …; F-60, DC-09).
 
 ## Dependencias
@@ -81,4 +80,4 @@ Las rutas usan `autorizar('categorias', …)`: escritura y borrado según `perm_
 
 ## Compatibilidad del borrado
 
-La ruta admite categoriaIds directamente y también el cuerpo anidado que produce actualmente la pantalla: { categoriaIds: { categoriaIds: [...] } }. Lo desenvuelve antes de exigir array no vacío. Esto no supone validación exhaustiva de cada ID.
+La ruta admite `categoriaIds` directamente y también el cuerpo anidado que produce actualmente la pantalla: `{ categoriaIds: { categoriaIds: [...] } }`. Tras desenvolverlo, valida la lista con `leerListaEnterosPositivos` antes de llamar a `deleteCategorias` (F-65, F-43). El cliente sigue enviando el doble envoltorio y su limpieza queda para la unidad frontend de Categorías.

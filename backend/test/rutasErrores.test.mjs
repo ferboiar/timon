@@ -117,8 +117,8 @@ describe('rutas incluidas en F-47 y F-48', () => {
 });
 
 describe('F-42, F-43: validación antes de la base', () => {
-    test('cuentas y ahorros validan la lista de borrado', () => {
-        for (const [ruta, nombre] of [['cuentas', 'accounts'], ['ahorros', 'savings']]) {
+    test('cuentas, ahorros y categorías validan la lista de borrado', () => {
+        for (const [ruta, nombre] of [['cuentas', 'accounts'], ['ahorros', 'savings'], ['categorias', 'categoriaIds']]) {
             const texto = leerRuta(ruta);
             assert.equal(texto.includes('leerListaEnterosPositivos'), true, ruta);
             assert.equal(texto.includes(nombre), true, ruta);
