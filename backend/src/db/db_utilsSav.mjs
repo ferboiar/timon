@@ -11,8 +11,8 @@
 
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
-import { campoDemasiadoLargo, esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
-import { MENSAJE_SALDO_DESBORDADO, mensajeDeAhorroDemasiadoLargo, validarAhorro, validarMovimientoAhorro, validarPeriodicidad } from '../utils/validacionAhorros.mjs';
+import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
+import { MENSAJE_SALDO_DESBORDADO, validarAhorro, validarMovimientoAhorro, validarPeriodicidad } from '../utils/validacionAhorros.mjs';
 
 /**
  * Bloquea la fila del ahorro hasta el final de la transacción (SELECT … FOR UPDATE, DC-39) y devuelve true si existe.
@@ -164,12 +164,6 @@ async function crearAhorro(connection, { concepto, descripcion, ahorrado, fecha_
     ]);
 }
 
-function traducirErrorDeLongitud(error) {
-    const campo = campoDemasiadoLargo(error);
-    const mensaje = mensajeDeAhorroDemasiadoLargo(campo);
-    return mensaje ? new ErrorDeNegocio(mensaje, 400) : error;
-}
-
 async function leerPeriodicidades(connection) {
     const [rows] = await connection.execute("SHOW COLUMNS FROM ahorros LIKE 'periodicidad'");
     return rows[0].Type.match(/enum\(([^)]+)\)/)[1]
@@ -197,7 +191,7 @@ async function pushSaving(id, concepto, descripcion = null, ahorrado = 0, fecha_
         }
     } catch (error) {
         console.error('Error al insertar o actualizar el ahorro:', error);
-        throw traducirErrorDeLongitud(error);
+        throw error;
     } finally {
         if (connection) connection.release();
     }
@@ -307,7 +301,7 @@ async function pushMovimiento(id, ahorro_id, importe, fecha, tipo, descripcion =
         });
     } catch (error) {
         console.error('Error al insertar o actualizar el movimiento:', error);
-        throw traducirErrorDeLongitud(error);
+        throw error;
     } finally {
         if (connection) connection.release();
     }

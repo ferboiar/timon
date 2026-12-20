@@ -62,7 +62,7 @@ function validarDescripcion(descripcion) {
         throw new ErrorDeNegocio('La descripción debe ser texto.', 400);
     }
     if (longitudCaracteres(descripcion) > LONGITUD_MAXIMA_DESCRIPCION_AHORRO) {
-        throw new ErrorDeNegocio(mensajeDeAhorroDemasiadoLargo('descripcion'), 400);
+        throw new ErrorDeNegocio('La descripción no puede superar los ' + LONGITUD_MAXIMA_DESCRIPCION_AHORRO + ' caracteres.', 400);
     }
 }
 
@@ -74,7 +74,7 @@ function validarConcepto(concepto) {
         throw new ErrorDeNegocio('El concepto del ahorro debe ser texto.', 400);
     }
     if (longitudCaracteres(concepto.trim()) > LONGITUD_MAXIMA_CONCEPTO_AHORRO) {
-        throw new ErrorDeNegocio(mensajeDeAhorroDemasiadoLargo('concepto'), 400);
+        throw new ErrorDeNegocio('El concepto del ahorro no puede superar los ' + LONGITUD_MAXIMA_CONCEPTO_AHORRO + ' caracteres.', 400);
     }
 }
 
@@ -82,16 +82,6 @@ function validarActivo(activo) {
     if (activo === undefined) return;
     if (activo === 0 || activo === 1 || activo === '0' || activo === '1') return;
     throw new ErrorDeNegocio('El campo activo debe ser 0 o 1.', 400);
-}
-
-/**
- * Mensaje de negocio de la columna que se ha desbordado, o null si no es concepto ni descripción.
- * Se usa al validar y como defensa ante `ER_DATA_TOO_LONG`.
- */
-export function mensajeDeAhorroDemasiadoLargo(campo) {
-    if (campo === 'concepto') return 'El concepto del ahorro no puede superar los ' + LONGITUD_MAXIMA_CONCEPTO_AHORRO + ' caracteres.';
-    if (campo === 'descripcion') return 'La descripción no puede superar los ' + LONGITUD_MAXIMA_DESCRIPCION_AHORRO + ' caracteres.';
-    return null;
 }
 
 /** Comprueba que la periodicidad (si llega) es un texto no vacío perteneciente al ENUM vigente (sin distinguir mayúsculas). */

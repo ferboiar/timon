@@ -8,7 +8,6 @@ import {
     LONGITUD_MAXIMA_DESCRIPCION_AHORRO,
     MENSAJE_SALDO_DESBORDADO,
     TIPOS_MOVIMIENTO_AHORRO,
-    mensajeDeAhorroDemasiadoLargo,
     validarAhorro,
     validarMovimientoAhorro,
     validarPeriodicidad
@@ -34,12 +33,6 @@ describe('F-66: constantes y mensajes de longitud de ahorros', () => {
         assert.equal(IMPORTE_MAXIMO_AHORRO, 99999999.99);
         assert.deepEqual(TIPOS_MOVIMIENTO_AHORRO, ['regular', 'extraordinario']);
         assert.equal(MENSAJE_SALDO_DESBORDADO, 'La operación hace que el saldo ahorrado supere el límite permitido.');
-    });
-
-    test('mensajeDeAhorroDemasiadoLargo distingue concepto y descripción', () => {
-        assert.equal(mensajeDeAhorroDemasiadoLargo('concepto'), 'El concepto del ahorro no puede superar los 30 caracteres.');
-        assert.equal(mensajeDeAhorroDemasiadoLargo('descripcion'), 'La descripción no puede superar los 255 caracteres.');
-        assert.equal(mensajeDeAhorroDemasiadoLargo('otra_columna'), null);
     });
 });
 

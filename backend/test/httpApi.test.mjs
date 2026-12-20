@@ -1605,7 +1605,9 @@ test('POST /api/ahorros/movimientos valida entradas inválidas con 400 en alta y
 test('DELETE /api/ahorros/movimientos/:id devuelve 409 y revierte si el ajuste desborda ahorrado (F-66)', async () => {
     const sufijo = String(Date.now()).slice(-6);
     const concepto = 'http_f66_del_' + sufijo;
+    const conceptoAux = 'http_f66_del_aux_' + sufijo;
     let ahorroId = null;
+    let auxId = null;
 
     try {
         ahorroId = await crearAhorro(banco.tokens.usuario, concepto);
@@ -1634,13 +1636,18 @@ test('DELETE /api/ahorros/movimientos/:id devuelve 409 y revierte si el ajuste d
         assert.equal(baja.estado, 409, JSON.stringify(baja.cuerpo));
         assert.equal(baja.cuerpo?.error, 'La operación hace que el saldo ahorrado supere el límite permitido.');
 
+        // Otra operación transaccional inocua para evitar que una transacción sin rollback quede oculta al leer
+        auxId = await crearAhorro(banco.tokens.usuario, conceptoAux);
+        await crearMovimiento(banco.tokens.usuario, auxId, 5);
+
         const movsDespues = (await peticion('GET', '/api/ahorros/' + ahorroId + '/movimientos', { token: banco.tokens.usuario })).cuerpo ?? [];
         assert.equal(movsDespues.length, 2, 'el movimiento no debe borrarse tras el 409');
         const ahorro = ((await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? []).find((a) => a.id === ahorroId);
         assert.equal(Number(ahorro.ahorrado), 60000000, 'ahorrado debe permanecer intacto');
     } finally {
-        if (ahorroId) {
-            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [ahorroId] } });
+        const ids = [ahorroId, auxId].filter(Boolean);
+        if (ids.length) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: ids } });
         }
     }
 });
@@ -1679,6 +1686,31 @@ test('POST /api/ahorros y /movimientos validan cuerpo antes de existencia/propie
             cuerpo: { ahorro_id: 999999, importe: '', fecha: 'bad', tipo: 'otro' }
         });
         assert.equal(adminMov404Invalido.estado, 400, JSON.stringify(adminMov404Invalido.cuerpo));
+
+        // Periodicidad: forma vacía responde 400 antes de BD; texto fuera del ENUM sigue tras existencia/propiedad (404/403)
+        const perVacia404 = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, concepto, periodicidad: '', activo: 1 }
+        });
+        assert.equal(perVacia404.estado, 400, JSON.stringify(perVacia404.cuerpo));
+
+        const perVacia403 = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.limited,
+            cuerpo: { id: ahorroId, concepto, periodicidad: '', activo: 1 }
+        });
+        assert.equal(perVacia403.estado, 400, JSON.stringify(perVacia403.cuerpo));
+
+        const perEnum404 = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, concepto, periodicidad: 'semanal', activo: 1 }
+        });
+        assert.equal(perEnum404.estado, 404, JSON.stringify(perEnum404.cuerpo));
+
+        const perEnum403 = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.limited,
+            cuerpo: { id: ahorroId, concepto, periodicidad: 'semanal', activo: 1 }
+        });
+        assert.equal(perEnum403.estado, 403, JSON.stringify(perEnum403.cuerpo));
 
         // Con cuerpo válido se mantienen 403 y 404
         const limitedAhorroValido = await peticion('POST', '/api/ahorros', {
