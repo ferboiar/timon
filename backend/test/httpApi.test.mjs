@@ -1755,3 +1755,51 @@ test('esquema de ahorros y movimientos coincide con las constantes de validacion
         .map((v) => v.replace(/'/g, ''));
     assert.deepEqual(enumTipo, val.TIPOS_MOVIMIENTO_AHORRO);
 });
+
+test('POST /api/ahorros valida la longitud del concepto sobre el valor normalizado (F-68)', async () => {
+    const concepto16 = 'İ'.repeat(16);
+    const concepto15 = 'İ'.repeat(15);
+    let ahorroId = null;
+
+    try {
+        const alta16 = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { concepto: concepto16, ahorrado: 0, activo: 1 }
+        });
+        assert.equal(alta16.estado, 400, JSON.stringify(alta16));
+        assert.equal(alta16.cuerpo?.error, 'El concepto del ahorro no puede superar los 30 caracteres.');
+
+        const [filas16] = await banco.db.query('SELECT id FROM ahorros WHERE concepto = ?', [concepto16.toLowerCase()]);
+        assert.equal(filas16.length, 0, 'no debe crearse ninguna fila con 16 U+0130');
+
+        const alta15 = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { concepto: concepto15, ahorrado: 0, activo: 1 }
+        });
+        assert.equal(alta15.estado, 201, JSON.stringify(alta15));
+
+        const lista = await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario });
+        assert.equal(lista.estado, 200);
+        const creado = (lista.cuerpo ?? []).find((a) => a.concepto === concepto15.toLowerCase());
+        assert.ok(creado, 'el ahorro con 15 U+0130 debe existir en el listado');
+        ahorroId = creado.id;
+
+        const [[fila15]] = await banco.db.query('SELECT concepto, CHAR_LENGTH(concepto) AS len FROM ahorros WHERE id = ?', [ahorroId]);
+        assert.equal(fila15.concepto, concepto15.toLowerCase());
+        assert.equal(Number(fila15.len), 30);
+
+        const edit16 = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { id: ahorroId, concepto: concepto16, ahorrado: 0, activo: 1 }
+        });
+        assert.equal(edit16.estado, 400, JSON.stringify(edit16));
+        assert.equal(edit16.cuerpo?.error, 'El concepto del ahorro no puede superar los 30 caracteres.');
+
+        const [[trasEdit]] = await banco.db.query('SELECT concepto FROM ahorros WHERE id = ?', [ahorroId]);
+        assert.equal(trasEdit.concepto, concepto15.toLowerCase(), 'el concepto existente debe permanecer intacto');
+    } finally {
+        if (ahorroId) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [ahorroId] } });
+        }
+    }
+});

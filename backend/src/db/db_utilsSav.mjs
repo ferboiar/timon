@@ -12,7 +12,7 @@
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
-import { MENSAJE_SALDO_DESBORDADO, validarAhorro, validarMovimientoAhorro, validarPeriodicidad } from '../utils/validacionAhorros.mjs';
+import { MENSAJE_SALDO_DESBORDADO, normalizarConceptoAhorro, validarAhorro, validarMovimientoAhorro, validarPeriodicidad } from '../utils/validacionAhorros.mjs';
 
 /**
  * Bloquea la fila del ahorro hasta el final de la transacción (SELECT … FOR UPDATE, DC-39) y devuelve true si existe.
@@ -102,8 +102,8 @@ function normalizarPrivado(es_privado) {
 }
 
 function normalizarConcepto(concepto) {
-    // DC-31/F-44: el concepto se guarda en minúsculas; la pantalla lo capitaliza al mostrarlo
-    const conceptoNormalizado = typeof concepto === 'string' ? concepto.trim().toLowerCase() : concepto;
+    // DC-31/F-44/F-68: el concepto se guarda en minúsculas con la misma función que usa la validación
+    const conceptoNormalizado = normalizarConceptoAhorro(concepto);
     if (concepto !== conceptoNormalizado) {
         console.log(`pushSaving - Concepto normalizado a minúsculas: ${JSON.stringify(concepto)} -> ${JSON.stringify(conceptoNormalizado)}`);
     }

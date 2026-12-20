@@ -8,6 +8,7 @@ import {
     LONGITUD_MAXIMA_DESCRIPCION_AHORRO,
     MENSAJE_SALDO_DESBORDADO,
     TIPOS_MOVIMIENTO_AHORRO,
+    normalizarConceptoAhorro,
     validarAhorro,
     validarMovimientoAhorro,
     validarPeriodicidad
@@ -77,6 +78,18 @@ describe('F-66: validarAhorro', () => {
         rechaza(() => validarAhorro({ concepto: 'x'.repeat(31) }), 'El concepto del ahorro no puede superar los 30 caracteres.');
         rechaza(() => validarAhorro({ concepto: '  ' + 'x'.repeat(31) + '  ' }), 'El concepto del ahorro no puede superar los 30 caracteres.');
         rechaza(() => validarAhorro({ concepto: '😀'.repeat(31) }), 'El concepto del ahorro no puede superar los 30 caracteres.');
+    });
+
+    test('F-68: normalizarConceptoAhorro y validarAhorro miden el concepto normalizado (U+0130)', () => {
+        assert.equal(normalizarConceptoAhorro('  Café  '), 'café');
+        assert.equal(Array.from(normalizarConceptoAhorro('İ'.repeat(15))).length, 30);
+        assert.equal(Array.from(normalizarConceptoAhorro('İ'.repeat(16))).length, 32);
+        assert.equal(normalizarConceptoAhorro(123), 123);
+        assert.equal(normalizarConceptoAhorro(null), null);
+
+        assert.doesNotThrow(() => validarAhorro({ concepto: 'İ'.repeat(15) }));
+        assert.doesNotThrow(() => validarAhorro({ concepto: '  ' + 'İ'.repeat(15) + '  ' }));
+        rechaza(() => validarAhorro({ concepto: 'İ'.repeat(16) }), 'El concepto del ahorro no puede superar los 30 caracteres.');
     });
 
     test('rechaza descripcion no texto o mayor de 255 puntos de código', () => {
