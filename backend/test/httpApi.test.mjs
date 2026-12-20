@@ -1060,3 +1060,381 @@ test('POST /api/categorias normaliza nombre, rechaza duplicado y conserva descri
         }
     }
 });
+
+test('GET /api/ahorros/periodicidades exige sesión y devuelve periodicidades con cualquier rol con lectura', async () => {
+    const sinToken = await peticion('GET', '/api/ahorros/periodicidades');
+
+    assert.equal(sinToken.estado, 401, JSON.stringify(sinToken.cuerpo));
+    assert.equal(sinToken.cuerpo?.message, 'Se requiere token de autenticación');
+
+    for (const token of [banco.tokens.admin, banco.tokens.reader, banco.tokens.mixto]) {
+        const respuesta = await peticion('GET', '/api/ahorros/periodicidades', { token });
+
+        assert.equal(respuesta.estado, 200, JSON.stringify(respuesta.cuerpo));
+        assert.ok(Array.isArray(respuesta.cuerpo) && respuesta.cuerpo.length > 0, 'debe devolver un array no vacío');
+        assert.ok(respuesta.cuerpo.every((valor) => typeof valor === 'string'), 'cada elemento debe ser texto');
+        assert.ok(respuesta.cuerpo.includes('mensual'), 'debe incluir mensual');
+        assert.ok(respuesta.cuerpo.includes('anual'), 'debe incluir anual');
+    }
+});
+
+test('POST /api/ahorros normaliza concepto, conserva descripción y privacidad y permite editar ahorrado sin movimientos', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+    const conceptoAlta = 'http_aho_n_' + sufijo;
+    const conceptoEdit = 'http_aho_e_' + sufijo;
+    let ahorroId = null;
+
+    try {
+        const alta = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.admin,
+            cuerpo: {
+                concepto: '  Http_Aho_N_' + sufijo + '  ',
+                descripcion: 'Desc inicial',
+                ahorrado: 50,
+                activo: 1,
+                es_privado: 1
+            }
+        });
+
+        assert.equal(alta.estado, 201, JSON.stringify(alta.cuerpo));
+
+        const lista = (await peticion('GET', '/api/ahorros', { token: banco.tokens.admin })).cuerpo ?? [];
+        const creado = lista.find((fila) => fila.concepto === conceptoAlta);
+
+        assert.ok(creado, 'el ahorro debe haberse guardado normalizado en minúsculas');
+        assert.equal(creado.descripcion, 'Desc inicial');
+        assert.equal(Number(creado.ahorrado), 50);
+        assert.equal(creado.fecha_objetivo, null);
+        assert.equal(creado.periodicidad, null);
+        assert.equal(creado.importe_periodico, null);
+        assert.equal(Number(creado.es_privado), 1);
+        ahorroId = creado.id;
+
+        const edicionSinMovs = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.admin,
+            cuerpo: {
+                id: ahorroId,
+                concepto: '  Http_Aho_E_' + sufijo + '  ',
+                descripcion: null,
+                ahorrado: 75.5,
+                activo: 1
+            }
+        });
+
+        assert.equal(edicionSinMovs.estado, 201, JSON.stringify(edicionSinMovs.cuerpo));
+
+        const trasEdicion = (await peticion('GET', '/api/ahorros', { token: banco.tokens.admin })).cuerpo ?? [];
+        const editado = trasEdicion.find((fila) => fila.id === ahorroId);
+
+        assert.ok(editado, 'el ahorro editado debe conservar su id');
+        assert.equal(editado.concepto, conceptoEdit);
+        assert.equal(editado.descripcion, 'Desc inicial');
+        assert.equal(Number(editado.ahorrado), 75.5);
+        assert.equal(Number(editado.es_privado), 1, 'omitir es_privado conserva el valor');
+
+        const edicionPublico = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.admin,
+            cuerpo: {
+                id: ahorroId,
+                concepto: conceptoEdit,
+                descripcion: null,
+                ahorrado: 75.5,
+                activo: 1,
+                es_privado: 0
+            }
+        });
+
+        assert.equal(edicionPublico.estado, 201, JSON.stringify(edicionPublico.cuerpo));
+
+        const trasPublico = (await peticion('GET', '/api/ahorros', { token: banco.tokens.admin })).cuerpo ?? [];
+        assert.equal(Number(trasPublico.find((fila) => fila.id === ahorroId)?.es_privado), 0);
+
+        const ahorradoInvalido = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.admin,
+            cuerpo: { id: ahorroId, concepto: conceptoEdit, ahorrado: 'abc', activo: 1 }
+        });
+
+        assert.equal(ahorradoInvalido.estado, 400, JSON.stringify(ahorradoInvalido.cuerpo));
+        assert.equal(ahorradoInvalido.cuerpo?.error, 'El importe ahorrado no es válido');
+
+        const noExiste = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, concepto: 'http_aho_404_' + sufijo, ahorrado: 10, activo: 1 }
+        });
+
+        assert.equal(noExiste.estado, 404, JSON.stringify(noExiste.cuerpo));
+        assert.equal(noExiste.cuerpo?.codigo, 'REGISTRO_NO_ENCONTRADO');
+    } finally {
+        if (ahorroId) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [ahorroId] } });
+        }
+    }
+});
+
+test('POST /api/ahorros bloquea el cambio de ahorrado con 409 cuando hay movimientos y permite editar el resto (DC-10)', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+    const concepto = 'http_aho_dc10_' + sufijo;
+    let ahorroId = null;
+
+    try {
+        ahorroId = await crearAhorro(banco.tokens.usuario, concepto);
+        const inicio = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { id: ahorroId, concepto, descripcion: 'Inicial', ahorrado: 50, activo: 1 }
+        });
+        assert.equal(inicio.estado, 201, JSON.stringify(inicio.cuerpo));
+
+        await crearMovimiento(banco.tokens.usuario, ahorroId, 25);
+
+        const rechazo = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { id: ahorroId, concepto, descripcion: 'No debe cambiar', ahorrado: 90, activo: 1 }
+        });
+
+        assert.equal(rechazo.estado, 409, JSON.stringify(rechazo.cuerpo));
+        assert.equal(
+            rechazo.cuerpo?.error,
+            'No se puede modificar el importe ahorrado de un ahorro con movimientos; añade un movimiento positivo o negativo'
+        );
+
+        const permitido = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { id: ahorroId, concepto, descripcion: 'Desc editada', ahorrado: '75.00', activo: 0 }
+        });
+
+        assert.equal(permitido.estado, 201, JSON.stringify(permitido.cuerpo));
+
+        const lista = (await peticion('GET', '/api/ahorros', { token: banco.tokens.admin })).cuerpo ?? [];
+        const fila = lista.find((a) => a.id === ahorroId);
+
+        assert.ok(fila, 'el ahorro debe seguir existiendo');
+        assert.equal(Number(fila.ahorrado), 75);
+        assert.equal(fila.descripcion, 'Desc editada');
+        assert.equal(Number(fila.activo), 0);
+    } finally {
+        if (ahorroId) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [ahorroId] } });
+        }
+    }
+});
+
+test('POST /api/ahorros/movimientos valida entrada, ajusta ahorrado en alta, retirada y edición y conserva descripción', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+    const concepto = 'http_aho_mov_' + sufijo;
+    let ahorroId = null;
+
+    try {
+        ahorroId = await crearAhorro(banco.tokens.usuario, concepto);
+
+        const sinFecha = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { ahorro_id: ahorroId, importe: 10, tipo: 'regular' }
+        });
+        assert.equal(sinFecha.estado, 400, JSON.stringify(sinFecha.cuerpo));
+        assert.equal(sinFecha.cuerpo?.error, 'Faltan campos obligatorios: fecha y tipo');
+
+        const sinTipo = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { ahorro_id: ahorroId, importe: 10, fecha: ANIO + '-03-10' }
+        });
+        assert.equal(sinTipo.estado, 400, JSON.stringify(sinTipo.cuerpo));
+        assert.equal(sinTipo.cuerpo?.error, 'Faltan campos obligatorios: fecha y tipo');
+
+        for (const importeInvalido of [null, 'abc']) {
+            const resp = await peticion('POST', '/api/ahorros/movimientos', {
+                token: banco.tokens.usuario,
+                cuerpo: { ahorro_id: ahorroId, importe: importeInvalido, fecha: ANIO + '-03-10', tipo: 'regular' }
+            });
+            assert.equal(resp.estado, 400, JSON.stringify(resp.cuerpo));
+            assert.equal(resp.cuerpo?.error, 'El importe del movimiento no es válido');
+        }
+
+        const ahorroInvalido = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { ahorro_id: 'abc', importe: 10, fecha: ANIO + '-03-10', tipo: 'regular' }
+        });
+        assert.equal(ahorroInvalido.estado, 400, JSON.stringify(ahorroInvalido.cuerpo));
+
+        const ahorroNoExiste = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { ahorro_id: 999999, importe: 10, fecha: ANIO + '-03-10', tipo: 'regular' }
+        });
+        assert.equal(ahorroNoExiste.estado, 404, JSON.stringify(ahorroNoExiste.cuerpo));
+
+        const movNoExiste = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { id: 999999, ahorro_id: ahorroId, importe: 10, fecha: ANIO + '-03-10', tipo: 'regular' }
+        });
+        assert.equal(movNoExiste.estado, 404, JSON.stringify(movNoExiste.cuerpo));
+
+        const alta1 = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { ahorro_id: ahorroId, importe: 25.5, fecha: ANIO + '-03-10', tipo: 'regular', descripcion: 'Aporte 1' }
+        });
+        assert.equal(alta1.estado, 201, JSON.stringify(alta1.cuerpo));
+
+        const alta2 = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { ahorro_id: ahorroId, importe: -5.25, fecha: ANIO + '-02-01', tipo: 'extraordinario', descripcion: 'Retirada' }
+        });
+        assert.equal(alta2.estado, 201, JSON.stringify(alta2.cuerpo));
+
+        const movsTrasAltas = (await peticion('GET', '/api/ahorros/' + ahorroId + '/movimientos', { token: banco.tokens.usuario })).cuerpo ?? [];
+        assert.equal(movsTrasAltas.length, 2);
+        assert.equal(movsTrasAltas[0].fecha, ANIO + '-02-01', 'debe ordenar por fecha ASC');
+        assert.equal(movsTrasAltas[1].fecha, ANIO + '-03-10');
+
+        const ahorroTrasAltas = ((await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? []).find((a) => a.id === ahorroId);
+        assert.equal(Number(ahorroTrasAltas.ahorrado), 20.25);
+
+        const mov1Id = movsTrasAltas[1].id;
+        const editImporte = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { id: mov1Id, ahorro_id: ahorroId, importe: 30.75, fecha: ANIO + '-03-10', tipo: 'regular', descripcion: null }
+        });
+        assert.equal(editImporte.estado, 201, JSON.stringify(editImporte.cuerpo));
+
+        const movsTrasEdit1 = (await peticion('GET', '/api/ahorros/' + ahorroId + '/movimientos', { token: banco.tokens.usuario })).cuerpo ?? [];
+        const mov1Editado = movsTrasEdit1.find((m) => m.id === mov1Id);
+        assert.equal(Number(mov1Editado.importe), 30.75);
+        assert.equal(mov1Editado.descripcion, 'Aporte 1', 'descripcion null conserva la existente');
+
+        const ahorroTrasEdit1 = ((await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? []).find((a) => a.id === ahorroId);
+        assert.equal(Number(ahorroTrasEdit1.ahorrado), 25.5);
+
+        const editDesc = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { id: mov1Id, ahorro_id: ahorroId, importe: 30.75, fecha: ANIO + '-03-11', tipo: 'regular', descripcion: 'Aporte editado' }
+        });
+        assert.equal(editDesc.estado, 201, JSON.stringify(editDesc.cuerpo));
+
+        const movsTrasEdit2 = (await peticion('GET', '/api/ahorros/' + ahorroId + '/movimientos', { token: banco.tokens.usuario })).cuerpo ?? [];
+        assert.equal(movsTrasEdit2.find((m) => m.id === mov1Id)?.descripcion, 'Aporte editado');
+        const ahorroTrasEdit2 = ((await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? []).find((a) => a.id === ahorroId);
+        assert.equal(Number(ahorroTrasEdit2.ahorrado), 25.5, 'sin cambio de importe el saldo no varía');
+    } finally {
+        if (ahorroId) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [ahorroId] } });
+        }
+    }
+});
+
+test('DELETE /api/ahorros/movimientos/:id borra el movimiento, resta su importe de ahorrado y valida errores y roles', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+    const concepto = 'http_aho_dm_' + sufijo;
+    let ahorroId = null;
+
+    try {
+        ahorroId = await crearAhorro(banco.tokens.usuario, concepto);
+        const mov = await crearMovimiento(banco.tokens.usuario, ahorroId, 18.5);
+
+        const sinToken = await peticion('DELETE', '/api/ahorros/movimientos/' + mov.id);
+        assert.equal(sinToken.estado, 401, JSON.stringify(sinToken.cuerpo));
+
+        for (const token of [banco.tokens.reader, banco.tokens.limited, banco.tokens.mixto]) {
+            const denegado = await peticion('DELETE', '/api/ahorros/movimientos/' + mov.id, { token });
+            assert.equal(denegado.estado, 403, JSON.stringify(denegado.cuerpo));
+        }
+
+        const idInvalido = await peticion('DELETE', '/api/ahorros/movimientos/abc', { token: banco.tokens.usuario });
+        assert.equal(idInvalido.estado, 400, JSON.stringify(idInvalido.cuerpo));
+
+        const noExiste = await peticion('DELETE', '/api/ahorros/movimientos/999999', { token: banco.tokens.usuario });
+        assert.equal(noExiste.estado, 404, JSON.stringify(noExiste.cuerpo));
+
+        const baja = await peticion('DELETE', '/api/ahorros/movimientos/' + mov.id, { token: banco.tokens.usuario });
+        assert.equal(baja.estado, 200, JSON.stringify(baja.cuerpo));
+        assert.equal(baja.cuerpo?.message, 'Movimiento eliminado correctamente');
+
+        const movs = (await peticion('GET', '/api/ahorros/' + ahorroId + '/movimientos', { token: banco.tokens.usuario })).cuerpo ?? [];
+        assert.equal(movs.length, 0);
+
+        const ahorro = ((await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? []).find((a) => a.id === ahorroId);
+        assert.equal(Number(ahorro.ahorrado), 0);
+        assert.equal(Number(ahorro.modificado_por), USUARIOS.usuario.id);
+    } finally {
+        if (ahorroId) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [ahorroId] } });
+        }
+    }
+});
+
+test('DELETE /api/ahorros valida errores, aplica roles y borra en cascada con movimientos (F-10, F-43)', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+    const concepto = 'http_aho_del_' + sufijo;
+    let ahorroId = null;
+
+    try {
+        ahorroId = await crearAhorro(banco.tokens.usuario, concepto);
+        await crearMovimiento(banco.tokens.usuario, ahorroId, 12);
+
+        const sinToken = await peticion('DELETE', '/api/ahorros', { cuerpo: { savings: [ahorroId] } });
+        assert.equal(sinToken.estado, 401, JSON.stringify(sinToken.cuerpo));
+
+        for (const token of [banco.tokens.reader, banco.tokens.limited, banco.tokens.mixto]) {
+            const denegado = await peticion('DELETE', '/api/ahorros', { token, cuerpo: { savings: [ahorroId] } });
+            assert.equal(denegado.estado, 403, JSON.stringify(denegado.cuerpo));
+        }
+
+        for (const cuerpo of [{}, { savings: [] }, { savings: [0] }]) {
+            const invalido = await peticion('DELETE', '/api/ahorros', { token: banco.tokens.usuario, cuerpo });
+            assert.equal(invalido.estado, 400, JSON.stringify(invalido.cuerpo));
+        }
+
+        const noExiste = await peticion('DELETE', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { savings: [999999] } });
+        assert.equal(noExiste.estado, 404, JSON.stringify(noExiste.cuerpo));
+
+        const borrado = await peticion('DELETE', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { savings: [ahorroId] } });
+        assert.equal(borrado.estado, 200, JSON.stringify(borrado.cuerpo));
+        assert.equal(borrado.cuerpo?.message, 'Ahorro(s) eliminado(s) correctamente');
+
+        const lista = (await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? [];
+        assert.equal(lista.some((a) => a.id === ahorroId), false);
+
+        const movs = await peticion('GET', '/api/ahorros/' + ahorroId + '/movimientos', { token: banco.tokens.usuario });
+        assert.equal(movs.estado, 404, JSON.stringify(movs.cuerpo));
+        ahorroId = null;
+    } finally {
+        if (ahorroId) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [ahorroId] } });
+        }
+    }
+});
+
+test('POST /api/ahorros/movimientos revierte el movimiento si falla la actualización de ahorrado (atomicidad)', async () => {
+    const sufijo = String(Date.now()).slice(-8);
+    const concepto = 'http_aho_m10_' + sufijo;
+    const conceptoAux = 'http_aho_m10b_' + sufijo;
+    let ahorroId = null;
+    let auxId = null;
+
+    try {
+        ahorroId = await crearAhorro(banco.tokens.usuario, concepto);
+        const inicio = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { id: ahorroId, concepto, ahorrado: 60000000, activo: 1 }
+        });
+        assert.equal(inicio.estado, 201, JSON.stringify(inicio.cuerpo));
+
+        const fallo = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { ahorro_id: ahorroId, importe: 50000000, fecha: ANIO + '-05-01', tipo: 'regular' }
+        });
+        assert.ok(fallo.estado >= 400, 'el desbordamiento de ahorrado debe responder error: ' + JSON.stringify(fallo));
+
+        // Otra operación transaccional inocua para evitar que una transacción sin rollback quede oculta al leer
+        auxId = await crearAhorro(banco.tokens.usuario, conceptoAux);
+        await crearMovimiento(banco.tokens.usuario, auxId, 5);
+
+        const movs = (await peticion('GET', '/api/ahorros/' + ahorroId + '/movimientos', { token: banco.tokens.usuario })).cuerpo ?? [];
+        assert.equal(movs.length, 0, 'el movimiento no debe persistir tras el fallo');
+
+        const ahorro = ((await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? []).find((a) => a.id === ahorroId);
+        assert.equal(Number(ahorro.ahorrado), 60000000, 'el saldo ahorrado debe permanecer intacto');
+    } finally {
+        const ids = [ahorroId, auxId].filter(Boolean);
+        if (ids.length) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: ids } });
+        }
+    }
+});
