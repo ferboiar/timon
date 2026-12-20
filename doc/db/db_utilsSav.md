@@ -52,7 +52,7 @@ Este módulo contiene todas las funciones de acceso a la base de datos relaciona
 | Función | Descripción |
 |---------|-------------|
 | `getSavings()` | Obtiene todos los ahorros ordenados alfabéticamente por concepto |
-| `pushSaving(id, concepto, ...)` | Crea o actualiza un ahorro. Al crear exige el propietario y guarda el valor inicial de `ahorrado`; al actualizar, solo permite cambiar `ahorrado` si no hay movimientos. Guarda el concepto sin espacios sobrantes y en minúsculas (DC-31, F-44) |
+| `pushSaving(id, concepto, ...)` | Valida todos los campos con `validacionAhorros.mjs` antes de conectar y comprueba `periodicidad` contra el `ENUM` vivo (sin distinguir mayúsculas). Al crear exige el propietario y guarda el valor inicial de `ahorrado`; al actualizar, solo permite cambiar `ahorrado` si no hay movimientos. Guarda el concepto sin espacios sobrantes y en minúsculas (DC-31, F-44, F-66) |
 | `deleteSavings(savings)` | Elimina uno o más ahorros por la lista de identificadores validados (`id IN (…)`) y rechaza con 400 la lista vacía o con identificadores que no sean enteros positivos (S-26); los movimientos caen por la clave foránea en cascada (0001) |
 | `getPeriodicidades()` | Obtiene las periodicidades definidas en el esquema |
 
@@ -61,8 +61,8 @@ Este módulo contiene todas las funciones de acceso a la base de datos relaciona
 | Función | Descripción |
 |---------|-------------|
 | `getMovimientos(ahorroId)` | Obtiene los movimientos asociados a un ahorro específico |
-| `pushMovimiento(id, ahorro_id, ...)` | Crea o actualiza un movimiento y ajusta `ahorrado` con la diferencia respecto al importe anterior, en una transacción. Al editar toma el ahorro del propio movimiento, rechaza con 400 `PADRE_INCORRECTO` si la petición indica otro, bloquea al padre y acota la relectura y el `UPDATE` con `AND ahorro_id = ?` (S-26) |
-| `deleteMovimiento(id, usuarioId = null)` | Elimina un movimiento y resta su importe de `ahorrado`, en una transacción. Localiza el ahorro del movimiento, lo bloquea y relee y borra la fila con `AND ahorro_id = ?` (S-26) |
+| `pushMovimiento(id, ahorro_id, ...)` | Valida entrada con `validacionAhorros.mjs` antes de conectar, crea o actualiza un movimiento y ajusta `ahorrado` con la diferencia respecto al importe anterior en una transacción; si el ajuste desborda `DECIMAL(10,2)`, revierte y responde `409` (F-66). Al editar toma el ahorro del propio movimiento, rechaza con 400 `PADRE_INCORRECTO` si la petición indica otro, bloquea al padre y acota la relectura y el `UPDATE` con `AND ahorro_id = ?` (S-26) |
+| `deleteMovimiento(id, usuarioId = null)` | Elimina un movimiento y resta su importe de `ahorrado`, en una transacción (si el ajuste desborda `DECIMAL(10,2)`, revierte y responde `409`, F-66). Localiza el ahorro del movimiento, lo bloquea y relee y borra la fila con `AND ahorro_id = ?` (S-26) |
 
 ## Pertenencia padre-hijo de los movimientos (S-26)
 
@@ -113,10 +113,10 @@ getMovimientos ordena por fecha ASC; no establece desempate entre movimientos de
 ## Validaciones y Manejo de Errores
 
 Las funciones implementan validaciones para:
-- Verificar la presencia de campos obligatorios (fecha y tipo en movimientos)
-- Comprobar que el importe del movimiento es numérico
+- Validar los campos de ahorros y movimientos con `validacionAhorros.mjs` antes de abrir conexión (longitudes en puntos de código Unicode, formato decimal `DECIMAL(10,2)`, fechas reales de calendario, `activo` `0`/`1`, `tipo` `regular`/`extraordinario` sin distinguir mayúsculas) y `periodicidad` contra el `ENUM` vivo en la conexión de `pushSaving` (F-66)
+- Traducir `ER_WARN_DATA_OUT_OF_RANGE` en `UPDATE ahorros` a `409` tras revertir la transacción en `pushMovimiento` y `deleteMovimiento` (F-66; requiere `STRICT_TRANS_TABLES` activo en MariaDB, verificado en producción y no fijado por `db_connection.mjs`)
 - Exigir el propietario (`propietario_id`) al crear un ahorro
-- Rechazar el cambio de `ahorrado` en un ahorro con movimientos
+- Rechazar el cambio de `ahorrado` en un ahorro con movimientos (409)
 - Revertir la transacción completa si falla cualquier sentencia al guardar o eliminar un movimiento
 - Validar la existencia de registros antes de realizar operaciones de actualización
 - Capturar y relanzar errores con mensajes descriptivos para facilitar la depuración
@@ -158,7 +158,7 @@ pushSaving normaliza a NULL descripcion, fecha_objetivo, periodicidad e importe_
 
 Crear un ahorro es un INSERT sin transacción explícita. Editarlo bloquea la fila FOR UPDATE, cuenta sus movimientos y compara ahorrado redondeando a céntimos. Crear, editar o borrar movimientos sí usa transacción; cambiar solo descripción o fecha no varía el saldo. Al editar, el ahorro se toma del propio movimiento y, si el `ahorro_id` enviado no coincide, se rechaza con 400 `PADRE_INCORRECTO` sin escribir nada (S-26). La edición y el borrado de un movimiento bloquean primero el ahorro y después la fila del movimiento, en ese orden.
 
-pushMovimiento exige fecha y tipo y rechaza importe undefined, null o que convertido a número sea NaN; no es una validación exhaustiva de finitud ni de calendario. Los importes pueden ser negativos. deleteSavings valida en la capa de base de datos la lista de identificadores (entero positivo y lista no vacía) y borra solo las filas padre indicadas (S-26); `ahorros_movimientos` tiene ON DELETE CASCADE en 0001 (comprobado en la migración), así que sus movimientos se borran con el ahorro y no hay fallo por FK. La traducción de ER_ROW_IS_REFERENCED_2 a «No se puede eliminar el ahorro porque tiene registros asociados» (409) es defensiva y no se ha provocado (F-10).
+`pushSaving` y `pushMovimiento` validan con `validacionAhorros.mjs` antes de abrir conexión: longitudes en puntos de código Unicode, finitud y rango `DECIMAL(10,2)` (`±99999999.99`), fechas reales de calendario `YYYY-MM-DD`, `activo` estricto (`0`/`1`), `tipo` (`regular`/`extraordinario` sin distinguir mayúsculas) y pertenencia de `periodicidad` al `ENUM` vivo en la conexión de `pushSaving` (F-66; cuando `periodicidad` es texto no vacío fuera del `ENUM`, en ruta la comprobación de existencia/propiedad `404`/`403` precede a `pushSaving`). La traducción `409` por desbordamiento de saldo en `UPDATE ahorros` (`ER_WARN_DATA_OUT_OF_RANGE`) asume modo estricto (`STRICT_TRANS_TABLES`, verificado activo en `conta_hogar`). Los importes de `ahorrado`, `importe_periodico` y movimientos pueden ser negativos. `deleteSavings` valida en la capa de base de datos la lista de identificadores (entero positivo y lista no vacía) y borra solo las filas padre indicadas (S-26); `ahorros_movimientos` tiene ON DELETE CASCADE en 0001 (comprobado en la migración), así que sus movimientos se borran con el ahorro y no hay fallo por FK. La traducción de ER_ROW_IS_REFERENCED_2 a «No se puede eliminar el ahorro porque tiene registros asociados» (409) es defensiva y no se ha provocado (F-10).
 
 Periodicidad e importe sugerido no generan aportaciones automáticas. Ya existe uso manual sin patrón con periodicidad NULL; las opciones diaria/semanal deben distinguirse del esquema de pruebas (F-37).
 

@@ -12,6 +12,7 @@
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
+import { MENSAJE_SALDO_DESBORDADO, validarAhorro, validarMovimientoAhorro, validarPeriodicidad } from '../utils/validacionAhorros.mjs';
 
 /**
  * Bloquea la fila del ahorro hasta el final de la transacción (SELECT … FOR UPDATE, DC-39) y devuelve true si existe.
@@ -110,10 +111,6 @@ function normalizarConcepto(concepto) {
 }
 
 async function actualizarAhorro(connection, { id, concepto, descripcion, ahorrado, fecha_objetivo, periodicidad, importe_periodico, activo, valorPrivado, usuarioId }) {
-    if (Number.isNaN(Number(ahorrado))) {
-        throw new ErrorDeNegocio('El importe ahorrado no es válido');
-    }
-
     // Actualizar ahorro existente: ahorrado solo se puede cambiar a mano mientras no tenga movimientos
     await ejecutarTransaccion(connection, 'pushSaving', async () => {
         const [actual] = await connection.execute('SELECT ahorrado FROM ahorros WHERE id = ? FOR UPDATE', [id]);
@@ -167,12 +164,23 @@ async function crearAhorro(connection, { concepto, descripcion, ahorrado, fecha_
     ]);
 }
 
+async function leerPeriodicidades(connection) {
+    const [rows] = await connection.execute("SHOW COLUMNS FROM ahorros LIKE 'periodicidad'");
+    return rows[0].Type.match(/enum\(([^)]+)\)/)[1]
+        .split(',')
+        .map((value) => value.replace(/'/g, ''));
+}
+
 async function pushSaving(id, concepto, descripcion = null, ahorrado = 0, fecha_objetivo = null, periodicidad = null, importe_periodico = null, activo = 1, propietario_id, es_privado = null, usuarioId = null) {
+    validarAhorro({ concepto, descripcion, ahorrado, fecha_objetivo, periodicidad, importe_periodico, activo });
     let connection;
     const valorPrivado = normalizarPrivado(es_privado);
 
     try {
         connection = await getConnection();
+        if (periodicidad !== null) {
+            validarPeriodicidad(periodicidad, await leerPeriodicidades(connection));
+        }
         concepto = normalizarConcepto(concepto);
         const datos = { id, concepto, descripcion, ahorrado, fecha_objetivo, periodicidad, importe_periodico, activo, propietario_id, valorPrivado, usuarioId };
 
@@ -221,10 +229,7 @@ async function getPeriodicidades() {
     let connection;
     try {
         connection = await getConnection();
-        const [rows] = await connection.execute("SHOW COLUMNS FROM ahorros LIKE 'periodicidad'");
-        return rows[0].Type.match(/enum\(([^)]+)\)/)[1]
-            .split(',')
-            .map((value) => value.replace(/'/g, ''));
+        return await leerPeriodicidades(connection);
     } catch (error) {
         console.error('Error al obtener las periodicidades:', error);
         throw error;
@@ -247,20 +252,23 @@ async function getMovimientos(ahorroId) {
     }
 }
 
-function validarMovimiento(importe, fecha, tipo) {
-    if (!fecha || !tipo) {
-        throw new ErrorDeNegocio('Faltan campos obligatorios: fecha y tipo');
-    }
-    if (importe === undefined || importe === null || Number.isNaN(Number(importe))) {
-        throw new ErrorDeNegocio('El importe del movimiento no es válido');
+async function actualizarSaldoAhorro(connection, sql, params) {
+    try {
+        const [resultado] = await connection.execute(sql, params);
+        return resultado;
+    } catch (error) {
+        if (error.code === 'ER_WARN_DATA_OUT_OF_RANGE') {
+            throw new ErrorDeNegocio(MENSAJE_SALDO_DESBORDADO, 409);
+        }
+        throw error;
     }
 }
 
 async function pushMovimiento(id, ahorro_id, importe, fecha, tipo, descripcion = null, usuarioId = null) {
+    validarMovimientoAhorro({ importe, fecha, tipo, descripcion });
     let connection;
     try {
         connection = await getConnection();
-        validarMovimiento(importe, fecha, tipo);
 
         // El movimiento y el ajuste de ahorrado se guardan juntos o no se guarda nada
         await ejecutarTransaccion(connection, 'pushMovimiento', async () => {
@@ -280,7 +288,11 @@ async function pushMovimiento(id, ahorro_id, importe, fecha, tipo, descripcion =
             }
 
             // Actualizar ahorrado solo con la diferencia que aporta este movimiento
-            const [updateAhorroResult] = await connection.execute('UPDATE ahorros SET ahorrado = COALESCE(ahorrado, 0) + ?, modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [diferencia, usuarioId, ahorroId]);
+            const updateAhorroResult = await actualizarSaldoAhorro(
+                connection,
+                'UPDATE ahorros SET ahorrado = COALESCE(ahorrado, 0) + ?, modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                [diferencia, usuarioId, ahorroId]
+            );
             if (updateAhorroResult.affectedRows === 0) {
                 throw new ErrorDeNegocio(`Ahorro con ID ${ahorroId} no encontrado`, 404);
             }
@@ -310,7 +322,11 @@ async function deleteMovimiento(id, usuarioId = null) {
             }
 
             // Actualizar el valor de ahorrado en la tabla ahorros
-            await connection.execute('UPDATE ahorros SET ahorrado = COALESCE(ahorrado, 0) - ?, modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [importe, usuarioId, ahorroId]);
+            await actualizarSaldoAhorro(
+                connection,
+                'UPDATE ahorros SET ahorrado = COALESCE(ahorrado, 0) - ?, modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                [importe, usuarioId, ahorroId]
+            );
 
             return ahorroId;
         });
