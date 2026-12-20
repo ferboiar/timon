@@ -97,7 +97,8 @@ export const MAPA_FUENTES = {
         'backend/src/routes/recibos.mjs',
         'backend/src/routes/ahorros.mjs',
         'backend/src/db/db_utils.mjs',
-        'backend/src/db/db_utilsSav.mjs'
+        'backend/src/db/db_utilsSav.mjs',
+        'backend/src/utils/validacionAhorros.mjs'
     ],
     'tests/recibosCargaYCapitalizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
@@ -128,7 +129,8 @@ export const MAPA_FUENTES = {
         'backend/src/db/db_utilsSav.mjs',
         'backend/src/db/db_utilsAdv.mjs',
         'backend/src/db/db_utilsConn.mjs',
-        'backend/src/utils/generacionAnual.mjs'
+        'backend/src/utils/generacionAnual.mjs',
+        'backend/src/utils/validacionAhorros.mjs'
     ],
     'tests/autorizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
@@ -154,7 +156,8 @@ export const MAPA_FUENTES = {
         'backend/src/routes/recibos.mjs',
         'backend/src/routes/anticipos.mjs',
         'backend/src/routes/ahorros.mjs',
-        'backend/src/db/db_utils.mjs'
+        'backend/src/db/db_utils.mjs',
+        'backend/src/utils/validacionAhorros.mjs'
     ],
     'tests/autorizacionSubrecursos.spec.mjs': [
         'src/views/pages/ListBills.vue',
@@ -166,6 +169,7 @@ export const MAPA_FUENTES = {
         'backend/src/utils/propiedad.mjs',
         'backend/src/routes/anticipos.mjs',
         'backend/src/routes/ahorros.mjs',
+        'backend/src/utils/validacionAhorros.mjs',
         'backend/src/routes/cuentas.mjs',
         'backend/src/routes/categorias.mjs',
         'backend/src/routes/recibos.mjs',

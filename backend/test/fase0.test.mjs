@@ -725,6 +725,44 @@ describe('F-52: campos opcionales de ahorros', () => {
     });
 });
 
+describe('F-66: defensa en profundidad en db_utilsSav', () => {
+    test('pushSaving y pushMovimiento rechazan entradas inválidas con 400 antes de escribir', async () => {
+        const [[antesAhorros]] = await db.query('SELECT COUNT(*) AS n FROM ahorros');
+        const [[antesMovs]] = await db.query('SELECT COUNT(*) AS n FROM ahorros_movimientos');
+
+        await assert.rejects(
+            () => pushSaving(undefined, '   ', null, 0, null, null, null, 1, 2, null, 2),
+            (error) => error instanceof ErrorDeNegocio && error.status === 400
+        );
+        await assert.rejects(
+            () => pushSaving(undefined, 'zz-f66-def', null, 'abc', null, null, null, 1, 2, null, 2),
+            (error) => error instanceof ErrorDeNegocio && error.status === 400
+        );
+        await assert.rejects(
+            () => pushSaving(undefined, 'zz-f66-def', null, 0, null, 'semanal', null, 1, 2, null, 2),
+            (error) => error instanceof ErrorDeNegocio && error.status === 400
+        );
+
+        await assert.rejects(
+            () => pushMovimiento(undefined, 999999, '', '2026-05-01', 'regular', null, 2),
+            (error) => error instanceof ErrorDeNegocio && error.status === 400
+        );
+        await assert.rejects(
+            () => pushMovimiento(undefined, 999999, 10, '2026-02-31', 'regular', null, 2),
+            (error) => error instanceof ErrorDeNegocio && error.status === 400
+        );
+        await assert.rejects(
+            () => pushMovimiento(undefined, 999999, 10, '2026-05-01', 'otro', null, 2),
+            (error) => error instanceof ErrorDeNegocio && error.status === 400
+        );
+
+        const [[despuesAhorros]] = await db.query('SELECT COUNT(*) AS n FROM ahorros');
+        const [[despuesMovs]] = await db.query('SELECT COUNT(*) AS n FROM ahorros_movimientos');
+        assert.equal(Number(despuesAhorros.n), Number(antesAhorros.n));
+        assert.equal(Number(despuesMovs.n), Number(antesMovs.n));
+    });
+});
+
 describe('F-41: descripción de categorías', () => {
     test('rechaza 256 caracteres y acepta 255', async () => {
         try {

@@ -19,7 +19,7 @@ Este módulo implementa las rutas de la API REST para la gestión de ahorros y s
 ## Características Principales
 
 - Gestión completa de ahorros y sus movimientos asociados 
-- El borrado valida la lista de IDs con leerListaEnterosPositivos y los movimientos validan sus identificadores antes de la base (F-43); pushSaving normaliza a NULL los campos opcionales (F-52)
+- El borrado valida la lista de IDs con `leerListaEnterosPositivos` y los movimientos validan sus identificadores antes de la base (F-43); `pushSaving` normaliza a NULL los campos opcionales (F-52); `POST /api/ahorros` y `POST /api/ahorros/movimientos` validan los campos de entrada con `validacionAhorros.mjs` antes de consultar la base (F-66)
 - Manejo detallado de errores con mensajes descriptivos
 - Las lecturas responden a un fallo técnico con la utilidad común `responderError`, sin textos 500 propios (F-60)
 - Soporte para operaciones en lote (eliminación múltiple)
@@ -40,13 +40,13 @@ Esta ruta permite crear un nuevo ahorro o actualizar uno existente si se proporc
 | Campo | Tipo | Descripción | Requerido |
 |-------|------|-------------|-----------|
 | `id` | Number | ID del ahorro (null para crear nuevo) | No |
-| `concepto` | String | Concepto o nombre del ahorro (el servidor lo guarda sin espacios sobrantes y en minúsculas, DC-31, F-44) | Sí |
-| `descripcion` | String | Descripción detallada del ahorro | No |
-| `ahorrado` | Number | Al crear, valor inicial. Al actualizar, solo se admite un cambio si el ahorro no tiene movimientos; en otro caso la petición se rechaza con 409 | No |
-| `fecha_objetivo` | String | Fecha para completar el objetivo de ahorro (YYYY-MM-DD) | No |
-| `periodicidad` | String | Frecuencia de ahorro (diaria, mensual, etc.) | No |
-| `importe_periodico` | Number | Cantidad sugerida a ahorrar por periodo | No |
-| `activo` | Number | Estado del ahorro (1=activo, 0=inactivo) | No |
+| `concepto` | String | Concepto o nombre del ahorro: texto obligatorio de 1 a 30 caracteres medidos en puntos de código tras recortar espacios (F-66); el servidor lo guarda en minúsculas (DC-31, F-44) | Sí |
+| `descripcion` | String | Descripción detallada del ahorro (texto opcional de hasta 255 caracteres en puntos de código, F-66) | No |
+| `ahorrado` | Number | Al crear, valor inicial. Al actualizar, solo se admite un cambio si el ahorro no tiene movimientos; en otro caso la petición se rechaza con 409. Admite decimal estándar en `DECIMAL(10,2)` (`±99999999.99`, F-66) | No |
+| `fecha_objetivo` | String | Fecha real de calendario para completar el objetivo de ahorro (`YYYY-MM-DD`, F-66) | No |
+| `periodicidad` | String | Frecuencia de ahorro perteneciente al `ENUM` vigente (`GET /api/ahorros/periodicidades`, sin distinguir mayúsculas; F-37 pendiente de ampliar) | No |
+| `importe_periodico` | Number | Cantidad sugerida a ahorrar por periodo (`DECIMAL(10,2)`, F-66) | No |
+| `activo` | Number | Estado del ahorro (`0` o `1`, también como texto `'0'`/`'1'`; por defecto `1` si se omite, F-52, F-66) | No |
 | `es_privado` | Number | `0` compartido, `1` privado (DC-75). Omitido conserva el valor guardado (`COALESCE`). Un valor distinto del actual solo lo escribe el propietario del ahorro o un administrador; si no, 403 con `codigo: PRIVACIDAD_NO_PERMITIDA`. Los movimientos heredan la visibilidad del ahorro | No |
 
 #### Propietario y valor de `ahorrado`
@@ -82,16 +82,18 @@ Las operaciones sobre ahorros y movimientos escriben sus pasos en el log del bac
 
 Las rutas usan la utilidad común `backend/src/utils/errorDeNegocio.mjs` (F-47):
 
-1. **Error de negocio** (`ErrorDeNegocio` o una clase heredada): se devuelve su mensaje con su código HTTP (400, 404 o 409). Un ahorro con movimientos no admite cambiar `ahorrado` (409) y un ahorro en uso no se puede borrar (409).
+1. **Error de negocio** (`ErrorDeNegocio` o una clase heredada): se devuelve su mensaje con su código HTTP (400, 403, 404 o 409). Un ahorro con movimientos no admite cambiar `ahorrado` (409), un movimiento que desborda `DECIMAL(10,2)` en `ahorrado` al crearse, editarse o eliminarse responde `409` tras revertir la transacción (F-66), y un ahorro en uso no se puede borrar (409, defensivo, no provocado).
 2. **Error técnico**: se responde **500** con un texto genérico («No se pudieron obtener los ahorros.», «No se pudieron obtener las periodicidades.», «No se pudieron obtener los movimientos.», «No se pudo guardar el ahorro.», «No se pudieron eliminar los ahorros.», «No se pudo guardar el movimiento.», «No se pudo eliminar el movimiento.»), sin detalle interno. El detalle saneado queda en el log del servidor con el contexto de la operación (`ahorros - GET`, `ahorros - GET periodicidades`, `ahorros - POST`, …; F-60, DC-09).
 
 ## Dependencias
 
 Este módulo depende directamente de las funciones de base de datos definidas en [`db_utilsSav.mjs`](../db/db_utilsSav.md), que manejan todas las operaciones de base de datos relacionadas con ahorros y movimientos.
 
-## Validación y campos opcionales (F-43, F-52)
+## Validación y campos opcionales (F-43, F-52, F-66)
 
-El borrado de ahorros valida la lista savings antes de la base y responde 400 si falta, no es un array, está vacía o contiene un ID inválido. Los movimientos validan sus IDs y el ahorro padre. pushSaving normaliza a NULL descripcion, fecha_objetivo, periodicidad e importe_periodico cuando el cliente los omite, para que mysql2 no reciba undefined.
+Las altas y ediciones de `POST /api/ahorros` y `POST /api/ahorros/movimientos` validan los campos estáticos en la ruta con `validacionAhorros.mjs` antes de consultar existencia, propiedad o abrir transacción (`400` si falta `concepto`, supera 30/255 caracteres en puntos de código Unicode, `ahorrado`/`importe_periodico`/`importe` no son decimales estándar o superan `±99999999.99`, `fecha_objetivo`/`fecha` no existen en el calendario, `activo` no es `0`/`1`, o `tipo` no es `regular`/`extraordinario`). La pertenencia de `periodicidad` al `ENUM` vigente se comprueba en `pushSaving` reutilizando la conexión antes de escribir (sin distinguir mayúsculas; `''` responde `400`).
+
+El borrado de ahorros valida la lista `savings` antes de la base y responde 400 si falta, no es un array, está vacía o contiene un ID inválido. Los movimientos validan sus IDs y el ahorro padre. `pushSaving` normaliza a NULL `descripcion`, `fecha_objetivo`, `periodicidad` e `importe_periodico` cuando el cliente los omite, para que `mysql2` no reciba `undefined`.
 
 ## Referencias
 

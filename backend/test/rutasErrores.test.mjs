@@ -15,7 +15,8 @@ const MODULOS = [
     'backend/src/db/db_maintenance.mjs',
     'backend/src/db/db_ajustes.mjs',
     'backend/src/utils/parametros.mjs',
-    'backend/src/utils/catalogoErrores.mjs'
+    'backend/src/utils/catalogoErrores.mjs',
+    'backend/src/utils/validacionAhorros.mjs'
 ];
 
 /** Prefijos técnicos que ya no deben aparecer en ninguna respuesta. */
@@ -130,6 +131,13 @@ describe('F-42, F-43: validación antes de la base', () => {
         assert.equal(texto.includes('validarAltaUsuario'), true);
         assert.equal(texto.includes('validarEdicionUsuario'), true);
         assert.equal(texto.includes('validarCambioPassword'), true);
+    });
+
+    test('ahorros y db_utilsSav validan entradas de ahorros y movimientos en el módulo compartido (F-66)', () => {
+        for (const texto of [leerRuta('ahorros'), leer('backend/src/db/db_utilsSav.mjs')]) {
+            assert.equal(texto.includes('validarAhorro'), true);
+            assert.equal(texto.includes('validarMovimientoAhorro'), true);
+        }
     });
 });
 

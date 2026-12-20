@@ -1420,7 +1420,8 @@ test('POST /api/ahorros/movimientos revierte el movimiento si falla la actualiza
             token: banco.tokens.usuario,
             cuerpo: { ahorro_id: ahorroId, importe: 50000000, fecha: ANIO + '-05-01', tipo: 'regular' }
         });
-        assert.ok(fallo.estado >= 400, 'el desbordamiento de ahorrado debe responder error: ' + JSON.stringify(fallo));
+        assert.equal(fallo.estado, 409, 'el desbordamiento de ahorrado debe responder 409: ' + JSON.stringify(fallo));
+        assert.equal(fallo.cuerpo?.error, 'La operación hace que el saldo ahorrado supere el límite permitido.');
 
         // Otra operación transaccional inocua para evitar que una transacción sin rollback quede oculta al leer
         auxId = await crearAhorro(banco.tokens.usuario, conceptoAux);
@@ -1437,4 +1438,288 @@ test('POST /api/ahorros/movimientos revierte el movimiento si falla la actualiza
             await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: ids } });
         }
     }
+});
+
+test('POST /api/ahorros valida entradas inválidas con 400 en alta y edición y acepta límites válidos (F-66)', async () => {
+    const sufijo = String(Date.now()).slice(-6);
+    const conceptoBase = 'http_f66_' + sufijo;
+    const emoji30 = '😀'.repeat(30);
+    let ahorroId = null;
+    let emojiId = null;
+
+    try {
+        const invalidosAlta = [
+            { descripcion: null, ahorrado: 0, activo: 1 },
+            { concepto: null, ahorrado: 0, activo: 1 },
+            { concepto: '', ahorrado: 0, activo: 1 },
+            { concepto: '   ', ahorrado: 0, activo: 1 },
+            { concepto: 123, ahorrado: 0, activo: 1 },
+            { concepto: 'a'.repeat(31), ahorrado: 0, activo: 1 },
+            { concepto: '😀'.repeat(31), ahorrado: 0, activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, descripcion: 'd'.repeat(256), ahorrado: 0, activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, descripcion: 123, ahorrado: 0, activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 'abc', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: '', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: ' ', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: true, activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: '1e3', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 100000000, activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: -100000000, activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, fecha_objetivo: 'no-es-fecha', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, fecha_objetivo: '', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, fecha_objetivo: '2026-02-31', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, fecha_objetivo: '2026-02-29', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, fecha_objetivo: '2026-01-31T00:00:00Z', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, periodicidad: 'semanal', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, periodicidad: '', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, importe_periodico: 'abc', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, importe_periodico: '', activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, importe_periodico: 100000000, activo: 1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, activo: null },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, activo: '' },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, activo: 2 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, activo: -1 },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, activo: true },
+            { concepto: 'http_f66_inv_' + sufijo, ahorrado: 0, activo: 'abc' }
+        ];
+
+        const antes = (await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? [];
+        for (const cuerpo of invalidosAlta) {
+            const resp = await peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo });
+            assert.equal(resp.estado, 400, `alta inválida debía dar 400 para ${JSON.stringify(cuerpo)}: ${JSON.stringify(resp.cuerpo)}`);
+        }
+        const despues = (await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? [];
+        assert.equal(despues.length, antes.length, 'ninguna entrada inválida en alta debe crear filas');
+
+        // Límites válidos: 30 emojis, periodicidad en mayúsculas, fecha bisiesta real, importe_periodico negativo y activo string '0'
+        const altaEmoji = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: {
+                concepto: emoji30,
+                descripcion: 'd'.repeat(255),
+                ahorrado: '-50.25',
+                fecha_objetivo: '2028-02-29',
+                periodicidad: 'MENSUAL',
+                importe_periodico: -10,
+                activo: '0'
+            }
+        });
+        assert.equal(altaEmoji.estado, 201, JSON.stringify(altaEmoji.cuerpo));
+        const listaTrasEmoji = (await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? [];
+        const filaEmoji = listaTrasEmoji.find((a) => a.concepto === emoji30);
+        assert.ok(filaEmoji, '30 emojis deben guardarse');
+        emojiId = filaEmoji.id;
+        assert.equal(filaEmoji.periodicidad, 'mensual');
+        assert.equal(Number(filaEmoji.activo), 0);
+
+        ahorroId = await crearAhorro(banco.tokens.usuario, conceptoBase);
+        const invalidosEdicion = [
+            { id: ahorroId, ahorrado: 0, activo: 1 },
+            { id: ahorroId, concepto: null, ahorrado: 0, activo: 1 },
+            { id: ahorroId, concepto: '   ', ahorrado: 0, activo: 1 },
+            { id: ahorroId, concepto: 'a'.repeat(31), ahorrado: 0, activo: 1 },
+            { id: ahorroId, concepto: conceptoBase, ahorrado: '', activo: 1 },
+            { id: ahorroId, concepto: conceptoBase, ahorrado: 100000000, activo: 1 },
+            { id: ahorroId, concepto: conceptoBase, ahorrado: 0, fecha_objetivo: '2026-02-31', activo: 1 },
+            { id: ahorroId, concepto: conceptoBase, ahorrado: 0, periodicidad: 'semanal', activo: 1 },
+            { id: ahorroId, concepto: conceptoBase, ahorrado: 0, importe_periodico: 'abc', activo: 1 },
+            { id: ahorroId, concepto: conceptoBase, ahorrado: 0, activo: null }
+        ];
+        for (const cuerpo of invalidosEdicion) {
+            const resp = await peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo });
+            assert.equal(resp.estado, 400, `edición inválida debía dar 400 para ${JSON.stringify(cuerpo)}: ${JSON.stringify(resp.cuerpo)}`);
+        }
+        const filaBase = ((await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? []).find((a) => a.id === ahorroId);
+        assert.equal(filaBase.concepto, conceptoBase, 'el ahorro editado no debe cambiar tras rechazos');
+    } finally {
+        const ids = [ahorroId, emojiId].filter(Boolean);
+        if (ids.length) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: ids } });
+        }
+    }
+});
+
+test('POST /api/ahorros/movimientos valida entradas inválidas con 400 en alta y edición (F-66)', async () => {
+    const sufijo = String(Date.now()).slice(-6);
+    const concepto = 'http_f66_m_' + sufijo;
+    let ahorroId = null;
+
+    try {
+        ahorroId = await crearAhorro(banco.tokens.usuario, concepto);
+        const mov = await crearMovimiento(banco.tokens.usuario, ahorroId, 10);
+
+        const invalidos = [
+            { importe: '', fecha: ANIO + '-05-01', tipo: 'regular' },
+            { importe: ' ', fecha: ANIO + '-05-01', tipo: 'regular' },
+            { importe: true, fecha: ANIO + '-05-01', tipo: 'regular' },
+            { importe: false, fecha: ANIO + '-05-01', tipo: 'regular' },
+            { importe: [], fecha: ANIO + '-05-01', tipo: 'regular' },
+            { importe: [5], fecha: ANIO + '-05-01', tipo: 'regular' },
+            { importe: '1e3', fecha: ANIO + '-05-01', tipo: 'regular' },
+            { importe: 'Infinity', fecha: ANIO + '-05-01', tipo: 'regular' },
+            { importe: '-Infinity', fecha: ANIO + '-05-01', tipo: 'regular' },
+            { importe: 100000000, fecha: ANIO + '-05-01', tipo: 'regular' },
+            { importe: -100000000, fecha: ANIO + '-05-01', tipo: 'regular' },
+            { importe: 10, fecha: 'no-es-fecha', tipo: 'regular' },
+            { importe: 10, fecha: '2026-02-31', tipo: 'regular' },
+            { importe: 10, fecha: '2026-02-29', tipo: 'regular' },
+            { importe: 10, fecha: '   ', tipo: 'regular' },
+            { importe: 10, fecha: '2026-05-01T10:00:00Z', tipo: 'regular' },
+            { importe: 10, fecha: ANIO + '-05-01', tipo: 'otro' },
+            { importe: 10, fecha: ANIO + '-05-01', tipo: '   ' },
+            { importe: 10, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: 'd'.repeat(256) },
+            { importe: 10, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: '😀'.repeat(256) },
+            { importe: 10, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: 123 }
+        ];
+
+        for (const datos of invalidos) {
+            const respAlta = await peticion('POST', '/api/ahorros/movimientos', {
+                token: banco.tokens.usuario,
+                cuerpo: { ahorro_id: ahorroId, ...datos }
+            });
+            assert.equal(respAlta.estado, 400, `alta mov inválida debía dar 400 para ${JSON.stringify(datos)}: ${JSON.stringify(respAlta.cuerpo)}`);
+
+            const respEdit = await peticion('POST', '/api/ahorros/movimientos', {
+                token: banco.tokens.usuario,
+                cuerpo: { id: mov.id, ahorro_id: ahorroId, ...datos }
+            });
+            assert.equal(respEdit.estado, 400, `edición mov inválida debía dar 400 para ${JSON.stringify(datos)}: ${JSON.stringify(respEdit.cuerpo)}`);
+        }
+
+        // 'REGULAR' sin distinguir mayúsculas y descripción vacía se siguen aceptando
+        const okUpper = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { ahorro_id: ahorroId, importe: '5.00', fecha: '2028-02-29', tipo: 'REGULAR', descripcion: '' }
+        });
+        assert.equal(okUpper.estado, 201, JSON.stringify(okUpper.cuerpo));
+
+        const ahorro = ((await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? []).find((a) => a.id === ahorroId);
+        assert.equal(Number(ahorro.ahorrado), 15);
+    } finally {
+        if (ahorroId) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [ahorroId] } });
+        }
+    }
+});
+
+test('DELETE /api/ahorros/movimientos/:id devuelve 409 y revierte si el ajuste desborda ahorrado (F-66)', async () => {
+    const sufijo = String(Date.now()).slice(-6);
+    const concepto = 'http_f66_del_' + sufijo;
+    let ahorroId = null;
+
+    try {
+        ahorroId = await crearAhorro(banco.tokens.usuario, concepto);
+        const init = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { id: ahorroId, concepto, ahorrado: 60000000, activo: 1 }
+        });
+        assert.equal(init.estado, 201, JSON.stringify(init.cuerpo));
+
+        const rNeg = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { ahorro_id: ahorroId, importe: -50000000, fecha: ANIO + '-05-01', tipo: 'regular' }
+        });
+        assert.equal(rNeg.estado, 201, JSON.stringify(rNeg.cuerpo));
+        const rPos = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { ahorro_id: ahorroId, importe: 50000000, fecha: ANIO + '-05-02', tipo: 'regular' }
+        });
+        assert.equal(rPos.estado, 201, JSON.stringify(rPos.cuerpo));
+
+        const movsAntes = (await peticion('GET', '/api/ahorros/' + ahorroId + '/movimientos', { token: banco.tokens.usuario })).cuerpo ?? [];
+        const movNeg = movsAntes.find((m) => Number(m.importe) === -50000000);
+        assert.ok(movNeg, 'debe existir el movimiento negativo');
+
+        const baja = await peticion('DELETE', '/api/ahorros/movimientos/' + movNeg.id, { token: banco.tokens.usuario });
+        assert.equal(baja.estado, 409, JSON.stringify(baja.cuerpo));
+        assert.equal(baja.cuerpo?.error, 'La operación hace que el saldo ahorrado supere el límite permitido.');
+
+        const movsDespues = (await peticion('GET', '/api/ahorros/' + ahorroId + '/movimientos', { token: banco.tokens.usuario })).cuerpo ?? [];
+        assert.equal(movsDespues.length, 2, 'el movimiento no debe borrarse tras el 409');
+        const ahorro = ((await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? []).find((a) => a.id === ahorroId);
+        assert.equal(Number(ahorro.ahorrado), 60000000, 'ahorrado debe permanecer intacto');
+    } finally {
+        if (ahorroId) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [ahorroId] } });
+        }
+    }
+});
+
+test('POST /api/ahorros y /movimientos validan cuerpo antes de existencia/propiedad sin filtrar información (F-66)', async () => {
+    const sufijo = String(Date.now()).slice(-6);
+    const concepto = 'http_f66_ord_' + sufijo;
+    let ahorroId = null;
+
+    try {
+        ahorroId = await crearAhorro(banco.tokens.admin, concepto);
+
+        const reader = await peticion('POST', '/api/ahorros', { token: banco.tokens.reader, cuerpo: { concepto: '' } });
+        assert.equal(reader.estado, 403, JSON.stringify(reader.cuerpo));
+
+        const limitedAhorroInvalido = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.limited,
+            cuerpo: { id: ahorroId, concepto: '', ahorrado: 'abc', activo: 1 }
+        });
+        assert.equal(limitedAhorroInvalido.estado, 400, JSON.stringify(limitedAhorroInvalido.cuerpo));
+
+        const admin404Invalido = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, concepto: '', ahorrado: 'abc', activo: 1 }
+        });
+        assert.equal(admin404Invalido.estado, 400, JSON.stringify(admin404Invalido.cuerpo));
+
+        const limitedMovInvalido = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.limited,
+            cuerpo: { ahorro_id: ahorroId, importe: '', fecha: 'bad', tipo: 'otro' }
+        });
+        assert.equal(limitedMovInvalido.estado, 400, JSON.stringify(limitedMovInvalido.cuerpo));
+
+        const adminMov404Invalido = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.admin,
+            cuerpo: { ahorro_id: 999999, importe: '', fecha: 'bad', tipo: 'otro' }
+        });
+        assert.equal(adminMov404Invalido.estado, 400, JSON.stringify(adminMov404Invalido.cuerpo));
+
+        // Con cuerpo válido se mantienen 403 y 404
+        const limitedAhorroValido = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.limited,
+            cuerpo: { id: ahorroId, concepto, ahorrado: 0, activo: 1 }
+        });
+        assert.equal(limitedAhorroValido.estado, 403, JSON.stringify(limitedAhorroValido.cuerpo));
+
+        const adminMov404Valido = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.admin,
+            cuerpo: { ahorro_id: 999999, importe: 10, fecha: ANIO + '-05-01', tipo: 'regular' }
+        });
+        assert.equal(adminMov404Valido.estado, 404, JSON.stringify(adminMov404Valido.cuerpo));
+    } finally {
+        if (ahorroId) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [ahorroId] } });
+        }
+    }
+});
+
+test('esquema de ahorros y movimientos coincide con las constantes de validacionAhorros (F-66)', async () => {
+    const val = await import('../src/utils/validacionAhorros.mjs');
+    const [cols] = await banco.db.query(
+        `SELECT TABLE_NAME, COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, COLUMN_TYPE
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND ((TABLE_NAME = 'ahorros' AND COLUMN_NAME IN ('concepto','descripcion','ahorrado','importe_periodico'))
+             OR (TABLE_NAME = 'ahorros_movimientos' AND COLUMN_NAME IN ('importe','tipo','descripcion')))`
+    );
+    const porClave = Object.fromEntries(cols.map((c) => [`${c.TABLE_NAME}.${c.COLUMN_NAME}`, c]));
+
+    assert.equal(Number(porClave['ahorros.concepto'].CHARACTER_MAXIMUM_LENGTH), val.LONGITUD_MAXIMA_CONCEPTO_AHORRO);
+    assert.equal(Number(porClave['ahorros.descripcion'].CHARACTER_MAXIMUM_LENGTH), val.LONGITUD_MAXIMA_DESCRIPCION_AHORRO);
+    assert.equal(Number(porClave['ahorros_movimientos.descripcion'].CHARACTER_MAXIMUM_LENGTH), val.LONGITUD_MAXIMA_DESCRIPCION_AHORRO);
+    for (const k of ['ahorros.ahorrado', 'ahorros.importe_periodico', 'ahorros_movimientos.importe']) {
+        assert.equal(Number(porClave[k].NUMERIC_PRECISION), 10, k);
+        assert.equal(Number(porClave[k].NUMERIC_SCALE), 2, k);
+    }
+    const enumTipo = String(porClave['ahorros_movimientos.tipo'].COLUMN_TYPE)
+        .match(/enum\(([^)]+)\)/i)[1]
+        .split(',')
+        .map((v) => v.replace(/'/g, ''));
+    assert.deepEqual(enumTipo, val.TIPOS_MOVIMIENTO_AHORRO);
 });
