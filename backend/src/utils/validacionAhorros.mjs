@@ -8,7 +8,9 @@
  * - `ahorros_movimientos.tipo`: ENUM('regular', 'extraordinario')
  *
  * Las longitudes se miden en puntos de código Unicode (`Array.from(texto).length`),
- * equivalente a `CHAR_LENGTH()` en MariaDB `utf8mb4`.
+ * equivalente a `CHAR_LENGTH()` en MariaDB `utf8mb4`. La longitud de `ahorros.concepto`
+ * se mide sobre el valor ya normalizado (`normalizarConceptoAhorro`: recorte y minúsculas,
+ * DC-31 / F-68) compartido con la capa de persistencia.
  */
 import { ErrorDeNegocio } from './errorDeNegocio.mjs';
 
@@ -66,6 +68,11 @@ function validarDescripcion(descripcion) {
     }
 }
 
+/** Normaliza el concepto del ahorro como se persiste en BD (DC-31): recorte y minúsculas. */
+export function normalizarConceptoAhorro(concepto) {
+    return typeof concepto === 'string' ? concepto.trim().toLowerCase() : concepto;
+}
+
 function validarConcepto(concepto) {
     if (concepto === undefined || concepto === null || (typeof concepto === 'string' && concepto.trim() === '')) {
         throw new ErrorDeNegocio('El concepto del ahorro es obligatorio.', 400);
@@ -73,7 +80,8 @@ function validarConcepto(concepto) {
     if (typeof concepto !== 'string') {
         throw new ErrorDeNegocio('El concepto del ahorro debe ser texto.', 400);
     }
-    if (longitudCaracteres(concepto.trim()) > LONGITUD_MAXIMA_CONCEPTO_AHORRO) {
+    const normalizado = normalizarConceptoAhorro(concepto);
+    if (longitudCaracteres(normalizado) > LONGITUD_MAXIMA_CONCEPTO_AHORRO) {
         throw new ErrorDeNegocio('El concepto del ahorro no puede superar los ' + LONGITUD_MAXIMA_CONCEPTO_AHORRO + ' caracteres.', 400);
     }
 }
