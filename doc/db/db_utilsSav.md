@@ -29,6 +29,9 @@ Este módulo contiene todas las funciones de acceso a la base de datos relaciona
 | `activo` | TINYINT | Estado del ahorro (1 activo, 0 inactivo) |
 | `propietario_id` | INT | Usuario que creó el ahorro; obligatorio al crear |
 | `es_privado` | TINYINT | 1 = solo lo ven su propietario y el admin; los movimientos heredan la visibilidad del ahorro. El listado filtra con `filtrarVisibles` (S-01, DC-48). `pushSaving` solo lo escribe si la ruta le pasa un valor (con `null` conserva el guardado) y el cambio lo autoriza DC-75 |
+| `modificado_por` | INT | Usuario que realizó la última escritura (opcional, FK a `users.id` con `ON DELETE SET NULL`, F-50, migración 0006) |
+| `created_at` | TIMESTAMP | Fecha y hora de creación (`DEFAULT CURRENT_TIMESTAMP`) |
+| `updated_at` | TIMESTAMP | Fecha y hora de última actualización (`ON UPDATE CURRENT_TIMESTAMP`) |
 
 ### Tabla `ahorros_movimientos`
 
@@ -40,6 +43,7 @@ Este módulo contiene todas las funciones de acceso a la base de datos relaciona
 | `fecha` | DATE | Fecha del movimiento |
 | `tipo` | ENUM | Tipo de movimiento: 'regular', 'extraordinario' |
 | `descripcion` | VARCHAR | Descripción del movimiento (opcional) |
+| `modificado_por` | INT | Usuario que realizó la última escritura (opcional, FK a `users.id` con `ON DELETE SET NULL`, F-53, DC-74, migración 0010) |
 
 ## Funciones Principales
 
@@ -58,7 +62,7 @@ Este módulo contiene todas las funciones de acceso a la base de datos relaciona
 |---------|-------------|
 | `getMovimientos(ahorroId)` | Obtiene los movimientos asociados a un ahorro específico |
 | `pushMovimiento(id, ahorro_id, ...)` | Crea o actualiza un movimiento y ajusta `ahorrado` con la diferencia respecto al importe anterior, en una transacción. Al editar toma el ahorro del propio movimiento, rechaza con 400 `PADRE_INCORRECTO` si la petición indica otro, bloquea al padre y acota la relectura y el `UPDATE` con `AND ahorro_id = ?` (S-26) |
-| `deleteMovimiento(id)` | Elimina un movimiento y resta su importe de `ahorrado`, en una transacción. Localiza el ahorro del movimiento, lo bloquea y relee y borra la fila con `AND ahorro_id = ?` (S-26) |
+| `deleteMovimiento(id, usuarioId = null)` | Elimina un movimiento y resta su importe de `ahorrado`, en una transacción. Localiza el ahorro del movimiento, lo bloquea y relee y borra la fila con `AND ahorro_id = ?` (S-26) |
 
 ## Pertenencia padre-hijo de los movimientos (S-26)
 
