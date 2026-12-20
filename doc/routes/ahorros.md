@@ -42,16 +42,16 @@ Esta ruta permite crear un nuevo ahorro o actualizar uno existente si se proporc
 | `id` | Number | ID del ahorro (null para crear nuevo) | No |
 | `concepto` | String | Concepto o nombre del ahorro (el servidor lo guarda sin espacios sobrantes y en minúsculas, DC-31, F-44) | Sí |
 | `descripcion` | String | Descripción detallada del ahorro | No |
-| `ahorrado` | Number | Al crear, valor inicial. Al actualizar, solo se admite un cambio si el ahorro no tiene movimientos; en otro caso la petición se rechaza con 400 | No |
+| `ahorrado` | Number | Al crear, valor inicial. Al actualizar, solo se admite un cambio si el ahorro no tiene movimientos; en otro caso la petición se rechaza con 409 | No |
 | `fecha_objetivo` | String | Fecha para completar el objetivo de ahorro (YYYY-MM-DD) | No |
 | `periodicidad` | String | Frecuencia de ahorro (diaria, mensual, etc.) | No |
-| `importe_periodico` | Number | Cantidad sugerida a ahorrar por periodo | Sí |
+| `importe_periodico` | Number | Cantidad sugerida a ahorrar por periodo | No |
 | `activo` | Number | Estado del ahorro (1=activo, 0=inactivo) | No |
 | `es_privado` | Number | `0` compartido, `1` privado (DC-75). Omitido conserva el valor guardado (`COALESCE`). Un valor distinto del actual solo lo escribe el propietario del ahorro o un administrador; si no, 403 con `codigo: PRIVACIDAD_NO_PERMITIDA`. Los movimientos heredan la visibilidad del ahorro | No |
 
 #### Propietario y valor de `ahorrado`
 
-Al crear un ahorro, el propietario (`propietario_id`) se toma del usuario autenticado (`req.user.id`); no se acepta desde el cuerpo de la petición. `ahorrado` es el valor inicial más la suma de los movimientos (DC-10): se puede corregir mientras no haya movimientos y, a partir de ahí, solo cambia añadiendo movimientos positivos o negativos.
+Al crear un ahorro, el propietario (`propietario_id`) se toma del usuario autenticado (`req.usuario.id`); no se acepta desde el cuerpo de la petición. `ahorrado` es el valor inicial más la suma de los movimientos (DC-10): se puede corregir mientras no haya movimientos y, a partir de ahí, solo cambia añadiendo movimientos positivos o negativos.
 
 ### Eliminar ahorros (DELETE /api/ahorros)
 
@@ -82,8 +82,8 @@ Las operaciones sobre ahorros y movimientos escriben sus pasos en el log del bac
 
 Las rutas usan la utilidad común `backend/src/utils/errorDeNegocio.mjs` (F-47):
 
-1. **Error de negocio** (`ErrorDeNegocio` o una clase heredada): se devuelve su mensaje con su código HTTP (400, 404 o 409). Un ahorro con movimientos no admite cambiar `ahorrado` (409) y un ahorro o movimiento en uso no se puede borrar (409).
-2. **Error técnico**: se responde **500** con un texto genérico («No se pudieron obtener los ahorros.», «No se pudieron obtener las periodicidades.», «No se pudo guardar el ahorro.», «No se pudieron eliminar los ahorros.», «No se pudo guardar el movimiento.», «No se pudo eliminar el movimiento.»), sin detalle interno. El detalle saneado queda en el log del servidor con el contexto de la operación (`ahorros - GET`, `ahorros - GET periodicidades`, `ahorros - POST`, …; F-60, DC-09).
+1. **Error de negocio** (`ErrorDeNegocio` o una clase heredada): se devuelve su mensaje con su código HTTP (400, 404 o 409). Un ahorro con movimientos no admite cambiar `ahorrado` (409) y un ahorro en uso no se puede borrar (409).
+2. **Error técnico**: se responde **500** con un texto genérico («No se pudieron obtener los ahorros.», «No se pudieron obtener las periodicidades.», «No se pudieron obtener los movimientos.», «No se pudo guardar el ahorro.», «No se pudieron eliminar los ahorros.», «No se pudo guardar el movimiento.», «No se pudo eliminar el movimiento.»), sin detalle interno. El detalle saneado queda en el log del servidor con el contexto de la operación (`ahorros - GET`, `ahorros - GET periodicidades`, `ahorros - POST`, …; F-60, DC-09).
 
 ## Dependencias
 
