@@ -130,8 +130,21 @@ El PR es el único registro del trabajo: no hay informes aparte. Debe entenderse
   se toca si cambió una decisión vigente o el mapa (DC-69); no se anotan PR, SHA ni ramas. Nada queda
   delegado al PR siguiente sin ID e issue (DC-66).
 
+## 6. Memoria persistente (DC-89)
+Al cerrar una iteración de nivel completo, antes de la respuesta final:
+- Revisa si ha producido una decisión de método, una restricción real del entorno o de las
+  herramientas, una causa raíz no evidente o una política de trabajo que condicione el trabajo futuro
+  y no se deduzca del código ni conste ya en el repositorio.
+- Consulta Engram por el tema para no duplicar y aplica las exclusiones de DC-89 (resúmenes, SHAs,
+  números de PR o de issue, tiempos o cifras de una pasada, estados de fase y listas de ficheros). Una
+  decisión vinculante para todo el proyecto se propone como DC en el registro; no va a Engram.
+- Sin autorización expresa en el prompt, no escribas en Engram: propón en la respuesta final las
+  candidatas (texto íntegro y motivo) y las descartadas con su motivo. Con autorización, guarda solo
+  las que la cubran, hasta el tope que indique el prompt, y declara el id de cada una.
+
 ## Qué no hacer
 - No declares una fusión sin un `gh pr view` que la muestre.
 - No inventes números de PR ni SHA.
 - No reapliques un cambio funcional por un fallo de commit o push: corrige y repite.
 - No dejes flecos que otro PR deba cerrar sin ID e issue (DC-66).
+- No escribas en Engram sin autorización expresa en el prompt (DC-89).
