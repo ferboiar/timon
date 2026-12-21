@@ -47,9 +47,8 @@ La función `deleteCategorias()` convierte la entrada a array y aplica `Number` 
 
 ## Validaciones y Manejo de Errores
 
-- Normaliza el nombre (trim y minúsculas) y comprueba si otra categoría lo tiene antes de insertar o actualizar; el índice único `uq_categorias_nombre` (migración 0006) cubre la concurrencia y el duplicado se traduce a 400 de negocio (F-22, DC-02)
-- Valida las longitudes del nombre (30) y de la descripción (255) antes de consultar la base (F-41, F-55)
-- Traduce `ER_DATA_TOO_LONG` a un 400 de negocio cuando informa de la columna `nombre` o `descripcion` (F-55)
+- Valida `nombre` (máx. 30 puntos de código Unicode sobre el valor normalizado `trim().toLowerCase()` mediante `normalizarNombreCategoria` y `validacionTexto.mjs`) y `descripcion` (máx. 255 puntos de código sin transformar), rechazando textos mal formados (sustitutos sueltos) y longitudes excesivas con `400` antes de abrir conexión (`F-41`, `F-55`, `F-69`, `DC-91`). Retirados en `F-69` el rescate `ER_DATA_TOO_LONG` (`traducirErrorDeCategoria`) y la guarda muerta `nombre || 'Sin nombre'`.
+- Normaliza el nombre con `normalizarNombreCategoria` y comprueba si otra categoría lo tiene antes de insertar o actualizar; el índice único `uq_categorias_nombre` (migración 0006) cubre la concurrencia y el duplicado se traduce a 400 de negocio (F-22, DC-02).
 - Convierte IDs con Number, sin verificar explícitamente que sean válidos
 - Si el borrado choca con una clave foránea (ER_ROW_IS_REFERENCED_2), lanza «No se puede eliminar la categoría porque está en uso (recibos, presupuestos u otros registros)» (F-10)
 - Trazas (DC-09): `pushCategoria - Nueva categoría: …`, `pushCategoria - Categoría ID: nombre A -> B`, `pushCategoria - Rechazado: …` y `deleteCategorias - Rechazado: …`; las dos primeras terminan con `autor <id>` o `autor sistema` (F-53)
@@ -62,9 +61,9 @@ La función `deleteCategorias()` convierte la entrada a array y aplica `Number` 
 - Las operaciones de eliminación en lote utilizan una sola consulta SQL para mejorar la eficiencia
 - Se implementa liberación inmediata de conexiones para maximizar la disponibilidad del pool
 
-## Índice único y longitudes (F-22, F-41, F-55)
+## Índice único y longitudes (F-22, F-41, F-55, F-69)
 
-La migración 0006 añade el índice único uq_categorias_nombre. pushCategoria valida que el nombre no supere 30 caracteres y la descripción 255 (los límites de las columnas y de los controles), traduce ER_DUP_ENTRY a un 400 de negocio si dos peticiones concurren y traduce ER_DATA_TOO_LONG de nombre o descripcion al mismo tipo de error.
+La migración 0006 añade el índice único `uq_categorias_nombre`. `pushCategoria` valida antes de abrir conexión que el nombre normalizado no supere 30 puntos de código Unicode y la descripción 255 (los límites de las columnas en `utf8mb4`), rechaza sustitutos sueltos con `400` y traduce `ER_DUP_ENTRY` a un 400 de negocio si dos peticiones concurren.
 
 ## Referencias
 

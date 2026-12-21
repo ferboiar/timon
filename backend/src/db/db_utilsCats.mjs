@@ -11,8 +11,8 @@
 
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
-import { campoDemasiadoLargo, esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
-import { mensajeDeCategoriaDemasiadoLarga, validarCategoria } from '../utils/validacionCategorias.mjs';
+import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
+import { normalizarNombreCategoria, validarCategoria } from '../utils/validacionCategorias.mjs';
 
 async function getCategorias() {
     let connection;
@@ -60,9 +60,8 @@ async function guardarCategoria(connection, { id, nombre, descripcion, propietar
 
     // Insertar nueva categoría
     if (!propietario_id) throw new ErrorDeNegocio('Falta el propietario para crear la categoría');
-    const nombreSeguro = nombre || 'Sin nombre';
-    console.log(`pushCategoria - Nueva categoría: ${nombreSeguro}, autor ${autorLog}`);
-    await connection.execute('INSERT INTO categorias (nombre, descripcion, propietario_id, modificado_por) VALUES (?, ?, ?, ?)', [nombreSeguro, descripcion, propietario_id, usuarioId]);
+    console.log(`pushCategoria - Nueva categoría: ${nombre}, autor ${autorLog}`);
+    await connection.execute('INSERT INTO categorias (nombre, descripcion, propietario_id, modificado_por) VALUES (?, ?, ?, ?)', [nombre, descripcion, propietario_id, usuarioId]);
 }
 
 function traducirErrorDeCategoria(error, nombre) {
@@ -70,20 +69,13 @@ function traducirErrorDeCategoria(error, nombre) {
         console.log('pushCategoria - Rechazado por el índice único: ' + nombre);
         return new ErrorDeNegocio(`Ya existe otra categoría con el nombre «${nombre}».`);
     }
-    // F-55: si el desbordamiento de columna escapa a la validación, sigue siendo un 400
-    const campoDesbordado = campoDemasiadoLargo(error);
-    const mensajeDesbordado = mensajeDeCategoriaDemasiadoLarga(campoDesbordado);
-    if (mensajeDesbordado) {
-        console.log('pushCategoria - Rechazado: ' + campoDesbordado + ' demasiado largo');
-        return new ErrorDeNegocio(mensajeDesbordado, 400);
-    }
     return error;
 }
 
 async function pushCategoria(id, nombre, descripcion = null, propietario_id, usuarioId = null) {
     validarCategoria({ nombre, descripcion });
     // DC-31: en la base de datos los nombres de categoría van en minúsculas; la pantalla los muestra con la primera letra en mayúscula
-    nombre = typeof nombre === 'string' ? nombre.trim().toLowerCase() : nombre;
+    nombre = normalizarNombreCategoria(nombre);
     let connection;
     try {
         connection = await getConnection();

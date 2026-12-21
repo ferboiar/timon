@@ -1803,3 +1803,171 @@ test('POST /api/ahorros valida la longitud del concepto sobre el valor normaliza
         }
     }
 });
+
+test('POST /api/categorias valida longitud normalizada, Unicode y sustitutos sueltos (F-69)', async () => {
+    const sufijo = String(Date.now()).slice(-6);
+    const ids = [];
+
+    try {
+        // 1. 'İ'x16 supera 30 tras normalizar -> 400 sin insertar fila
+        const altaI16 = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: 'İ'.repeat(16), descripcion: null }
+        });
+        assert.equal(altaI16.estado, 400, JSON.stringify(altaI16));
+        assert.equal(altaI16.cuerpo?.error, 'El nombre de la categoría no puede superar los 30 caracteres.');
+
+        // 2. 'İ'x15 -> 201 con CHAR_LENGTH(nombre) = 30
+        const nombreI15 = 'İ'.repeat(15);
+        const altaI15 = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: nombreI15, descripcion: null }
+        });
+        assert.equal(altaI15.estado, 201, JSON.stringify(altaI15));
+
+        // 3. Emojis 16 y 30 en nombre -> 201 (antes fallaban en UTF-16); 31 -> 400
+        const nombreE30 = '😀'.repeat(30);
+        const altaE30 = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: nombreE30, descripcion: '😀'.repeat(255) }
+        });
+        assert.equal(altaE30.estado, 201, JSON.stringify(altaE30));
+
+        const altaE31 = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: '😀'.repeat(31), descripcion: null }
+        });
+        assert.equal(altaE31.estado, 400, JSON.stringify(altaE31));
+
+        // 4. Descripción 256 emojis -> 400
+        const altaDesc256 = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: 'http_f69_d256_' + sufijo, descripcion: '😀'.repeat(256) }
+        });
+        assert.equal(altaDesc256.estado, 400, JSON.stringify(altaDesc256));
+        assert.equal(altaDesc256.cuerpo?.error, 'La descripción de la categoría no puede superar los 255 caracteres.');
+
+        // 5. Sustitutos sueltos (mal formados) -> 400 en nombre y descripción
+        const altaMalNombre = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: '\ud83d', descripcion: null }
+        });
+        assert.equal(altaMalNombre.estado, 400, JSON.stringify(altaMalNombre));
+        assert.equal(altaMalNombre.cuerpo?.error, 'El nombre de la categoría contiene caracteres no válidos.');
+
+        const altaMalDesc = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: 'http_f69_mald_' + sufijo, descripcion: 'ok\ud83d' }
+        });
+        assert.equal(altaMalDesc.estado, 400, JSON.stringify(altaMalDesc));
+        assert.equal(altaDesc256.estado, 400);
+        assert.equal(altaMalDesc.cuerpo?.error, 'La descripción de la categoría contiene caracteres no válidos.');
+
+        const lista = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
+        const filaI15 = lista.find((c) => c.nombre === nombreI15.toLowerCase());
+        const filaE30 = lista.find((c) => c.nombre === nombreE30);
+        assert.ok(filaI15 && filaE30, 'las categorías válidas deben existir');
+        ids.push(filaI15.id, filaE30.id);
+
+        const [[bdI15]] = await banco.db.query('SELECT CHAR_LENGTH(nombre) AS nlen FROM categorias WHERE id = ?', [filaI15.id]);
+        const [[bdE30]] = await banco.db.query('SELECT CHAR_LENGTH(nombre) AS nlen, CHAR_LENGTH(descripcion) AS dlen FROM categorias WHERE id = ?', [filaE30.id]);
+        assert.equal(Number(bdI15.nlen), 30);
+        assert.equal(Number(bdE30.nlen), 30);
+        assert.equal(Number(bdE30.dlen), 255);
+
+        // 6. Edición existente con entrada inválida -> 400 sin modificar la fila
+        const editI16 = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { id: filaI15.id, nombre: 'İ'.repeat(16), descripcion: null }
+        });
+        assert.equal(editI16.estado, 400, JSON.stringify(editI16));
+        const [[trasEdit]] = await banco.db.query('SELECT nombre FROM categorias WHERE id = ?', [filaI15.id]);
+        assert.equal(trasEdit.nombre, nombreI15.toLowerCase());
+
+        // 7. Orden (Punto 4): id inexistente + nombre/descripción inválidos -> 400 antes que 404; cuerpo válido -> 404; reader -> 403
+        const inv404 = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, nombre: 'İ'.repeat(16), descripcion: null }
+        });
+        assert.equal(inv404.estado, 400, JSON.stringify(inv404));
+
+        const invMal404 = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, nombre: '\ud83d', descripcion: null }
+        });
+        assert.equal(invMal404.estado, 400, JSON.stringify(invMal404));
+
+        const val404 = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, nombre: 'http_f69_noexiste_' + sufijo, descripcion: null }
+        });
+        assert.equal(val404.estado, 404, JSON.stringify(val404));
+
+        const readerInv = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.reader,
+            cuerpo: { id: 999999, nombre: 'İ'.repeat(16), descripcion: null }
+        });
+        assert.equal(readerInv.estado, 403, JSON.stringify(readerInv));
+    } finally {
+        if (ids.length) {
+            await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: ids } });
+        }
+    }
+});
+
+test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3, F-69)', async () => {
+    const valAhorros = await import('../src/utils/validacionAhorros.mjs');
+    const valCategorias = await import('../src/utils/validacionCategorias.mjs');
+    const valUsuarios = await import('../src/utils/validacionUsuarios.mjs');
+
+    const validadas = {
+        'ahorros.concepto': valAhorros.LONGITUD_MAXIMA_CONCEPTO_AHORRO,
+        'ahorros.descripcion': valAhorros.LONGITUD_MAXIMA_DESCRIPCION_AHORRO,
+        'ahorros_movimientos.descripcion': valAhorros.LONGITUD_MAXIMA_DESCRIPCION_AHORRO,
+        'categorias.nombre': valCategorias.LONGITUD_MAXIMA_NOMBRE_CATEGORIA,
+        'categorias.descripcion': valCategorias.LONGITUD_MAXIMA_DESCRIPCION_CATEGORIA
+    };
+    const validadasUtf16F70 = {
+        'users.username': valUsuarios.LONGITUD_MAXIMA_USUARIO,
+        'users.email': valUsuarios.LONGITUD_MAXIMA_EMAIL
+    };
+    const pendientesF69 = {
+        'cuentas.nombre': 'PR 2',
+        'cuentas.iban': 'PR 2',
+        'recibos.concepto': 'PR 3',
+        'anticipos.concepto': 'PR 4',
+        'anticipos.descripcion': 'PR 4',
+        'anticipos_pagos.descripcion': 'PR 4'
+    };
+    const exenciones = {
+        'users.password': 'hash bcrypt 60 ASCII; entrada validada en backend/src/utils/validacionUsuarios.mjs:80-95 y hasheada en backend/src/routes/users.mjs:56,105',
+        'ajustes_sistema.clave': 'claves literales fijas en backend/src/db/db_ajustes.mjs:59,81,98,103',
+        'ajustes_sistema.valor': 'acotada por PUT /api/ajustes/general (backend/src/routes/ajustes.mjs:34-45 -> setZonaHoraria en backend/src/db/db_ajustes.mjs:67-82) y PUT /api/ajustes/recibos (backend/src/routes/ajustes.mjs:57-71 -> backend/src/db/db_ajustes.mjs:102-104)',
+        'ajustes_sistema.descripcion': 'escrita solo en backend/src/db/migrations/0004_procedimiento_recibos_anio.sql:14-15, sin ruta de escritura',
+        'mantenimiento_logs.operacion': 'escrita solo por rutinas SQL en backend/src/db/migrations/0007_objetos_esquema_definer.sql:48-52 y 0011_recibos_anio_bloqueo_origen.sql:200',
+        'mantenimiento_logs.detalles': 'escrita solo por rutinas SQL en backend/src/db/migrations/0007_objetos_esquema_definer.sql:48-52 y 0011_recibos_anio_bloqueo_origen.sql:200',
+        'presupuestos.concepto': 'definida en backend/src/db/migrations/0001_baseline.sql:118 sin rutas ni módulo db_utils implementado',
+        'banco_http_migraciones.ultima': 'tabla centinela interna del arnés de pruebas (scripts/bancoHttp.mjs:85, scripts/basePruebas.mjs:368)'
+    };
+
+    const [cols] = await banco.db.query(
+        `SELECT TABLE_NAME, COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND DATA_TYPE = 'varchar'
+         ORDER BY TABLE_NAME, ORDINAL_POSITION`
+    );
+
+    const sinClasificar = [];
+    for (const c of cols) {
+        const clave = `${c.TABLE_NAME}.${c.COLUMN_NAME}`;
+        if (clave in validadas) {
+            assert.equal(Number(c.CHARACTER_MAXIMUM_LENGTH), validadas[clave], `${clave} debe coincidir con la constante`);
+        } else if (clave in validadasUtf16F70) {
+            assert.equal(Number(c.CHARACTER_MAXIMUM_LENGTH), validadasUtf16F70[clave], `${clave} (F-70) debe coincidir con la constante`);
+        } else if (!(clave in pendientesF69) && !(clave in exenciones)) {
+            sinClasificar.push(clave);
+        }
+    }
+
+    assert.deepEqual(sinClasificar, [], 'Toda columna VARCHAR de information_schema debe estar clasificada');
+});

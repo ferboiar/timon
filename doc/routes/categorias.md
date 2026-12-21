@@ -48,9 +48,9 @@ Esta ruta permite eliminar una o más categorías basándose en sus IDs. Acepta 
 ## Validaciones
 
 La API implementa las siguientes validaciones:
-- El nombre de la categoría es obligatorio para crear o actualizar
-- Un nombre que ya tiene otra categoría se rechaza con 400 (F-22); desde la migración 0006 existe el índice único uq_categorias_nombre
-- Un nombre de más de 30 caracteres se rechaza con 400 de negocio, antes de consultar la base (F-55)
+- `routes/categorias.mjs` conserva la comprobación `if (!nombre)` (`400` «El nombre de la categoría es obligatorio», sin punto) antes de llamar a `pushCategoria`.
+- Un nombre que ya tiene otra categoría se rechaza con 400 (F-22); desde la migración 0006 existe el índice único `uq_categorias_nombre`.
+- `pushCategoria` valida `nombre` y `descripcion` al entrar, antes de abrir conexión (`F-41`, `F-55`, `F-69`, `DC-91`): mide puntos de código Unicode (`Array.from`) sobre el valor exacto que se guarda (`trim().toLowerCase()` en `nombre`, sin transformar en `descripcion`), rechaza con `400` los textos mal formados (sustitutos UTF-16 sueltos) y los excesos de longitud (30/255). Un `id` inexistente con un cuerpo inválido responde `400` antes que `404`.
 - `DELETE /api/categorias` valida `categoriaIds` con `leerListaEnterosPositivos` (lista no vacía de enteros positivos) antes de consultar la base y responde `400` con `{ error }` y sin `received` (F-65, F-43)
 
 ## Manejo de Errores
