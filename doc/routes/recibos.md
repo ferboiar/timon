@@ -46,7 +46,7 @@ Esta ruta permite crear un nuevo recibo o actualizar uno existente si se proporc
 | Campo | Tipo | Descripción | Requerido |
 |-------|------|-------------|-----------|
 | `id` | Number | ID del recibo (solo para actualización) | No |
-| `concepto` | String | Descripción corta del recibo (el servidor lo guarda sin espacios sobrantes y en minúsculas, DC-31, F-44) | Sí |
+| `concepto` | String | Descripción corta del recibo: obligatorio, tipo estricto (`400` a no texto), bien formado (sin sustitutos UTF-16 sueltos) y máximo 30 puntos de código Unicode sobre el valor normalizado (`trim().toLowerCase()`, DC-31, F-44, F-69) | Sí |
 | `periodicidad` | String | Frecuencia del recibo | Sí |
 | `importe` | Number | Cantidad del recibo | Sí |
 | `categoria` | String | Categoría a la que pertenece el recibo | Sí |
@@ -143,8 +143,9 @@ Este campo asocia el recibo con una cuenta bancaria específica, lo que permite 
 
 La API implementa las siguientes validaciones:
 - El campo `cargo` debe ser un array
-- La ruta exige cuenta_id y cargo o fecha_inicial según el modo; pushRecibo comprueba concepto, periodicidad, importe y categoría. En automático cargo no es obligatorio
-- Si falta alguno de concepto, periodicidad, importe, categoría o cuenta, el error nombra exactamente los campos que faltan; un importe vacío o 0 cuenta como falta. El propietario no se envía: lo asigna el servidor desde el token
+- La ruta exige `cuenta_id` y `cargo` o `fecha_inicial` según el modo. Al entrar en `pushRecibo`, `validarRecibo` (`backend/src/utils/validacionRecibos.mjs`) valida `concepto` antes de comprobar el resto de campos obligatorios, de consultar catálogos en BD o de abrir conexión: si falta `concepto` (o solo contiene espacios/NBSP) responde `400` («El concepto del recibo es obligatorio.») antes que «Faltan campos obligatorios: …»; valores no texto (`0`, `false`, `true`, números, objetos) responden `400` («El concepto del recibo debe ser texto.»); los sustitutos UTF-16 sueltos responden `400` («El concepto del recibo contiene caracteres no válidos.»); y más de 30 puntos de código Unicode sobre el valor normalizado responden `400` («El concepto del recibo no puede superar los 30 caracteres.») (`F-69`, `DC-91`).
+- En edición (`id` informado), las comprobaciones de ruta de `cuenta_id`, existencia (`404`) y propiedad/privacidad (`403`) conservan su orden previo a `pushRecibo`.
+- Si falta alguno de periodicidad, importe o categoría, `Faltan campos obligatorios: …` nombra los campos ausentes; un importe vacío o 0 cuenta como falta. El propietario no se envía: lo asigna el servidor desde el token
 - La ruta comprueba presencia de cuenta_id; la existencia de la cuenta queda respaldada por la clave foránea 
 - El campo `propietario_id` se obtiene automáticamente del token JWT del usuario autenticado
 - Validaciones adicionales de tipos y formatos se realizan en las funciones de base de datos

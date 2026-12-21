@@ -1919,6 +1919,7 @@ test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3
     const valAhorros = await import('../src/utils/validacionAhorros.mjs');
     const valCategorias = await import('../src/utils/validacionCategorias.mjs');
     const valCuentas = await import('../src/utils/validacionCuentas.mjs');
+    const valRecibos = await import('../src/utils/validacionRecibos.mjs');
     const valUsuarios = await import('../src/utils/validacionUsuarios.mjs');
 
     const validadas = {
@@ -1928,14 +1929,14 @@ test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3
         'categorias.nombre': valCategorias.LONGITUD_MAXIMA_NOMBRE_CATEGORIA,
         'categorias.descripcion': valCategorias.LONGITUD_MAXIMA_DESCRIPCION_CATEGORIA,
         'cuentas.nombre': valCuentas.LONGITUD_MAXIMA_NOMBRE_CUENTA,
-        'cuentas.iban': valCuentas.LONGITUD_MAXIMA_IBAN_CUENTA
+        'cuentas.iban': valCuentas.LONGITUD_MAXIMA_IBAN_CUENTA,
+        'recibos.concepto': valRecibos.LONGITUD_MAXIMA_CONCEPTO_RECIBO
     };
     const validadasUtf16F70 = {
         'users.username': valUsuarios.LONGITUD_MAXIMA_USUARIO,
         'users.email': valUsuarios.LONGITUD_MAXIMA_EMAIL
     };
     const pendientesF69 = {
-        'recibos.concepto': 'PR 3',
         'anticipos.concepto': 'PR 4',
         'anticipos.descripcion': 'PR 4',
         'anticipos_pagos.descripcion': 'PR 4'
@@ -2089,5 +2090,149 @@ test('POST /api/cuentas valida longitud normalizada, Unicode, tipo estricto y su
         if (ids.length) {
             await peticion('DELETE', '/api/cuentas', { token: banco.tokens.admin, cuerpo: { accounts: ids } });
         }
+    }
+});
+
+test('POST /api/recibos valida longitud normalizada, Unicode, tipo estricto y sustitutos sueltos en concepto (F-69)', async () => {
+    const sufijo = String(Date.now()).slice(-6);
+    const catNombre = 'http_f69_rec_cat_' + sufijo;
+    const ctaNombre = 'http_f69_rec_cta_' + sufijo;
+    let catId = null;
+    let ctaId = null;
+    const recibosIds = [];
+
+    try {
+        const altaCat = await peticion('POST', '/api/categorias', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: catNombre, descripcion: null }
+        });
+        assert.equal(altaCat.estado, 201, JSON.stringify(altaCat));
+        catId = ((await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? []).find((c) => c.nombre === catNombre)?.id;
+
+        const altaCta = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: ctaNombre, tipo: 'corriente', iban: null, saldo_actual: 0, activa: 1 }
+        });
+        assert.equal(altaCta.estado, 201, JSON.stringify(altaCta));
+        ctaId = ((await peticion('GET', '/api/cuentas', { token: banco.tokens.admin })).cuerpo ?? []).find((c) => c.nombre === ctaNombre)?.id;
+
+        const base = {
+            periodicidad: 'anual',
+            importe: 15,
+            categoria: catNombre,
+            cuenta_id: ctaId,
+            fecha_inicial: ANIO + '-06-15',
+            modoFechas: 'auto',
+            cargo: []
+        };
+
+        // 1. Conceptos inválidos: 'İ'x16, >30 emojis, vacíos/espacios/NBSP, no-texto (incl. 0/false/true) y sustitutos sueltos -> 400
+        for (const [conceptoInv, msgEsperado] of [
+            ['İ'.repeat(16), 'El concepto del recibo no puede superar los 30 caracteres.'],
+            ['😀'.repeat(31), 'El concepto del recibo no puede superar los 30 caracteres.'],
+            ['', 'El concepto del recibo es obligatorio.'],
+            ['   ', 'El concepto del recibo es obligatorio.'],
+            ['\u00A0', 'El concepto del recibo es obligatorio.'],
+            [null, 'El concepto del recibo es obligatorio.'],
+            [undefined, 'El concepto del recibo es obligatorio.'],
+            [0, 'El concepto del recibo debe ser texto.'],
+            [false, 'El concepto del recibo debe ser texto.'],
+            [true, 'El concepto del recibo debe ser texto.'],
+            [12345, 'El concepto del recibo debe ser texto.'],
+            [{ a: 1 }, 'El concepto del recibo debe ser texto.'],
+            ['\ud83d', 'El concepto del recibo contiene caracteres no válidos.'],
+            ['a\ud83db', 'El concepto del recibo contiene caracteres no válidos.']
+        ]) {
+            const resp = await peticion('POST', '/api/recibos', {
+                token: banco.tokens.admin,
+                cuerpo: { ...base, concepto: conceptoInv }
+            });
+            assert.equal(resp.estado, 400, JSON.stringify({ conceptoInv, resp }));
+            assert.equal(resp.cuerpo?.error, msgEsperado);
+        }
+
+        // 2. Cambio de contrato explícito (Opción A): concepto ausente con periodicidad también ausente precede a Faltan campos obligatorios
+        const sinConceptoNiPer = await peticion('POST', '/api/recibos', {
+            token: banco.tokens.admin,
+            cuerpo: { ...base, concepto: undefined, periodicidad: undefined }
+        });
+        assert.equal(sinConceptoNiPer.estado, 400, JSON.stringify(sinConceptoNiPer));
+        assert.equal(sinConceptoNiPer.cuerpo?.error, 'El concepto del recibo es obligatorio.');
+
+        const conConceptoSinPer = await peticion('POST', '/api/recibos', {
+            token: banco.tokens.admin,
+            cuerpo: { ...base, concepto: 'http_f69_sin_per_' + sufijo, periodicidad: undefined }
+        });
+        assert.equal(conConceptoSinPer.estado, 400, JSON.stringify(conConceptoSinPer));
+        assert.equal(conConceptoSinPer.cuerpo?.error, 'Faltan campos obligatorios: periodicidad.');
+
+        // 3. Altas válidas: 'İ'x15 (CHAR_LENGTH=30), '😀'x16, '😀'x30 (CHAR_LENGTH=30) y '  ' + 'a'x30 + '  '
+        const cI15 = 'İ'.repeat(15);
+        const cE16 = '😀'.repeat(16);
+        const cE30 = '😀'.repeat(30);
+        const cPad = '  ' + 'a'.repeat(30) + '  ';
+
+        for (const c of [cI15, cE16, cE30, cPad]) {
+            const alta = await peticion('POST', '/api/recibos', {
+                token: banco.tokens.admin,
+                cuerpo: { ...base, concepto: c, es_privado: 1 }
+            });
+            assert.equal(alta.estado, 201, JSON.stringify({ c, alta }));
+        }
+
+        const lista = (await peticion('GET', '/api/recibos', { token: banco.tokens.admin })).cuerpo ?? [];
+        const fI15 = lista.find((r) => r.concepto === cI15.toLowerCase());
+        const fE16 = lista.find((r) => r.concepto === cE16);
+        const fE30 = lista.find((r) => r.concepto === cE30);
+        const fPad = lista.find((r) => r.concepto === 'a'.repeat(30));
+        assert.ok(fI15 && fE16 && fE30 && fPad, 'los recibos válidos deben existir');
+        recibosIds.push(fI15.id, fE16.id, fE30.id, fPad.id);
+
+        const [[bdI15]] = await banco.db.query('SELECT CHAR_LENGTH(concepto) AS clen FROM recibos WHERE id = ?', [fI15.id]);
+        const [[bdE30]] = await banco.db.query('SELECT CHAR_LENGTH(concepto) AS clen FROM recibos WHERE id = ?', [fE30.id]);
+        assert.equal(Number(bdI15.clen), 30);
+        assert.equal(Number(bdE30.clen), 30);
+
+        // 4. Edición existente con concepto inválido -> 400 sin modificar la fila
+        const editInv = await peticion('POST', '/api/recibos', {
+            token: banco.tokens.admin,
+            cuerpo: { ...base, id: fI15.id, concepto: 'İ'.repeat(16) }
+        });
+        assert.equal(editInv.estado, 400, JSON.stringify(editInv));
+        assert.equal(editInv.cuerpo?.error, 'El concepto del recibo no puede superar los 30 caracteres.');
+        const [[trasEdit]] = await banco.db.query('SELECT concepto FROM recibos WHERE id = ?', [fI15.id]);
+        assert.equal(trasEdit.concepto, cI15.toLowerCase());
+
+        // 5. Orden conservado: id inexistente -> 404, id ajeno -> 403, cuenta_id ausente -> 400, reader -> 403
+        const inv999 = await peticion('POST', '/api/recibos', {
+            token: banco.tokens.admin,
+            cuerpo: { ...base, id: 999999, concepto: 'İ'.repeat(16) }
+        });
+        assert.equal(inv999.estado, 404, JSON.stringify(inv999));
+
+        const ajenoInv = await peticion('POST', '/api/recibos', {
+            token: banco.tokens.limited,
+            cuerpo: { ...base, id: fI15.id, concepto: 'İ'.repeat(16) }
+        });
+        assert.equal(ajenoInv.estado, 403, JSON.stringify(ajenoInv));
+
+        const sinCuenta = await peticion('POST', '/api/recibos', {
+            token: banco.tokens.admin,
+            cuerpo: { ...base, cuenta_id: undefined, concepto: 'İ'.repeat(16) }
+        });
+        assert.equal(sinCuenta.estado, 400, JSON.stringify(sinCuenta));
+        assert.equal(sinCuenta.cuerpo?.error, 'El campo cuenta_id es obligatorio.');
+
+        const readerInv = await peticion('POST', '/api/recibos', {
+            token: banco.tokens.reader,
+            cuerpo: { ...base, concepto: '' }
+        });
+        assert.equal(readerInv.estado, 403, JSON.stringify(readerInv));
+    } finally {
+        for (const id of recibosIds) {
+            await peticion('DELETE', '/api/recibos/' + id, { token: banco.tokens.admin });
+        }
+        if (ctaId) await peticion('DELETE', '/api/cuentas', { token: banco.tokens.admin, cuerpo: { accounts: [ctaId] } });
+        if (catId) await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: [catId] } });
     }
 });
