@@ -12,6 +12,7 @@
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
+import { normalizarIbanCuenta, normalizarNombreCuenta, validarCuenta } from '../utils/validacionCuentas.mjs';
 
 async function getAccounts() {
     let connection;
@@ -29,7 +30,7 @@ async function getAccounts() {
 
 function normalizarIban(iban) {
     // El IBAN es opcional: vacío o solo espacios se guarda como NULL, porque UNIQUE(iban) admite varios NULL pero no varias cadenas vacías (F-06)
-    const ibanNormalizado = String(iban ?? '').trim() || null;
+    const ibanNormalizado = normalizarIbanCuenta(iban);
     if (iban !== ibanNormalizado) {
         console.log(`pushAccount - IBAN normalizado: ${JSON.stringify(iban)} -> ${JSON.stringify(ibanNormalizado)}`);
     }
@@ -38,7 +39,7 @@ function normalizarIban(iban) {
 
 function normalizarNombre(nombre) {
     // DC-31/F-44: el nombre se guarda en minúsculas; la pantalla lo capitaliza al mostrarlo
-    const nombreNormalizado = typeof nombre === 'string' ? nombre.trim().toLowerCase() : nombre;
+    const nombreNormalizado = normalizarNombreCuenta(nombre);
     if (nombre !== nombreNormalizado) {
         console.log(`pushAccount - Nombre normalizado a minúsculas: ${JSON.stringify(nombre)} -> ${JSON.stringify(nombreNormalizado)}`);
     }
@@ -60,6 +61,7 @@ async function errorIbanDuplicado(connection, iban) {
 }
 
 async function pushAccount(id, nombre, tipo, iban = null, saldo_actual = 0, descripcion = null, activa = 1, propietario_id, usuarioId = null) {
+    validarCuenta({ nombre, iban });
     let connection;
     try {
         connection = await getConnection();

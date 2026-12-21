@@ -54,8 +54,9 @@ Las cuentas pueden marcarse como activas o inactivas, permitiendo a los usuarios
 
 ## Validaciones y Manejo de Errores
 
-- Detección de IBAN duplicado mediante el índice único, con un mensaje específico
-- La pantalla exige nombre y tipo; pushAccount no los valida explícitamente
+- `pushAccount` valida `nombre` e `iban` con `validarCuenta` (`backend/src/utils/validacionCuentas.mjs`) **antes de abrir conexión** (`getConnection()`), lanzando `ErrorDeNegocio` (`400`) si falta `nombre`, si alguno no es texto o contiene sustitutos UTF-16 sueltos, o si superan `50` / `34` puntos de código Unicode medidos sobre el valor exacto que se persiste (`F-69`, `DC-91`).
+- Detección de IBAN duplicado mediante el índice único (`409 IBAN_DUPLICADO`)
+- La validación completa de `tipo`, `saldo_actual`, `activa` y `descripcion` en ruta queda pendiente en `F-74` (y `TEXT` / mal formados de `descripcion` en `F-71`)
 - Captura y reporte detallado de errores para facilitar la depuración
 - Mensajes específicos para cada tipo de error en las operaciones de base de datos
 

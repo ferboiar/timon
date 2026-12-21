@@ -166,15 +166,33 @@ describe('F-42, F-43: validación antes de la base', () => {
         assert.ok(idxVal !== -1 && idxConn !== -1 && idxVal < idxConn, 'validarCategoria debe ejecutarse antes de getConnection en pushCategoria');
     });
 
+    test('db_utilsAcc valida antes de getConnection e invoca normalizarNombreCuenta e normalizarIbanCuenta (F-69)', () => {
+        const texto = leer('backend/src/db/db_utilsAcc.mjs');
+        const cuerpo = texto
+            .split('\n')
+            .filter((linea) => !/^\s*import\b/.test(linea))
+            .join('\n');
+
+        assert.match(cuerpo, /\bvalidarCuenta\s*\(/);
+        assert.match(cuerpo, /\bnormalizarNombreCuenta\s*\(/);
+        assert.match(cuerpo, /\bnormalizarIbanCuenta\s*\(/);
+
+        const idxPush = texto.indexOf('async function pushAccount');
+        const tramoPush = texto.slice(idxPush);
+        const idxVal = tramoPush.indexOf('validarCuenta(');
+        const idxConn = tramoPush.indexOf('getConnection(');
+        assert.ok(idxVal !== -1 && idxConn !== -1 && idxVal < idxConn, 'validarCuenta debe ejecutarse antes de getConnection en pushAccount');
+    });
+
     test('C1: guarda estática de escrituras SQL sobre tablas con texto validado (F-69)', () => {
         const escritoresAutorizados = {
-            categorias: ['backend/src/db/db_utilsCats.mjs'],
-            ahorros: ['backend/src/db/db_utilsSav.mjs'],
-            ahorros_movimientos: ['backend/src/db/db_utilsSav.mjs'],
-            cuentas: ['backend/src/db/db_utilsAcc.mjs'],
-            recibos: ['backend/src/db/db_utils.mjs'],
-            anticipos: ['backend/src/db/db_utilsAdv.mjs'],
-            anticipos_pagos: ['backend/src/db/db_utilsAdv.mjs']
+            categorias: { ficheros: ['backend/src/db/db_utilsCats.mjs'], validador: /\bvalidarCategoria\s*\(/ },
+            ahorros: { ficheros: ['backend/src/db/db_utilsSav.mjs'], validador: /\bvalidarAhorro\s*\(/ },
+            ahorros_movimientos: { ficheros: ['backend/src/db/db_utilsSav.mjs'], validador: /\bvalidarMovimientoAhorro\s*\(/ },
+            cuentas: { ficheros: ['backend/src/db/db_utilsAcc.mjs'], validador: /\bvalidarCuenta\s*\(/ },
+            recibos: { ficheros: ['backend/src/db/db_utils.mjs'], validador: null },
+            anticipos: { ficheros: ['backend/src/db/db_utilsAdv.mjs'], validador: null },
+            anticipos_pagos: { ficheros: ['backend/src/db/db_utilsAdv.mjs'], validador: null }
         };
         const ficherosSrc = fs
             .readdirSync(new URL('../src/db', import.meta.url))
@@ -184,12 +202,20 @@ describe('F-42, F-43: validación antes de la base', () => {
         const patronSql = /(?:INSERT\s+INTO|UPDATE)\s+`?(categorias|ahorros|ahorros_movimientos|cuentas|recibos|anticipos|anticipos_pagos)`?/gi;
         for (const fichero of ficherosSrc) {
             const texto = leer(fichero);
+            const cuerpo = texto
+                .split('\n')
+                .filter((linea) => !/^\s*import\b/.test(linea))
+                .join('\n');
             for (const m of texto.matchAll(patronSql)) {
                 const tabla = m[1].toLowerCase();
+                const regla = escritoresAutorizados[tabla];
                 assert.ok(
-                    escritoresAutorizados[tabla].includes(fichero),
+                    regla.ficheros.includes(fichero),
                     `Escritura SQL no autorizada sobre ${tabla} en ${fichero}`
                 );
+                if (regla.validador) {
+                    assert.match(cuerpo, regla.validador, `${fichero} escribe en ${tabla} y debe invocar ${regla.validador}`);
+                }
             }
         }
     });
