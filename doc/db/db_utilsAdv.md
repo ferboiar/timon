@@ -125,6 +125,10 @@ La ruta comprueba que el `anticipo_id` recibido coincide con el del pago (S-18),
 
 Límites de la verificación: la prueba nueva reproduce el cruce con dos anticipos y comprueba el 400 y la ausencia de escrituras, y ejercita las operaciones válidas y las listas de borrado. La ventana de concurrencia entre la primera lectura y el bloqueo no se ha reproducido con dos sesiones simultáneas: el acotado de la segunda lectura y del `DELETE` es la garantía de que la operación no alcanza otra fila.
 
+## Validación de texto (F-69, DC-91)
+
+`pushAdvance`, `pushPago` y `sustituirPago` validan los textos con `validacionAnticipos.mjs` como primera instrucción dentro de su `try`, antes de `enTransaccion`: `concepto` (obligatorio, tipo estricto, bien formado y ≤ 30 puntos de código Unicode sobre el valor normalizado DC-31) y las dos descripciones (opcionales; `undefined` y `null` conservan la semántica de edición; tipo estricto, bien formadas y ≤ 255 puntos de código sin transformar). El rechazo es un `ErrorDeNegocio` 400 que deja la traza `Error en pushAdvance:`, `Error en pushPago:` o `Error en sustituirPago:` y no abre conexión ni transacción. En llamadas directas precede al 404 de existencia y al 400 `PADRE_INCORRECTO` (defensa en profundidad); por HTTP la ruta decide antes. La normalización del concepto usa `normalizarConceptoAnticipo` y conserva la traza DC-09. El resto de campos sigue sin validar (`F-76`, [#314](https://github.com/ferboiar/timon/issues/314)).
+
 ## Transacciones y bloqueo (F-27, DC-39)
 
 Las operaciones que escriben en más de una fila se ejecutan con `enTransaccion` (en `db_connection.mjs`): o se aplican enteras (commit) o no se aplica nada (rollback). Antes, un fallo intermedio dejaba un plan a medias o un pago ya borrado sin su reparto.

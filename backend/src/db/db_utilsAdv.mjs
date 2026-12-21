@@ -20,6 +20,7 @@ import { enTransaccion, getConnection } from './db_connection.mjs';
 import { fechaISO, siguienteFechaAnclada, sumarMesesAnclado } from '../utils/fechasAnticipos.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
+import { normalizarConceptoAnticipo, validarAnticipo, validarPago } from '../utils/validacionAnticipos.mjs';
 
 // DC-38: el importe pendiente no se guarda; es el principal menos la suma de los pagos pagados. El estado completado se deduce de él.
 const SQL_PENDIENTE = "a.importe_original - COALESCE((SELECT SUM(p.importe) FROM anticipos_pagos p WHERE p.anticipo_id = a.id AND p.estado = 'pagado'), 0)";
@@ -102,6 +103,10 @@ async function pushAdvance(id, concepto, importe_original, pago_sugerido, fecha_
     usuarioId = usuarioId ?? null;
 
     try {
+        // F-69, DC-91: validación de texto al inicio de la función, dentro del try (misma traza que los demás 400)
+        // y antes de enTransaccion (sin abrir conexión ni transacción)
+        validarAnticipo({ concepto, descripcion });
+
         // Asegurarse de que los valores undefined sean tratados como null
         concepto = concepto ?? null;
         importe_original = importe_original ?? null;
@@ -123,7 +128,7 @@ async function pushAdvance(id, concepto, importe_original, pago_sugerido, fecha_
 
         // DC-31/F-44: el concepto se guarda en minúsculas; la pantalla lo capitaliza al mostrarlo
         const conceptoOriginal = concepto;
-        concepto = typeof concepto === 'string' ? concepto.trim().toLowerCase() : concepto;
+        concepto = normalizarConceptoAnticipo(concepto);
         if (conceptoOriginal !== concepto) {
             console.log('pushAdvance - Concepto normalizado a minúsculas: ' + JSON.stringify(conceptoOriginal) + ' -> ' + JSON.stringify(concepto));
         }
@@ -391,6 +396,9 @@ async function getPagos(anticipoId) {
 async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = null, estado = 'pendiente', cuenta_destino_id, usuarioId = null) {
     usuarioId = usuarioId ?? null;
     try {
+        // F-69, DC-91: validación de texto al inicio de la función, dentro del try y antes de enTransaccion
+        validarPago({ descripcion });
+
         return await enTransaccion(null, async (connection) => {
             if (id) {
                 // El anticipo se averigua desde el propio pago
@@ -819,6 +827,9 @@ async function sustituirPago(pagoId, datos, usuarioId = null) {
     usuarioId = usuarioId ?? null;
     try {
         const { importe, fecha, tipo = 'regular', descripcion = null, cuenta_destino_id } = datos ?? {};
+
+        // F-69, DC-91: validación de texto al inicio de la función, dentro del try y antes de enTransaccion
+        validarPago({ descripcion });
 
         // Validación de los datos del pago nuevo antes de abrir la transacción
         const importeNuevo = Number(importe);
