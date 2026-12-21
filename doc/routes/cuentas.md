@@ -30,9 +30,9 @@ Esta ruta permite crear una nueva cuenta o actualizar una existente. El comporta
 | Campo | Tipo | Descripción | Requerido |
 |-------|------|-------------|-----------|
 | `id` | Number | ID de la cuenta (null para crear nueva) | No |
-| `nombre` | String | Nombre de la cuenta (el servidor lo guarda sin espacios sobrantes y en minúsculas, DC-31, F-44) | Sí |
+| `nombre` | String | Nombre de la cuenta: obligatorio, texto bien formado (sin sustitutos UTF-16 sueltos) y máximo 50 puntos de código Unicode sobre el valor normalizado (`trim().toLowerCase()`, DC-31, F-44, F-69) | Sí |
 | `tipo` | String | Tipo de cuenta (corriente, ahorro, etc.) | Sí |
-| `iban` | String | Código IBAN de la cuenta. Opcional: vacío o solo espacios se guardan como NULL. No puede repetirse entre cuentas; un IBAN repetido responde 409 con un mensaje que indica la cuenta que ya lo tiene | No |
+| `iban` | String | Código IBAN de la cuenta. Opcional (`undefined`, `null`, vacío o solo espacios se guardan como `NULL`, F-06); si se informa debe ser `string`, texto bien formado y máximo 34 puntos de código Unicode sobre el valor recortado (F-69). Un IBAN repetido responde 409 con un mensaje que indica la cuenta que ya lo tiene | No |
 | `saldo_actual` | Number | Saldo actual de la cuenta | No |
 | `descripcion` | String | Descripción detallada de la cuenta | No |
 | `activa` | Number | Estado de la cuenta (1 activa, 0 inactiva) | No |

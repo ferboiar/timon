@@ -1918,6 +1918,7 @@ test('POST /api/categorias valida longitud normalizada, Unicode y sustitutos sue
 test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3, F-69)', async () => {
     const valAhorros = await import('../src/utils/validacionAhorros.mjs');
     const valCategorias = await import('../src/utils/validacionCategorias.mjs');
+    const valCuentas = await import('../src/utils/validacionCuentas.mjs');
     const valUsuarios = await import('../src/utils/validacionUsuarios.mjs');
 
     const validadas = {
@@ -1925,15 +1926,15 @@ test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3
         'ahorros.descripcion': valAhorros.LONGITUD_MAXIMA_DESCRIPCION_AHORRO,
         'ahorros_movimientos.descripcion': valAhorros.LONGITUD_MAXIMA_DESCRIPCION_AHORRO,
         'categorias.nombre': valCategorias.LONGITUD_MAXIMA_NOMBRE_CATEGORIA,
-        'categorias.descripcion': valCategorias.LONGITUD_MAXIMA_DESCRIPCION_CATEGORIA
+        'categorias.descripcion': valCategorias.LONGITUD_MAXIMA_DESCRIPCION_CATEGORIA,
+        'cuentas.nombre': valCuentas.LONGITUD_MAXIMA_NOMBRE_CUENTA,
+        'cuentas.iban': valCuentas.LONGITUD_MAXIMA_IBAN_CUENTA
     };
     const validadasUtf16F70 = {
         'users.username': valUsuarios.LONGITUD_MAXIMA_USUARIO,
         'users.email': valUsuarios.LONGITUD_MAXIMA_EMAIL
     };
     const pendientesF69 = {
-        'cuentas.nombre': 'PR 2',
-        'cuentas.iban': 'PR 2',
         'recibos.concepto': 'PR 3',
         'anticipos.concepto': 'PR 4',
         'anticipos.descripcion': 'PR 4',
@@ -1970,4 +1971,123 @@ test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3
     }
 
     assert.deepEqual(sinClasificar, [], 'Toda columna VARCHAR de information_schema debe estar clasificada');
+});
+
+test('POST /api/cuentas valida longitud normalizada, Unicode, tipo estricto y sustitutos sueltos en nombre e IBAN (F-69)', async () => {
+    const sufijo = String(Date.now()).slice(-6);
+    const ids = [];
+
+    try {
+        // 1. Nombre: 'İ'x26 supera 50 tras normalizar -> 400; vacíos, espacios, NBSP, no-texto y sustituto suelto -> 400
+        for (const [nombreInv, msgEsperado] of [
+            ['İ'.repeat(26), 'El nombre de la cuenta no puede superar los 50 caracteres.'],
+            ['😀'.repeat(51), 'El nombre de la cuenta no puede superar los 50 caracteres.'],
+            ['', 'El nombre de la cuenta es obligatorio.'],
+            ['   ', 'El nombre de la cuenta es obligatorio.'],
+            ['\u00A0', 'El nombre de la cuenta es obligatorio.'],
+            [null, 'El nombre de la cuenta es obligatorio.'],
+            [12345, 'El nombre de la cuenta debe ser texto.'],
+            [{ a: 1 }, 'El nombre de la cuenta debe ser texto.'],
+            ['\ud83d', 'El nombre de la cuenta contiene caracteres no válidos.']
+        ]) {
+            const resp = await peticion('POST', '/api/cuentas', {
+                token: banco.tokens.admin,
+                cuerpo: { nombre: nombreInv, tipo: 'corriente', iban: null, saldo_actual: 0, activa: 1 }
+            });
+            assert.equal(resp.estado, 400, JSON.stringify({ nombreInv, resp }));
+            assert.equal(resp.cuerpo?.error, msgEsperado);
+        }
+
+        // 2. Nombre válido en límites Unicode: 'İ'x25 (CHAR_LENGTH=50) y '😀'x50 (CHAR_LENGTH=50) -> 201
+        const nombreI25 = 'İ'.repeat(25);
+        const altaI25 = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: '  ' + nombreI25 + '  ', tipo: 'corriente', iban: null, saldo_actual: 0, activa: 1 }
+        });
+        assert.equal(altaI25.estado, 201, JSON.stringify(altaI25));
+
+        const nombreE50 = '😀'.repeat(50);
+        const altaE50 = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: nombreE50, tipo: 'corriente', iban: '  ' + 'İ'.repeat(34) + '  ', saldo_actual: 0, activa: 1 }
+        });
+        assert.equal(altaE50.estado, 201, JSON.stringify(altaE50));
+
+        // 3. IBAN válido de 34 emojis (CHAR_LENGTH=34) -> 201
+        const nombreIbanE34 = 'http_f69_ibane34_' + sufijo;
+        const altaIbanE34 = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: nombreIbanE34, tipo: 'corriente', iban: '😀'.repeat(34), saldo_actual: 0, activa: 1 }
+        });
+        assert.equal(altaIbanE34.estado, 201, JSON.stringify(altaIbanE34));
+
+        // 4. IBAN inválido: no-texto (opción b), sustituto suelto (sin colisión 409) y > 34 cp -> 400
+        for (const [ibanInv, msgEsperado] of [
+            [12345, 'El IBAN de la cuenta debe ser texto.'],
+            [0, 'El IBAN de la cuenta debe ser texto.'],
+            [false, 'El IBAN de la cuenta debe ser texto.'],
+            [{ a: 1 }, 'El IBAN de la cuenta debe ser texto.'],
+            ['\ud83d', 'El IBAN de la cuenta contiene caracteres no válidos.'],
+            ['ES\ud83d', 'El IBAN de la cuenta contiene caracteres no válidos.'],
+            ['İ'.repeat(35), 'El IBAN de la cuenta no puede superar los 34 caracteres.'],
+            ['😀'.repeat(35), 'El IBAN de la cuenta no puede superar los 34 caracteres.'],
+            ['  ' + 'B'.repeat(35) + '  ', 'El IBAN de la cuenta no puede superar los 34 caracteres.']
+        ]) {
+            const resp = await peticion('POST', '/api/cuentas', {
+                token: banco.tokens.admin,
+                cuerpo: { nombre: 'http_f69_iban_inv_' + sufijo, tipo: 'corriente', iban: ibanInv, saldo_actual: 0, activa: 1 }
+            });
+            assert.equal(resp.estado, 400, JSON.stringify({ ibanInv, resp }));
+            assert.equal(resp.cuerpo?.error, msgEsperado);
+        }
+
+        const lista = (await peticion('GET', '/api/cuentas', { token: banco.tokens.admin })).cuerpo ?? [];
+        const fI25 = lista.find((c) => c.nombre === nombreI25.toLowerCase());
+        const fE50 = lista.find((c) => c.nombre === nombreE50);
+        const fIb = lista.find((c) => c.nombre === nombreIbanE34);
+        assert.ok(fI25 && fE50 && fIb, 'las tres cuentas válidas deben existir');
+        ids.push(fI25.id, fE50.id, fIb.id);
+
+        const [[bdI25]] = await banco.db.query('SELECT CHAR_LENGTH(nombre) AS nlen FROM cuentas WHERE id = ?', [fI25.id]);
+        const [[bdE50]] = await banco.db.query('SELECT CHAR_LENGTH(nombre) AS nlen, CHAR_LENGTH(iban) AS ilen FROM cuentas WHERE id = ?', [fE50.id]);
+        const [[bdIb]] = await banco.db.query('SELECT CHAR_LENGTH(iban) AS ilen FROM cuentas WHERE id = ?', [fIb.id]);
+        assert.equal(Number(bdI25.nlen), 50);
+        assert.equal(Number(bdE50.nlen), 50);
+        assert.equal(Number(bdE50.ilen), 34);
+        assert.equal(Number(bdIb.ilen), 34);
+
+        // 5. Edición de cuenta existente con nombre o IBAN inválido -> 400 sin modificar la fila
+        const editInv = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id: fI25.id, nombre: 'İ'.repeat(26), tipo: 'corriente', iban: null, saldo_actual: 0, activa: 1 }
+        });
+        assert.equal(editInv.estado, 400, JSON.stringify(editInv));
+
+        const editIbanInv = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id: fI25.id, nombre: nombreI25, tipo: 'corriente', iban: 999, saldo_actual: 0, activa: 1 }
+        });
+        assert.equal(editIbanInv.estado, 400, JSON.stringify(editIbanInv));
+
+        const [[trasEdit]] = await banco.db.query('SELECT nombre, iban FROM cuentas WHERE id = ?', [fI25.id]);
+        assert.equal(trasEdit.nombre, nombreI25.toLowerCase());
+        assert.equal(trasEdit.iban, null);
+
+        // 6. Orden: id inexistente con cuerpo inválido -> 400; reader con cuerpo inválido -> 403 antes de 400
+        const inv999 = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, nombre: 'İ'.repeat(26), tipo: 'corriente', iban: null }
+        });
+        assert.equal(inv999.estado, 400, JSON.stringify(inv999));
+
+        const readerInv = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.reader,
+            cuerpo: { id: fI25.id, nombre: '', tipo: 'corriente', iban: 123 }
+        });
+        assert.equal(readerInv.estado, 403, JSON.stringify(readerInv));
+    } finally {
+        if (ids.length) {
+            await peticion('DELETE', '/api/cuentas', { token: banco.tokens.admin, cuerpo: { accounts: ids } });
+        }
+    }
 });
