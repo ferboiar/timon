@@ -13,6 +13,7 @@ import { hoyEnZona } from './db_ajustes.mjs';
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
+import { normalizarConceptoRecibo, validarRecibo } from '../utils/validacionRecibos.mjs';
 
 const validFilters = ['periodicidad', 'fecha', 'año', 'concepto', 'categoria', 'estado', 'activo'];
 
@@ -325,13 +326,13 @@ async function aplicarPrivacidadEnCadena(connection, ids, reciboId, propietarioI
  * @throws {Error} - Si falta algún parámetro obligatorio o si algún parámetro no es válido.
  */
 async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo, propietarioId, cuenta_id, fecha_inicial, modoFechas, permitirFueraDeAnio = false, es_privado = null, usuarioId = null) {
+    validarRecibo({ concepto });
     // S-01/DC-48: null conserva la privacidad en la edición; 0 pública; 1 solo propietario y admin
     const valorPrivado = es_privado === undefined || es_privado === null || es_privado === '' ? null : Number(es_privado) === 1 ? 1 : 0;
     usuarioId = usuarioId ?? null;
 
     // Verificar que todos los parámetros obligatorios estén presentes
     const faltantes = [];
-    if (!concepto) faltantes.push('concepto');
     if (!periodicidad) faltantes.push('periodicidad');
     if (!importe) faltantes.push('importe (vacío o 0)');
     if (!categoria) faltantes.push('categoría');
@@ -381,13 +382,9 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
         throw new ErrorDeNegocio(`Todas las fechas de un recibo deben ser del año ${anio} (DC-14). Fuera de ese año: ${fuera.join(', ')}. Para otro año se usa otro recibo.`);
     };
 
-    if (typeof concepto !== 'string' || concepto.length > 30) {
-        throw new ErrorDeNegocio('El concepto debe ser una cadena de texto de máximo 30 caracteres.');
-    }
-
     // DC-31/F-44: el concepto se guarda en minúsculas; la pantalla lo capitaliza al mostrarlo
     const conceptoOriginal = concepto;
-    concepto = concepto.trim().toLowerCase();
+    concepto = normalizarConceptoRecibo(concepto);
     if (conceptoOriginal !== concepto) {
         console.log(`pushRecibo - Concepto normalizado a minúsculas: ${JSON.stringify(conceptoOriginal)} -> ${JSON.stringify(concepto)}`);
     }

@@ -18,8 +18,8 @@ Archivo: `backend/src/utils/validacionTexto.mjs`. Reúne las primitivas puras co
 
 ## Consumidores
 
-- **Activos:** Categorías ([`validacionCategorias.mjs`](../routes/categorias.md)) y Cuentas ([`validacionCuentas.mjs`](../routes/cuentas.md)).
-- **Pendientes:** Recibos (PR 3 de `F-69`), Anticipos y Pagos (PR 4 de `F-69`) y Ahorros ([`O-44`](https://github.com/ferboiar/timon/issues/307)).
+- **Activos:** Categorías ([`validacionCategorias.mjs`](../routes/categorias.md)), Cuentas ([`validacionCuentas.mjs`](../routes/cuentas.md)) y Recibos ([`validacionRecibos.mjs`](../routes/recibos.md)).
+- **Pendientes:** Anticipos y Pagos (PR 4 de `F-69`) y Ahorros ([`O-44`](https://github.com/ferboiar/timon/issues/307)).
 
 ## Referencias
 

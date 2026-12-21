@@ -184,13 +184,35 @@ describe('F-42, F-43: validación antes de la base', () => {
         assert.ok(idxVal !== -1 && idxConn !== -1 && idxVal < idxConn, 'validarCuenta debe ejecutarse antes de getConnection en pushAccount');
     });
 
+    test('db_utils valida concepto al inicio de pushRecibo antes de faltantes, getValidValues y getConnection (F-69)', () => {
+        const texto = leer('backend/src/db/db_utils.mjs');
+        const cuerpo = texto
+            .split('\n')
+            .filter((linea) => !/^\s*import\b/.test(linea))
+            .join('\n');
+
+        assert.match(cuerpo, /\bvalidarRecibo\s*\(/);
+        assert.match(cuerpo, /\bnormalizarConceptoRecibo\s*\(/);
+        assert.equal(texto.includes('El concepto debe ser una cadena de texto de máximo 30 caracteres.'), false);
+
+        const idxPush = texto.indexOf('async function pushRecibo');
+        const tramoPush = texto.slice(idxPush);
+        const idxVal = tramoPush.indexOf('validarRecibo(');
+        const idxFalt = tramoPush.indexOf('const faltantes');
+        const idxValidValues = tramoPush.indexOf('getValidValues(');
+        const idxConn = tramoPush.indexOf('getConnection(');
+        assert.ok(idxVal !== -1 && idxFalt !== -1 && idxVal < idxFalt, 'validarRecibo debe ejecutarse antes de faltantes');
+        assert.ok(idxValidValues !== -1 && idxVal < idxValidValues, 'validarRecibo debe ejecutarse antes de getValidValues');
+        assert.ok(idxConn !== -1 && idxVal < idxConn, 'validarRecibo debe ejecutarse antes de getConnection');
+    });
+
     test('C1: guarda estática de escrituras SQL sobre tablas con texto validado (F-69)', () => {
         const escritoresAutorizados = {
             categorias: { ficheros: ['backend/src/db/db_utilsCats.mjs'], validador: /\bvalidarCategoria\s*\(/ },
             ahorros: { ficheros: ['backend/src/db/db_utilsSav.mjs'], validador: /\bvalidarAhorro\s*\(/ },
             ahorros_movimientos: { ficheros: ['backend/src/db/db_utilsSav.mjs'], validador: /\bvalidarMovimientoAhorro\s*\(/ },
             cuentas: { ficheros: ['backend/src/db/db_utilsAcc.mjs'], validador: /\bvalidarCuenta\s*\(/ },
-            recibos: { ficheros: ['backend/src/db/db_utils.mjs'], validador: null },
+            recibos: { ficheros: ['backend/src/db/db_utils.mjs'], validador: /\bvalidarRecibo\s*\(/ },
             anticipos: { ficheros: ['backend/src/db/db_utilsAdv.mjs'], validador: null },
             anticipos_pagos: { ficheros: ['backend/src/db/db_utilsAdv.mjs'], validador: null }
         };
