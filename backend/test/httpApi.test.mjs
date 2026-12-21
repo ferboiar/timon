@@ -1920,6 +1920,7 @@ test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3
     const valCategorias = await import('../src/utils/validacionCategorias.mjs');
     const valCuentas = await import('../src/utils/validacionCuentas.mjs');
     const valRecibos = await import('../src/utils/validacionRecibos.mjs');
+    const valAnticipos = await import('../src/utils/validacionAnticipos.mjs');
     const valUsuarios = await import('../src/utils/validacionUsuarios.mjs');
 
     const validadas = {
@@ -1930,17 +1931,17 @@ test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3
         'categorias.descripcion': valCategorias.LONGITUD_MAXIMA_DESCRIPCION_CATEGORIA,
         'cuentas.nombre': valCuentas.LONGITUD_MAXIMA_NOMBRE_CUENTA,
         'cuentas.iban': valCuentas.LONGITUD_MAXIMA_IBAN_CUENTA,
-        'recibos.concepto': valRecibos.LONGITUD_MAXIMA_CONCEPTO_RECIBO
+        'recibos.concepto': valRecibos.LONGITUD_MAXIMA_CONCEPTO_RECIBO,
+        'anticipos.concepto': valAnticipos.LONGITUD_MAXIMA_CONCEPTO_ANTICIPO,
+        'anticipos.descripcion': valAnticipos.LONGITUD_MAXIMA_DESCRIPCION_ANTICIPO,
+        'anticipos_pagos.descripcion': valAnticipos.LONGITUD_MAXIMA_DESCRIPCION_PAGO
     };
     const validadasUtf16F70 = {
         'users.username': valUsuarios.LONGITUD_MAXIMA_USUARIO,
         'users.email': valUsuarios.LONGITUD_MAXIMA_EMAIL
     };
-    const pendientesF69 = {
-        'anticipos.concepto': 'PR 4',
-        'anticipos.descripcion': 'PR 4',
-        'anticipos_pagos.descripcion': 'PR 4'
-    };
+    // F-69 cerrado: no queda ninguna columna VARCHAR pendiente; una columna nueva sin clasificar hace fallar la prueba.
+    const pendientesF69 = {};
     const exenciones = {
         'users.password': 'hash bcrypt 60 ASCII; entrada validada en backend/src/utils/validacionUsuarios.mjs:80-95 y hasheada en backend/src/routes/users.mjs:56,105',
         'ajustes_sistema.clave': 'claves literales fijas en backend/src/db/db_ajustes.mjs:59,81,98,103',
@@ -2234,5 +2235,241 @@ test('POST /api/recibos valida longitud normalizada, Unicode, tipo estricto y su
         }
         if (ctaId) await peticion('DELETE', '/api/cuentas', { token: banco.tokens.admin, cuerpo: { accounts: [ctaId] } });
         if (catId) await peticion('DELETE', '/api/categorias', { token: banco.tokens.admin, cuerpo: { categoriaIds: [catId] } });
+    }
+});
+
+test('POST /api/anticipos y /api/anticipos/pagos validan concepto y descripciones (F-69)', async () => {
+    const sufijo = String(Date.now()).slice(-6);
+    const { cuenta_id } = await datosDeRecibo();
+    const ids = [];
+
+    try {
+        const conceptoBase = ('http_f69_ant_' + sufijo).slice(0, 30);
+        const alta = await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.admin,
+            cuerpo: { concepto: conceptoBase, importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', descripcion: 'original' }
+        });
+        assert.equal(alta.estado, 201, JSON.stringify(alta.cuerpo));
+        const lista = (await peticion('GET', '/api/anticipos', { token: banco.tokens.admin })).cuerpo ?? [];
+        const anticipo = lista.find((a) => a.concepto === conceptoBase);
+        assert.ok(anticipo, 'el anticipo base debe existir');
+        ids.push(anticipo.id);
+
+        // 1. Concepto inválido en alta: obligatorio, texto, sustitutos y longitud sobre el normalizado -> 400
+        for (const [concepto, msgEsperado] of [
+            ['İ'.repeat(16), 'El concepto del anticipo no puede superar los 30 caracteres.'],
+            ['😀'.repeat(31), 'El concepto del anticipo no puede superar los 30 caracteres.'],
+            ['e\u0301'.repeat(16), 'El concepto del anticipo no puede superar los 30 caracteres.'],
+            ['', 'El concepto del anticipo es obligatorio.'],
+            ['   ', 'El concepto del anticipo es obligatorio.'],
+            ['\u00A0', 'El concepto del anticipo es obligatorio.'],
+            [null, 'El concepto del anticipo es obligatorio.'],
+            [undefined, 'El concepto del anticipo es obligatorio.'],
+            [0, 'El concepto del anticipo debe ser texto.'],
+            [false, 'El concepto del anticipo debe ser texto.'],
+            [true, 'El concepto del anticipo debe ser texto.'],
+            [12345, 'El concepto del anticipo debe ser texto.'],
+            [{ a: 1 }, 'El concepto del anticipo debe ser texto.'],
+            ['\ud83d', 'El concepto del anticipo contiene caracteres no válidos.'],
+            ['a\ud83db', 'El concepto del anticipo contiene caracteres no válidos.']
+        ]) {
+            const cuerpo = { importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', descripcion: null };
+            if (concepto !== undefined) cuerpo.concepto = concepto;
+            const resp = await peticion('POST', '/api/anticipos', { token: banco.tokens.admin, cuerpo });
+            assert.equal(resp.estado, 400, JSON.stringify({ concepto, resp }));
+            assert.equal(resp.cuerpo?.error, msgEsperado, JSON.stringify({ concepto, resp }));
+        }
+
+        // 2. Descripción del anticipo inválida en alta -> 400
+        for (const [descripcion, msgEsperado] of [
+            [12345, 'La descripción del anticipo debe ser texto.'],
+            [true, 'La descripción del anticipo debe ser texto.'],
+            [{ a: 1 }, 'La descripción del anticipo debe ser texto.'],
+            ['\ud83d', 'La descripción del anticipo contiene caracteres no válidos.'],
+            ['a'.repeat(256), 'La descripción del anticipo no puede superar los 255 caracteres.'],
+            ['İ'.repeat(256), 'La descripción del anticipo no puede superar los 255 caracteres.'],
+            ['😀'.repeat(256), 'La descripción del anticipo no puede superar los 255 caracteres.']
+        ]) {
+            const resp = await peticion('POST', '/api/anticipos', {
+                token: banco.tokens.admin,
+                cuerpo: { concepto: ('http_f69_ad_' + sufijo).slice(0, 30), importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', descripcion }
+            });
+            assert.equal(resp.estado, 400, JSON.stringify({ descripcion, resp }));
+            assert.equal(resp.cuerpo?.error, msgEsperado, JSON.stringify({ descripcion, resp }));
+        }
+
+        // 3. Altas válidas en los límites (30 y 255 puntos de código) y lo que se persiste
+        const validos = [
+            { concepto: 'İ'.repeat(15), descripcion: 'a'.repeat(255) },
+            { concepto: '😀'.repeat(30), descripcion: 'İ'.repeat(255) },
+            { concepto: '  ' + 'q'.repeat(30) + '  ', descripcion: '😀'.repeat(255) }
+        ];
+        for (const v of validos) {
+            const resp = await peticion('POST', '/api/anticipos', {
+                token: banco.tokens.admin,
+                cuerpo: { concepto: v.concepto, importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', descripcion: v.descripcion }
+            });
+            assert.equal(resp.estado, 201, JSON.stringify({ v, resp }));
+            const normalizado = v.concepto.trim().toLowerCase();
+            const [[fila]] = await banco.db.query(
+                'SELECT id, CHAR_LENGTH(concepto) AS cp, CHAR_LENGTH(descripcion) AS dcp, BINARY descripcion = BINARY ? AS d_igual FROM anticipos WHERE concepto = ? AND propietario_id = 1 ORDER BY id DESC LIMIT 1',
+                [v.descripcion, normalizado]
+            );
+            assert.ok(fila, 'el anticipo válido debe existir');
+            assert.equal(Number(fila.cp), 30);
+            assert.equal(Number(fila.dcp), 255);
+            assert.equal(Number(fila.d_igual), 1, 'la descripción se guarda sin transformar');
+            ids.push(fila.id);
+        }
+
+        // 4. Edición: concepto inválido -> 400 sin modificar; descripción '' sobrescribe, null/omitida conserva
+        const editaConcepto = await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.admin,
+            cuerpo: { id: anticipo.id, concepto: 'İ'.repeat(16), importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', descripcion: 'original' }
+        });
+        assert.equal(editaConcepto.estado, 400, JSON.stringify(editaConcepto));
+        assert.equal(editaConcepto.cuerpo?.error, 'El concepto del anticipo no puede superar los 30 caracteres.');
+        assert.equal((await banco.db.query('SELECT descripcion FROM anticipos WHERE id = ?', [anticipo.id]))[0][0].descripcion, 'original');
+
+        const editaVacia = await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.admin,
+            cuerpo: { id: anticipo.id, concepto: conceptoBase, importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', descripcion: '' }
+        });
+        assert.equal(editaVacia.estado, 201, JSON.stringify(editaVacia));
+        assert.equal((await banco.db.query('SELECT descripcion FROM anticipos WHERE id = ?', [anticipo.id]))[0][0].descripcion, '');
+        await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.admin,
+            cuerpo: { id: anticipo.id, concepto: conceptoBase, importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', descripcion: 'original' }
+        });
+        const editaNull = await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.admin,
+            cuerpo: { id: anticipo.id, concepto: conceptoBase, importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', descripcion: null }
+        });
+        assert.equal(editaNull.estado, 201, JSON.stringify(editaNull));
+        assert.equal((await banco.db.query('SELECT descripcion FROM anticipos WHERE id = ?', [anticipo.id]))[0][0].descripcion, 'original');
+        const editaOmitida = await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.admin,
+            cuerpo: { id: anticipo.id, concepto: conceptoBase, importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo' }
+        });
+        assert.equal(editaOmitida.estado, 201, JSON.stringify(editaOmitida));
+        assert.equal((await banco.db.query('SELECT descripcion FROM anticipos WHERE id = ?', [anticipo.id]))[0][0].descripcion, 'original');
+        const editaDescInvalida = await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.admin,
+            cuerpo: { id: anticipo.id, concepto: conceptoBase, importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', descripcion: 'a'.repeat(256) }
+        });
+        assert.equal(editaDescInvalida.estado, 400, JSON.stringify(editaDescInvalida));
+        assert.equal(editaDescInvalida.cuerpo?.error, 'La descripción del anticipo no puede superar los 255 caracteres.');
+        assert.equal((await banco.db.query('SELECT descripcion FROM anticipos WHERE id = ?', [anticipo.id]))[0][0].descripcion, 'original');
+
+        // 5. Pagos: alta, edición y sustitución con descripciones inválidas -> 400; límites -> 201
+        const pagoBase = (extra) => ({ anticipo_id: anticipo.id, importe: 10, fecha: ANIO + '-01-02', tipo: 'regular', estado: 'pendiente', cuenta_destino_id: cuenta_id, ...extra });
+        for (const [descripcion, msgEsperado] of [
+            [12345, 'La descripción del pago debe ser texto.'],
+            [false, 'La descripción del pago debe ser texto.'],
+            ['\ud83d', 'La descripción del pago contiene caracteres no válidos.'],
+            ['a'.repeat(256), 'La descripción del pago no puede superar los 255 caracteres.']
+        ]) {
+            const altaP = await peticion('POST', '/api/anticipos/pagos', { token: banco.tokens.admin, cuerpo: pagoBase({ descripcion }) });
+            assert.equal(altaP.estado, 400, JSON.stringify({ descripcion, altaP }));
+            assert.equal(altaP.cuerpo?.error, msgEsperado);
+        }
+        assert.equal((await banco.db.query('SELECT COUNT(*) AS n FROM anticipos_pagos WHERE anticipo_id = ?', [anticipo.id]))[0][0].n, 0, 'ningún pago inválido debe existir');
+
+        const altaValida = await peticion('POST', '/api/anticipos/pagos', { token: banco.tokens.admin, cuerpo: pagoBase({ descripcion: 'pago original' }) });
+        assert.equal(altaValida.estado, 201, JSON.stringify(altaValida));
+        const pagoId = Number((await banco.db.query('SELECT MAX(id) AS id FROM anticipos_pagos WHERE anticipo_id = ?', [anticipo.id]))[0][0].id);
+
+        const editaPagoInvalido = await peticion('POST', '/api/anticipos/pagos', { token: banco.tokens.admin, cuerpo: { id: pagoId, ...pagoBase({ descripcion: 'İ'.repeat(256) }) } });
+        assert.equal(editaPagoInvalido.estado, 400, JSON.stringify(editaPagoInvalido));
+        assert.equal(editaPagoInvalido.cuerpo?.error, 'La descripción del pago no puede superar los 255 caracteres.');
+        assert.equal((await banco.db.query('SELECT descripcion FROM anticipos_pagos WHERE id = ?', [pagoId]))[0][0].descripcion, 'pago original');
+
+        const editaPagoVacio = await peticion('POST', '/api/anticipos/pagos', { token: banco.tokens.admin, cuerpo: { id: pagoId, ...pagoBase({ descripcion: '' }) } });
+        assert.equal(editaPagoVacio.estado, 201, JSON.stringify(editaPagoVacio));
+        assert.equal((await banco.db.query('SELECT descripcion FROM anticipos_pagos WHERE id = ?', [pagoId]))[0][0].descripcion, '');
+        await peticion('POST', '/api/anticipos/pagos', { token: banco.tokens.admin, cuerpo: { id: pagoId, ...pagoBase({ descripcion: 'pago original' }) } });
+        const editaPagoNull = await peticion('POST', '/api/anticipos/pagos', { token: banco.tokens.admin, cuerpo: { id: pagoId, ...pagoBase({ descripcion: null }) } });
+        assert.equal(editaPagoNull.estado, 201, JSON.stringify(editaPagoNull));
+        assert.equal((await banco.db.query('SELECT descripcion FROM anticipos_pagos WHERE id = ?', [pagoId]))[0][0].descripcion, 'pago original');
+
+        const sustituyeInvalido = await peticion('POST', '/api/anticipos/pagos/' + pagoId + '/sustituir', {
+            token: banco.tokens.admin,
+            cuerpo: { importe: 10, fecha: ANIO + '-01-03', tipo: 'regular', cuenta_destino_id: cuenta_id, descripcion: 'a'.repeat(256) }
+        });
+        assert.equal(sustituyeInvalido.estado, 400, JSON.stringify(sustituyeInvalido));
+        assert.equal(sustituyeInvalido.cuerpo?.error, 'La descripción del pago no puede superar los 255 caracteres.');
+        assert.equal((await banco.db.query('SELECT COUNT(*) AS n FROM anticipos_pagos WHERE anticipo_id = ?', [anticipo.id]))[0][0].n, 1, 'el pago antiguo sigue y no se crea el nuevo');
+        const sustituyeValido = await peticion('POST', '/api/anticipos/pagos/' + pagoId + '/sustituir', {
+            token: banco.tokens.admin,
+            cuerpo: { importe: 10, fecha: ANIO + '-01-03', tipo: 'regular', cuenta_destino_id: cuenta_id, descripcion: '' }
+        });
+        assert.equal(sustituyeValido.estado, 201, JSON.stringify(sustituyeValido));
+        assert.equal((await banco.db.query('SELECT descripcion FROM anticipos_pagos WHERE id = ?', [sustituyeValido.cuerpo.pagoNuevoId]))[0][0].descripcion, '');
+
+        // 6. Rollback: alta con plan y texto inválido no deja filas
+        for (const [etq, extra] of [
+            ['concepto', { concepto: 'İ'.repeat(16) }],
+            ['descripcion', { concepto: ('http_f69_rb_' + sufijo).slice(0, 30), descripcion: 'a'.repeat(256) }]
+        ]) {
+            const antes = Number((await banco.db.query('SELECT COALESCE(MAX(id), 0) AS m FROM anticipos'))[0][0].m);
+            const resp = await peticion('POST', '/api/anticipos', {
+                token: banco.tokens.admin,
+                cuerpo: { importe_original: 100, pago_sugerido: 50, periodicidad: 'mensual', fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', ...extra }
+            });
+            assert.equal(resp.estado, 400, JSON.stringify({ etq, resp }));
+            const despues = Number((await banco.db.query('SELECT COALESCE(MAX(id), 0) AS m FROM anticipos'))[0][0].m);
+            assert.equal(despues, antes, etq + ': el alta inválida no debe dejar filas');
+        }
+
+        // 7. Orden conservado: los 404, 403 y 400 de la ruta siguen antes que el 400 de texto
+        const idInexistente = await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, concepto: 'İ'.repeat(16), importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo' }
+        });
+        assert.equal(idInexistente.estado, 404, JSON.stringify(idInexistente));
+        const ajeno = await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.limited,
+            cuerpo: { id: anticipo.id, concepto: 'İ'.repeat(16), importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo' }
+        });
+        assert.equal(ajeno.estado, 403, JSON.stringify(ajeno));
+        const privacidad = await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.usuario,
+            cuerpo: { id: anticipo.id, concepto: 'İ'.repeat(16), importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', es_privado: 1 }
+        });
+        assert.equal(privacidad.estado, 403, JSON.stringify(privacidad));
+        assert.equal(privacidad.cuerpo?.codigo, 'PRIVACIDAD_NO_PERMITIDA');
+        const lector = await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.reader,
+            cuerpo: { concepto: '', importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo' }
+        });
+        assert.equal(lector.estado, 403, JSON.stringify(lector));
+
+        const pagoInexistente = await peticion('POST', '/api/anticipos/pagos', { token: banco.tokens.admin, cuerpo: { id: 999999, ...pagoBase({ descripcion: 'a'.repeat(256) }) } });
+        assert.equal(pagoInexistente.estado, 404, JSON.stringify(pagoInexistente));
+
+        const segundo = await peticion('POST', '/api/anticipos', {
+            token: banco.tokens.admin,
+            cuerpo: { concepto: ('http_f69_b_' + sufijo).slice(0, 30), importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo' }
+        });
+        assert.equal(segundo.estado, 201, JSON.stringify(segundo));
+        const lista2 = (await peticion('GET', '/api/anticipos', { token: banco.tokens.admin })).cuerpo ?? [];
+        const segundoId = lista2.find((a) => a.concepto === ('http_f69_b_' + sufijo).slice(0, 30)).id;
+        ids.push(segundoId);
+        const padreIncorrecto = await peticion('POST', '/api/anticipos/pagos', {
+            token: banco.tokens.admin,
+            cuerpo: { id: sustituyeValido.cuerpo.pagoNuevoId, anticipo_id: segundoId, importe: 10, fecha: ANIO + '-01-02', tipo: 'regular', estado: 'pendiente', cuenta_destino_id: cuenta_id, descripcion: 'a'.repeat(256) }
+        });
+        assert.equal(padreIncorrecto.estado, 400, JSON.stringify(padreIncorrecto));
+        assert.equal(padreIncorrecto.cuerpo?.error, 'El pago no pertenece al anticipo indicado.');
+
+        const sustituirInexistente = await peticion('POST', '/api/anticipos/pagos/999999/sustituir', {
+            token: banco.tokens.admin,
+            cuerpo: { importe: 10, fecha: ANIO + '-01-03', tipo: 'regular', cuenta_destino_id: cuenta_id, descripcion: 'a'.repeat(256) }
+        });
+        assert.equal(sustituirInexistente.estado, 404, JSON.stringify(sustituirInexistente));
+    } finally {
+        if (ids.length) {
+            await peticion('DELETE', '/api/anticipos', { token: banco.tokens.admin, cuerpo: { advances: ids } });
+        }
     }
 });

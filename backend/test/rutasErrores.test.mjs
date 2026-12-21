@@ -18,7 +18,8 @@ const MODULOS = [
     'backend/src/utils/catalogoErrores.mjs',
     'backend/src/utils/validacionAhorros.mjs',
     'backend/src/utils/validacionTexto.mjs',
-    'backend/src/utils/validacionCategorias.mjs'
+    'backend/src/utils/validacionCategorias.mjs',
+    'backend/src/utils/validacionAnticipos.mjs'
 ];
 
 /** Prefijos técnicos que ya no deben aparecer en ninguna respuesta. */
@@ -206,6 +207,36 @@ describe('F-42, F-43: validación antes de la base', () => {
         assert.ok(idxConn !== -1 && idxVal < idxConn, 'validarRecibo debe ejecutarse antes de getConnection');
     });
 
+    test('db_utilsAdv valida al inicio de pushAdvance, pushPago y sustituirPago, dentro del try y antes de enTransaccion (F-69)', () => {
+        const texto = leer('backend/src/db/db_utilsAdv.mjs');
+        const cuerpo = texto
+            .split('\n')
+            .filter((linea) => !/^\s*import\b/.test(linea))
+            .join('\n');
+
+        assert.match(cuerpo, /\bvalidarAnticipo\s*\(/);
+        assert.match(cuerpo, /\bvalidarPago\s*\(/);
+        assert.match(cuerpo, /\bnormalizarConceptoAnticipo\s*\(/);
+        assert.equal(texto.includes("typeof concepto === 'string' ? concepto.trim().toLowerCase() : concepto"), false, 'queda la normalización inline');
+
+        for (const [nombre, validador] of [
+            ['pushAdvance', 'validarAnticipo('],
+            ['pushPago', 'validarPago('],
+            ['sustituirPago', 'validarPago(']
+        ]) {
+            const inicio = texto.indexOf('async function ' + nombre + '(');
+            const fin = texto.indexOf('\nasync function ', inicio + 10);
+            const tramo = texto.slice(inicio, fin === -1 ? undefined : fin);
+            const idxTry = tramo.indexOf('try {');
+            const idxVal = tramo.indexOf(validador);
+            const idxTx = tramo.indexOf('enTransaccion(');
+            assert.ok(idxTry !== -1 && idxVal !== -1 && idxTx !== -1, nombre + ': faltan try, validación o enTransaccion');
+            assert.ok(idxTry < idxVal && idxVal < idxTx, nombre + ': la validación debe ir dentro del try y antes de enTransaccion');
+            assert.equal(tramo.slice(idxTx).includes('validarAnticipo('), false, nombre + ': validarAnticipo no puede ir después de enTransaccion');
+            assert.equal(tramo.slice(idxTx).includes('validarPago('), false, nombre + ': validarPago no puede ir después de enTransaccion');
+        }
+    });
+
     test('C1: guarda estática de escrituras SQL sobre tablas con texto validado (F-69)', () => {
         const escritoresAutorizados = {
             categorias: { ficheros: ['backend/src/db/db_utilsCats.mjs'], validador: /\bvalidarCategoria\s*\(/ },
@@ -213,8 +244,8 @@ describe('F-42, F-43: validación antes de la base', () => {
             ahorros_movimientos: { ficheros: ['backend/src/db/db_utilsSav.mjs'], validador: /\bvalidarMovimientoAhorro\s*\(/ },
             cuentas: { ficheros: ['backend/src/db/db_utilsAcc.mjs'], validador: /\bvalidarCuenta\s*\(/ },
             recibos: { ficheros: ['backend/src/db/db_utils.mjs'], validador: /\bvalidarRecibo\s*\(/ },
-            anticipos: { ficheros: ['backend/src/db/db_utilsAdv.mjs'], validador: null },
-            anticipos_pagos: { ficheros: ['backend/src/db/db_utilsAdv.mjs'], validador: null }
+            anticipos: { ficheros: ['backend/src/db/db_utilsAdv.mjs'], validador: /\bvalidarAnticipo\s*\(/ },
+            anticipos_pagos: { ficheros: ['backend/src/db/db_utilsAdv.mjs'], validador: /\bvalidarPago\s*\(/ }
         };
         const ficherosSrc = fs
             .readdirSync(new URL('../src/db', import.meta.url))

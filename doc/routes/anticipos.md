@@ -59,6 +59,12 @@ Las columnas `DATE` (`fecha_inicio`, `fecha_fin_prevista` y la `fecha` de cada p
 
 Al crear un anticipo, el propietario (`propietario_id`) se toma del usuario autenticado (`req.user.id`). El servidor guarda el `concepto` sin espacios sobrantes y en minúsculas, al crear y al editar (DC-31, F-44). El plan de pagos solo se genera si hay periodicidad y un pago sugerido mayor que 0. Si el plan superaría los 1.200 pagos, la petición falla con 400 y no se guarda nada: el anticipo y su plan se escriben en una sola transacción (F-27, DC-39).
 
+### Validación de texto (F-69, DC-91)
+
+`backend/src/utils/validacionAnticipos.mjs` valida `concepto` (obligatorio, tipo estricto, texto bien formado y ≤ 30 puntos de código Unicode sobre el valor normalizado DC-31) y las dos descripciones (`anticipos.descripcion` y `anticipos_pagos.descripcion`: opcionales, `undefined` y `null` conservan su semántica de edición, tipo estricto si se informan, bien formadas y ≤ 255 puntos de código sin transformar). La validación es la primera instrucción dentro del `try` de `pushAdvance`, `pushPago` y `sustituirPago`, antes de `enTransaccion`: no abre conexión y deja la traza `Error en pushAdvance:`, `Error en pushPago:` o `Error en sustituirPago:` con el mensaje (DC-09).
+
+Mensajes: «El concepto del anticipo es obligatorio.», «… debe ser texto.», «… contiene caracteres no válidos.», «… no puede superar los 30 caracteres.»; «La descripción del anticipo …» y «La descripción del pago …» con las mismas variantes y 255. Cambios de contrato: el concepto vacío, de solo espacios o NBSP, no texto, con sustitutos sueltos o de más de 30 puntos de código tras normalizar pasa de 201/500 a 400; las descripciones no texto, mal formadas o de más de 255 puntos de código pasan de 201/500 a 400; `''` sigue siendo una descripción válida que sobrescribe en edición y `null` u omitida conservan el valor. Por HTTP se conservan el 404, el 403 y el 400 `PADRE_INCORRECTO` de la ruta; en llamadas directas a `db_utilsAdv` el 400 de texto precede a esas comprobaciones. Un rechazo no escribe filas (sin conexión ni transacción). El resto de campos sigue sin validar (`F-76`, [#314](https://github.com/ferboiar/timon/issues/314)).
+
 ### Eliminar un pago (DELETE /api/anticipos/pagos/:id)
 
 Una sola ruta para borrar un pago, con o sin reparto de su importe (DC-39). Sustituye a `POST /api/anticipos/delete-payment` y a la antigua `DELETE /api/anticipos/pagos/:id`, que se retiraron.
@@ -116,12 +122,26 @@ valor distinto del actual solo lo escribe el propietario del anticipo o un admin
 
 ## Trazas en el log
 
-Las rutas de pagos escriben su actividad en el log del backend (DC-09):
+Las rutas y la capa de datos dejan su actividad en el log del backend (DC-09):
 
-- `DELETE /pagos/:id - Procesando pago ID: … (redistribuir: …)` al recibir la petición y `DELETE /pagos/:id - Pago … eliminado del anticipo … (pendiente …, redistribuido: …, pagos ajustados: …, pagos nuevos: …)` al terminar.
-- `sustituir-pago - Procesando pago ID: …` al sustituir un pago.
-- `recalculate-payment-plan - Procesando anticipo ID: …` al regenerar el plan.
-- Los errores de validación del plan salen como `Error en recalculatePaymentPlan: …`.
+- `routes/anticipos.mjs:60` — `anticipos - guardado: anticipo <id|nuevo>`.
+- `routes/anticipos.mjs:84` — `anticipos - borrado: N anticipo(s)`.
+- `routes/anticipos.mjs:133` — `anticipos - pago guardado: pago <id|nuevo> del anticipo <id>`.
+- `routes/anticipos.mjs:147` — `anticipos - sustitución de pago: pago <id> del anticipo <id> por el pago <id>`.
+- `routes/anticipos.mjs:165-168` — `anticipos - borrado de pago: pago <id> del anticipo <id> (pendiente …, redistribuido: …, pagos ajustados: …, pagos nuevos: …)`.
+- `routes/anticipos.mjs:194` — `anticipos - plan de pagos recalculado: anticipo <id>`.
+- `db_utilsAdv.mjs:133` — `pushAdvance - Concepto normalizado a minúsculas: "<original>" -> "<normalizado>"`.
+- `db_utilsAdv.mjs:154,183` — `pushAdvance - Plan de pagos no recalculado|no generado para el anticipo …: requiere periodicidad y un pago sugerido mayor que 0`.
+- `db_utilsAdv.mjs:273` — `recalculatePaymentPlan - Plan de pagos recalculado exitosamente para el anticipo con ID: <id>`.
+- `db_utilsAdv.mjs:414` — `pushPago - Rechazado: el pago <id> pertenece al anticipo <id>, no al <id>`.
+- `db_utilsAdv.mjs:450` — `pushPago - Pago <id> del anticipo <id>: estado A -> B, importe A -> B, fecha A -> B, autor …`.
+- `db_utilsAdv.mjs:459,462` — recálculo de pendientes tras editar el importe y aviso de plan descuadrado.
+- `db_utilsAdv.mjs:687` — `recalculatePostEditPayments - Recálculo completado para anticipo <id>`.
+- `db_utilsAdv.mjs:715,728,734,741` — `completarPlanTrasBorrado - …` (pendiente, pagos ajustados y pagos nuevos).
+- `db_utilsAdv.mjs:785,802,804` — `handlePaymentDeletion - Eliminando el pago ID: … (anticipo …, importe …, estado …, redistribuir: …)` y el resultado del reparto.
+- `db_utilsAdv.mjs:864,891` — `sustituirPago - Pago <id> del anticipo <id>: importe …, estado …, autor …` y `sustituirPago - Pago <id> sustituido por el pago <id> en el anticipo <id> (filas borradas: N), autor …`.
+- `db_utilsAdv.mjs:918,937` — `recalculatePendingPayments - …`.
+- Errores: `Error en pushAdvance:` (`:188`), `Error en pushPago:` (`:491`), `Error en sustituirPago:` (`:898`), `Error en recalculatePaymentPlan:` (`:275`), `Error en handlePaymentDeletion:` (`:813`), `Error en completarPlanTrasBorrado:` (`:744`), `Error en recalculatePostEditPayments:` (`:689`), `Error al obtener anticipos:` (`:86`), `Error en getPeriodicidades:` (`:360`), `Error en getPagos:` (`:376`), `deleteAdvances - Error al eliminar los anticipos:` (`:343`); `enTransaccion - Transacción confirmada|deshecha: …` al confirmar o deshacer cada transacción.
 
 ## Dependencias
 

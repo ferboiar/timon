@@ -26,7 +26,7 @@ Al montar: `cargarZonaHoraria`, `fetchAdvances`, `fetchPeriodicidades`, `fetchAl
 | `confirmCreatePaymentPlan(id)` / `handleCreatePaymentPlan()` | Piden confirmación y llaman a `createPaymentPlan` |
 | `createPaymentPlan(id)` | Exige anticipo existente y pago sugerido numérico mayor que cero, llama a `recalculatePaymentPlan` del servicio y recarga listas |
 
-El botón Guardar exige concepto, cuenta y fecha inicial; pago sugerido y periodicidad deben acompañarse. Las descripciones se limitan a 255 caracteres en los controles. Las fechas se preparan en un payload nuevo sin mutar el modelo; un reintento tras un error envía un payload válido (F-16, PR #57).
+El botón Guardar exige concepto, cuenta y fecha inicial; pago sugerido y periodicidad deben acompañarse. Las descripciones se limitan a 255 caracteres en los controles. Las fechas se preparan en un payload nuevo sin mutar el modelo; un reintento tras un error envía un payload válido (F-16, PR #57). El servidor valida el concepto (obligatorio, ≤ 30 caracteres en puntos de código) y las descripciones (≤ 255) y responde 400 con un mensaje breve que la pantalla muestra con `getApiErrorMessage` (F-69, DC-91); un concepto de solo espacios o sin texto se rechaza también en el servidor.
 
 ## Operaciones de pagos
 
