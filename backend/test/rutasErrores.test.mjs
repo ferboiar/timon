@@ -16,7 +16,9 @@ const MODULOS = [
     'backend/src/db/db_ajustes.mjs',
     'backend/src/utils/parametros.mjs',
     'backend/src/utils/catalogoErrores.mjs',
-    'backend/src/utils/validacionAhorros.mjs'
+    'backend/src/utils/validacionAhorros.mjs',
+    'backend/src/utils/validacionTexto.mjs',
+    'backend/src/utils/validacionCategorias.mjs'
 ];
 
 /** Prefijos técnicos que ya no deben aparecer en ninguna respuesta. */
@@ -141,6 +143,54 @@ describe('F-42, F-43: validación antes de la base', () => {
                 .join('\n');
             assert.match(cuerpo, /\bvalidarAhorro\s*\(/);
             assert.match(cuerpo, /\bvalidarMovimientoAhorro\s*\(/);
+        }
+    });
+
+    test('db_utilsCats valida antes de getConnection y retira rescate ER_DATA_TOO_LONG y Sin nombre (F-69)', () => {
+        const texto = leer('backend/src/db/db_utilsCats.mjs');
+        const cuerpo = texto
+            .split('\n')
+            .filter((linea) => !/^\s*import\b/.test(linea))
+            .join('\n');
+
+        assert.match(cuerpo, /\bvalidarCategoria\s*\(/);
+        assert.match(cuerpo, /\bnormalizarNombreCategoria\s*\(/);
+        assert.equal(texto.includes('campoDemasiadoLargo'), false, 'no debe quedar campoDemasiadoLargo');
+        assert.equal(texto.includes('mensajeDeCategoriaDemasiadoLarga'), false, 'no debe quedar mensajeDeCategoriaDemasiadoLarga');
+        assert.equal(texto.includes('Sin nombre'), false, 'no debe quedar el código muerto Sin nombre');
+
+        const idxPush = texto.indexOf('async function pushCategoria');
+        const tramoPush = texto.slice(idxPush);
+        const idxVal = tramoPush.indexOf('validarCategoria(');
+        const idxConn = tramoPush.indexOf('getConnection(');
+        assert.ok(idxVal !== -1 && idxConn !== -1 && idxVal < idxConn, 'validarCategoria debe ejecutarse antes de getConnection en pushCategoria');
+    });
+
+    test('C1: guarda estática de escrituras SQL sobre tablas con texto validado (F-69)', () => {
+        const escritoresAutorizados = {
+            categorias: ['backend/src/db/db_utilsCats.mjs'],
+            ahorros: ['backend/src/db/db_utilsSav.mjs'],
+            ahorros_movimientos: ['backend/src/db/db_utilsSav.mjs'],
+            cuentas: ['backend/src/db/db_utilsAcc.mjs'],
+            recibos: ['backend/src/db/db_utils.mjs'],
+            anticipos: ['backend/src/db/db_utilsAdv.mjs'],
+            anticipos_pagos: ['backend/src/db/db_utilsAdv.mjs']
+        };
+        const ficherosSrc = fs
+            .readdirSync(new URL('../src/db', import.meta.url))
+            .filter((f) => f.endsWith('.mjs'))
+            .map((f) => 'backend/src/db/' + f);
+
+        const patronSql = /(?:INSERT\s+INTO|UPDATE)\s+`?(categorias|ahorros|ahorros_movimientos|cuentas|recibos|anticipos|anticipos_pagos)`?/gi;
+        for (const fichero of ficherosSrc) {
+            const texto = leer(fichero);
+            for (const m of texto.matchAll(patronSql)) {
+                const tabla = m[1].toLowerCase();
+                assert.ok(
+                    escritoresAutorizados[tabla].includes(fichero),
+                    `Escritura SQL no autorizada sobre ${tabla} en ${fichero}`
+                );
+            }
         }
     });
 });
