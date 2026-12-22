@@ -84,6 +84,60 @@ function mensajesVisibles(texto) {
     return mensajes;
 }
 
+/** Quita comentarios y cadenas para que la guarda O-44 no los confunda con código. */
+function codigoSinComentariosNiCadenas(texto) {
+    let salida = '';
+    let i = 0;
+    while (i < texto.length) {
+        const actual = texto[i];
+        const siguiente = texto[i + 1];
+        if (actual === '/' && siguiente === '/') {
+            while (i < texto.length && texto[i] !== '\n') i += 1;
+            continue;
+        }
+        if (actual === '/' && siguiente === '*') {
+            i += 2;
+            while (i < texto.length && !(texto[i] === '*' && texto[i + 1] === '/')) i += 1;
+            i += 2;
+            continue;
+        }
+        if (actual === "'" || actual === '"' || actual === '\u0060') {
+            salida += "''";
+            i += 1;
+            while (i < texto.length && texto[i] !== actual) {
+                if (texto[i] === '\\') i += 1;
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        salida += actual;
+        i += 1;
+    }
+    return salida;
+}
+
+/** Incumplimientos de la guarda O-44 sobre el texto de validacionAhorros.mjs. */
+function incumplimientosValidacionAhorros(texto) {
+    const problemas = [];
+    for (const nombre of ['esTextoBienFormado', 'longitudCaracteres', 'normalizarTextoIdentificativo']) {
+        const importacion = new RegExp("import\\s*\\{[^}]*\\b" + nombre + "\\b[^}]*\\}\\s*from\\s*'\\./validacionTexto\\.mjs';");
+        if (!importacion.test(texto)) problemas.push('no importa ' + nombre + ' de validacionTexto.mjs');
+    }
+    const cuerpo = codigoSinComentariosNiCadenas(texto)
+        .split('\n')
+        .filter((linea) => !/^\s*import\b/.test(linea))
+        .join('\n');
+    if (/function\s+longitudCaracteres\s*\(/.test(cuerpo)) problemas.push('define una medida de longitud local');
+    if (cuerpo.includes('Array.from(')) problemas.push('mide la longitud con Array.from');
+    if (cuerpo.includes('isWellFormed')) problemas.push('usa isWellFormed directamente');
+    if (/\.trim\(\)\s*\.toLowerCase\(\)/.test(cuerpo)) problemas.push('duplica la normalización DC-31');
+    if (!/\blongitudCaracteres\s*\(/.test(cuerpo)) problemas.push('no usa la medida común');
+    if (!/\besTextoBienFormado\s*\(/.test(cuerpo)) problemas.push('no usa la comprobación común');
+    if (!/\bnormalizarTextoIdentificativo\s*\(/.test(cuerpo)) problemas.push('no delega la normalización');
+    return problemas;
+}
+
 describe('rutas incluidas en F-47 y F-48', () => {
     for (const nombre of RUTAS) {
         test(`${nombre}.mjs no responde con details: error.stack ni prefijos técnicos`, () => {
@@ -145,6 +199,28 @@ describe('F-42, F-43: validación antes de la base', () => {
             assert.match(cuerpo, /\bvalidarAhorro\s*\(/);
             assert.match(cuerpo, /\bvalidarMovimientoAhorro\s*\(/);
         }
+    });
+
+    test('O-44: validacionAhorros usa validacionTexto.mjs y no duplica la medida ni la normalización DC-31', () => {
+        assert.deepEqual(incumplimientosValidacionAhorros(leer('backend/src/utils/validacionAhorros.mjs')), []);
+    });
+
+    test('O-44: la guarda no se activa por comentarios ni cadenas y sí por una medida local', () => {
+        const conComentario = [
+            "import { esTextoBienFormado, longitudCaracteres, normalizarTextoIdentificativo } from './validacionTexto.mjs';",
+            '// Antes se usaba Array.from(texto).length, texto.isWellFormed() y x.trim().toLowerCase()',
+            '/* Array.from( isWellFormed( .trim().toLowerCase() */',
+            "const texto = 'Array.from(x) isWellFormed .trim().toLowerCase()';",
+            'longitudCaracteres(esTextoBienFormado(normalizarTextoIdentificativo(x)));'
+        ].join('\n');
+        assert.deepEqual(incumplimientosValidacionAhorros(conComentario), []);
+
+        const conMedidaLocal = [
+            "import { esTextoBienFormado, longitudCaracteres, normalizarTextoIdentificativo } from './validacionTexto.mjs';",
+            'function longitudCaracteres(texto) { return Array.from(texto).length; }',
+            'longitudCaracteres(esTextoBienFormado(normalizarTextoIdentificativo(x)));'
+        ].join('\n');
+        assert.deepEqual(incumplimientosValidacionAhorros(conMedidaLocal), ['define una medida de longitud local', 'mide la longitud con Array.from']);
     });
 
     test('db_utilsCats valida antes de getConnection y retira rescate ER_DATA_TOO_LONG y Sin nombre (F-69)', () => {

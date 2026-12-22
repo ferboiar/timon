@@ -1804,6 +1804,156 @@ test('POST /api/ahorros valida la longitud del concepto sobre el valor normaliza
     }
 });
 
+test('POST /api/ahorros y /api/ahorros/movimientos rechazan textos mal formados y conservan las precedencias (O-44)', async () => {
+    const MAL = '\ud83d';
+    const sufijo = String(Date.now()).slice(-6);
+    const ids = [];
+    const contar = async () => {
+        const [[a]] = await banco.db.query('SELECT COUNT(*) AS n FROM ahorros');
+        const [[m]] = await banco.db.query('SELECT COUNT(*) AS n FROM ahorros_movimientos');
+        return { ahorros: Number(a.n), movimientos: Number(m.n) };
+    };
+    const sinEscrituras = async (fn) => {
+        const antes = await contar();
+        const resultado = await fn();
+        assert.deepEqual(await contar(), antes, 'un rechazo no debe escribir filas');
+        return resultado;
+    };
+    const crearAhorro = async (token, concepto) => {
+        const alta = await peticion('POST', '/api/ahorros', { token, cuerpo: { concepto, ahorrado: 0, activo: 1 } });
+        assert.equal(alta.estado, 201, JSON.stringify(alta));
+        const lista = (await peticion('GET', '/api/ahorros', { token: banco.tokens.admin })).cuerpo ?? [];
+        const fila = lista.find((a) => a.concepto === concepto);
+        ids.push(fila.id);
+        return fila.id;
+    };
+
+    try {
+        const ahorroUsuario = await crearAhorro(banco.tokens.usuario, 'http_o44_aho_' + sufijo);
+        const ahorroAdmin = await crearAhorro(banco.tokens.admin, 'http_o44_adm_' + sufijo);
+        const altaMov = await peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.usuario, cuerpo: { ahorro_id: ahorroUsuario, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: 'base' } });
+        assert.equal(altaMov.estado, 201, JSON.stringify(altaMov));
+        const [[filaMov]] = await banco.db.query('SELECT id FROM ahorros_movimientos WHERE ahorro_id = ? ORDER BY id DESC LIMIT 1', [ahorroUsuario]);
+        const movimientoId = filaMov.id;
+
+        // (a) Texto mal formado aislado: 201 con U+FFFD pasa a 400 y no escribe
+        let r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { concepto: MAL, ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'El concepto del ahorro contiene caracteres no válidos.');
+
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { concepto: 'http_o44_ed1_' + sufijo, descripcion: MAL, ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La descripción contiene caracteres no válidos.');
+
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { id: ahorroUsuario, concepto: 'http_o44_aho_' + sufijo, descripcion: MAL, ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La descripción contiene caracteres no válidos.');
+
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.usuario, cuerpo: { ahorro_id: ahorroUsuario, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: MAL } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La descripción contiene caracteres no válidos.');
+
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.usuario, cuerpo: { id: movimientoId, ahorro_id: ahorroUsuario, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: MAL } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La descripción contiene caracteres no válidos.');
+
+        // (b) Mal formado con otro defecto de validación: mismo 400, mensaje nuevo (en PADRE_INCORRECTO cambia el código)
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { concepto: MAL, descripcion: MAL, ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'El concepto del ahorro contiene caracteres no válidos.');
+
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { concepto: MAL.repeat(31), ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'El concepto del ahorro contiene caracteres no válidos.');
+
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { concepto: 'http_o44_d7_' + sufijo, descripcion: MAL, ahorrado: 'abc', activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La descripción contiene caracteres no válidos.');
+
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { concepto: 'http_o44_d8_' + sufijo, descripcion: MAL.repeat(256), ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La descripción contiene caracteres no válidos.');
+
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.usuario, cuerpo: { id: movimientoId, ahorro_id: ahorroAdmin, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: MAL } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La descripción contiene caracteres no válidos.');
+        assert.equal(r.cuerpo?.codigo, undefined);
+
+        // (c) Mal formado con conflicto de estado: 409 → 400 (la validación estática va antes)
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { id: ahorroUsuario, concepto: 'http_o44_aho_' + sufijo, descripcion: MAL, ahorrado: 999, activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La descripción contiene caracteres no válidos.');
+
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { id: ahorroUsuario, concepto: MAL, ahorrado: 999, activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'El concepto del ahorro contiene caracteres no válidos.');
+
+        // Con descripción válida se conservan los rechazos de siempre y su código
+        r = await peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.usuario, cuerpo: { id: movimientoId, ahorro_id: ahorroAdmin, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: 'v' } });
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.codigo, 'PADRE_INCORRECTO');
+
+        r = await peticion('POST', '/api/ahorros', { token: banco.tokens.usuario, cuerpo: { id: ahorroUsuario, concepto: 'http_o44_aho_' + sufijo, ahorrado: 999, activo: 1 } });
+        assert.equal(r.estado, 409, JSON.stringify(r));
+
+        r = await peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.usuario, cuerpo: { id: movimientoId, ahorro_id: ahorroUsuario, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: 'v' } });
+        assert.equal(r.estado, 201, JSON.stringify(r));
+
+        // (d) Mal formado con id o ahorro_id inexistente o ajeno: 404/403 -> 400 (la validación precede a existencia y propiedad)
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { id: 999999, concepto: MAL, ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'El concepto del ahorro contiene caracteres no válidos.');
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.limited, cuerpo: { id: ahorroAdmin, concepto: MAL, ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'El concepto del ahorro contiene caracteres no válidos.');
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.admin, cuerpo: { ahorro_id: 999999, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: MAL } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La descripción contiene caracteres no válidos.');
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.limited, cuerpo: { ahorro_id: ahorroAdmin, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: MAL } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La descripción contiene caracteres no válidos.');
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.usuario, cuerpo: { id: 999999, ahorro_id: ahorroUsuario, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: MAL } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La descripción contiene caracteres no válidos.');
+
+        // Siguen igual: 403 de autorizar, 400 de leerEnteroPositivo, y 404/403 con texto válido
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.reader, cuerpo: { concepto: MAL, ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 403, JSON.stringify(r));
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { id: 'abc', concepto: MAL, ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { id: 999999, concepto: 'http_o44_val_' + sufijo, ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 404, JSON.stringify(r));
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros', { token: banco.tokens.limited, cuerpo: { id: ahorroAdmin, concepto: 'http_o44_val_' + sufijo, ahorrado: 0, activo: 1 } }));
+        assert.equal(r.estado, 403, JSON.stringify(r));
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.admin, cuerpo: { ahorro_id: 999999, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: 'v' } }));
+        assert.equal(r.estado, 404, JSON.stringify(r));
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.limited, cuerpo: { ahorro_id: ahorroAdmin, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: 'v' } }));
+        assert.equal(r.estado, 403, JSON.stringify(r));
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.usuario, cuerpo: { id: 999999, ahorro_id: ahorroUsuario, importe: 0, fecha: ANIO + '-05-01', tipo: 'regular', descripcion: 'v' } }));
+        assert.equal(r.estado, 404, JSON.stringify(r));
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.usuario, cuerpo: { ahorro_id: ahorroUsuario, importe: 0, fecha: '2026-02-31', tipo: 'regular', descripcion: MAL } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'La fecha del movimiento debe ser una fecha válida (YYYY-MM-DD).');
+        r = await sinEscrituras(() => peticion('POST', '/api/ahorros/movimientos', { token: banco.tokens.usuario, cuerpo: { ahorro_id: ahorroUsuario, importe: 0, fecha: ANIO + '-05-01', tipo: 'otro', descripcion: MAL } }));
+        assert.equal(r.estado, 400, JSON.stringify(r));
+        assert.equal(r.cuerpo?.error, 'El tipo de movimiento debe ser regular o extraordinario.');
+
+        // Ningún rechazo dejó U+FFFD ni alteró las filas existentes
+        const [[fffd]] = await banco.db.query("SELECT COUNT(*) AS n FROM ahorros WHERE INSTR(concepto, _utf8mb4 X'EFBFBD') > 0 OR INSTR(COALESCE(descripcion, ''), _utf8mb4 X'EFBFBD') > 0");
+        assert.equal(Number(fffd.n), 0, 'no debe guardarse U+FFFD');
+        const [[filaAhorro]] = await banco.db.query('SELECT concepto, descripcion, ahorrado FROM ahorros WHERE id = ?', [ahorroUsuario]);
+        assert.equal(filaAhorro.concepto, 'http_o44_aho_' + sufijo);
+        assert.equal(filaAhorro.descripcion, null);
+        assert.equal(Number(filaAhorro.ahorrado), 0, 'los rechazos no deben alterar ahorrado');
+        const [[filaMovimiento]] = await banco.db.query('SELECT descripcion FROM ahorros_movimientos WHERE id = ?', [movimientoId]);
+        assert.equal(filaMovimiento.descripcion, 'v');
+    } finally {
+        for (const id of ids) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [id] } });
+        }
+    }
+});
+
 test('POST /api/categorias valida longitud normalizada, Unicode y sustitutos sueltos (F-69)', async () => {
     const sufijo = String(Date.now()).slice(-6);
     const ids = [];

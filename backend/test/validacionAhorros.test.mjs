@@ -13,6 +13,7 @@ import {
     validarMovimientoAhorro,
     validarPeriodicidad
 } from '../src/utils/validacionAhorros.mjs';
+import { esTextoBienFormado, longitudCaracteres, normalizarTextoIdentificativo } from '../src/utils/validacionTexto.mjs';
 
 function rechaza(fn, mensaje) {
     assert.throws(fn, (error) => {
@@ -176,5 +177,131 @@ describe('F-66: validarMovimientoAhorro', () => {
         rechaza(() => validarMovimientoAhorro({ importe: 10, fecha: '2026-05-01', tipo: 'regular', descripcion: 123 }), 'La descripción debe ser texto.');
         rechaza(() => validarMovimientoAhorro({ importe: 10, fecha: '2026-05-01', tipo: 'regular', descripcion: 'd'.repeat(256) }), 'La descripción no puede superar los 255 caracteres.');
         rechaza(() => validarMovimientoAhorro({ importe: 10, fecha: '2026-05-01', tipo: 'regular', descripcion: '😀'.repeat(256) }), 'La descripción no puede superar los 255 caracteres.');
+    });
+});
+
+describe('O-44, DC-91: validación Unicode y adopción de validacionTexto.mjs', () => {
+    const MAL_FORMADOS = ['\ud83d', '\udc00', 'a\ud83db', '\udc00\ud83d'];
+    const CORPUS = [
+        '',
+        '   ',
+        '\u00A0\u00A0',
+        '\u2003',
+        'General',
+        '  Café  ',
+        'a'.repeat(30),
+        'a'.repeat(31),
+        'İ'.repeat(15),
+        'İ'.repeat(16),
+        '😀'.repeat(30),
+        '😀'.repeat(31),
+        '👨‍👩‍👧‍👦'.repeat(4),
+        '👨‍👩‍👧‍👦'.repeat(5),
+        'e\u0301'.repeat(15),
+        'e\u0301'.repeat(16),
+        'a\u0000b',
+        '\uFFFD'.repeat(30),
+        '\uFFFD'.repeat(31),
+        'd'.repeat(255),
+        'd'.repeat(256),
+        '😀'.repeat(255),
+        '😀'.repeat(256),
+        ...MAL_FORMADOS,
+        '\ud83d'.repeat(31),
+        '\ud83d'.repeat(256),
+        null,
+        undefined,
+        123,
+        {},
+        []
+    ];
+
+    test('rechaza sustitutos sueltos en concepto y en las dos descripciones; U+FFFD y U+0000 siguen siendo válidos', () => {
+        for (const malo of MAL_FORMADOS) {
+            rechaza(() => validarAhorro({ concepto: malo }), 'El concepto del ahorro contiene caracteres no válidos.');
+            rechaza(() => validarAhorro({ concepto: 'Meta', descripcion: malo }), 'La descripción contiene caracteres no válidos.');
+            rechaza(() => validarMovimientoAhorro({ importe: 10, fecha: '2026-05-01', tipo: 'regular', descripcion: malo }), 'La descripción contiene caracteres no válidos.');
+        }
+        assert.doesNotThrow(() => validarAhorro({ concepto: '\uFFFD'.repeat(30), descripcion: '\uFFFD'.repeat(255) }));
+        assert.doesNotThrow(() => validarAhorro({ concepto: 'a\u0000b', descripcion: 'a\u0000b' }));
+        assert.doesNotThrow(() => validarMovimientoAhorro({ importe: 10, fecha: '2026-05-01', tipo: 'regular', descripcion: '\uFFFD'.repeat(255) }));
+    });
+
+    test('la comprobación de bien formado precede a la longitud y a los campos posteriores (contrato de O-44)', () => {
+        rechaza(() => validarAhorro({ concepto: '\ud83d'.repeat(31) }), 'El concepto del ahorro contiene caracteres no válidos.');
+        rechaza(() => validarAhorro({ concepto: 'Meta', descripcion: '\ud83d'.repeat(256) }), 'La descripción contiene caracteres no válidos.');
+        rechaza(() => validarAhorro({ concepto: 'Meta', descripcion: '\ud83d', ahorrado: 'abc' }), 'La descripción contiene caracteres no válidos.');
+        rechaza(() => validarAhorro({ concepto: '\ud83d', descripcion: '\udc00' }), 'El concepto del ahorro contiene caracteres no válidos.');
+        rechaza(() => validarMovimientoAhorro({ importe: 10, fecha: '2026-05-01', tipo: 'regular', descripcion: '\ud83d'.repeat(256) }), 'La descripción contiene caracteres no válidos.');
+        rechaza(() => validarMovimientoAhorro({ importe: 10, fecha: '2026-02-31', tipo: 'regular', descripcion: '\ud83d' }), 'La fecha del movimiento debe ser una fecha válida (YYYY-MM-DD).');
+        rechaza(() => validarMovimientoAhorro({ importe: 10, fecha: '2026-05-01', tipo: 'otro', descripcion: '\ud83d' }), 'El tipo de movimiento debe ser regular o extraordinario.');
+    });
+
+    test('propiedad de idempotencia de normalizarConceptoAhorro sobre el corpus', () => {
+        for (const entrada of CORPUS) {
+            const una = normalizarConceptoAhorro(entrada);
+            assert.deepEqual(normalizarConceptoAhorro(una), una, 'no idempotente para ' + JSON.stringify(entrada));
+        }
+    });
+
+    test('diferencial de refactor: normalización y medida coinciden con la réplica literal antigua (diferencias ∅)', () => {
+        const normalizarAntiguo = (concepto) => (typeof concepto === 'string' ? concepto.trim().toLowerCase() : concepto);
+        const longitudAntigua = (texto) => Array.from(texto).length;
+        for (const entrada of CORPUS) {
+            assert.deepEqual(normalizarConceptoAhorro(entrada), normalizarAntiguo(entrada), 'normalización distinta en ' + JSON.stringify(entrada));
+            assert.deepEqual(normalizarConceptoAhorro(entrada), normalizarTextoIdentificativo(entrada));
+            if (typeof entrada === 'string') {
+                assert.equal(longitudCaracteres(entrada), longitudAntigua(entrada), 'medida distinta en ' + JSON.stringify(entrada));
+            }
+        }
+    });
+
+    test('diferencial de contrato: las diferencias son las del predicado !esTextoBienFormado y fuera de él el resultado es idéntico', () => {
+        const mensajeConceptoAntiguo = (concepto) => {
+            if (concepto === undefined || concepto === null || (typeof concepto === 'string' && concepto.trim() === '')) return 'El concepto del ahorro es obligatorio.';
+            if (typeof concepto !== 'string') return 'El concepto del ahorro debe ser texto.';
+            const normalizado = typeof concepto === 'string' ? concepto.trim().toLowerCase() : concepto;
+            if (Array.from(normalizado).length > 30) return 'El concepto del ahorro no puede superar los 30 caracteres.';
+            return null;
+        };
+        const mensajeDescripcionAntiguo = (descripcion) => {
+            if (descripcion === undefined || descripcion === null) return null;
+            if (typeof descripcion !== 'string') return 'La descripción debe ser texto.';
+            if (Array.from(descripcion).length > 255) return 'La descripción no puede superar los 255 caracteres.';
+            return null;
+        };
+        const mensajeDe = (fn) => {
+            try {
+                fn();
+                return null;
+            } catch (error) {
+                return error.message;
+            }
+        };
+        const malFormado = (entrada) => typeof entrada === 'string' && !esTextoBienFormado(entrada);
+        const esperadas = CORPUS.filter(malFormado);
+        const diferenciasConcepto = [];
+        const diferenciasDescripcion = [];
+        for (const entrada of CORPUS) {
+            const conceptoNuevo = mensajeDe(() => validarAhorro({ concepto: entrada }));
+            const conceptoAntiguo = mensajeConceptoAntiguo(entrada);
+            if (conceptoNuevo !== conceptoAntiguo) diferenciasConcepto.push([entrada, conceptoAntiguo, conceptoNuevo]);
+
+            const descripcionNueva = mensajeDe(() => validarAhorro({ concepto: 'Meta', descripcion: entrada }));
+            const descripcionAntigua = mensajeDescripcionAntiguo(entrada);
+            if (descripcionNueva !== descripcionAntigua) diferenciasDescripcion.push([entrada, descripcionAntigua, descripcionNueva]);
+        }
+        // Las diferencias son exactamente los valores del predicado; fuera de él, resultado idéntico
+        assert.deepEqual(diferenciasConcepto.map(([entrada]) => entrada), esperadas);
+        assert.deepEqual(diferenciasDescripcion.map(([entrada]) => entrada), esperadas);
+        for (const [, , nuevo] of diferenciasConcepto) assert.equal(nuevo, 'El concepto del ahorro contiene caracteres no válidos.');
+        for (const [, , nuevo] of diferenciasDescripcion) assert.equal(nuevo, 'La descripción contiene caracteres no válidos.');
+        for (const entrada of CORPUS.filter((valor) => !malFormado(valor))) {
+            assert.equal(mensajeDe(() => validarAhorro({ concepto: entrada })), mensajeConceptoAntiguo(entrada), 'concepto idéntico fuera del predicado: ' + JSON.stringify(entrada));
+            assert.equal(mensajeDe(() => validarAhorro({ concepto: 'Meta', descripcion: entrada })), mensajeDescripcionAntiguo(entrada), 'descripción idéntica fuera del predicado: ' + JSON.stringify(entrada));
+        }
+        // Ejemplos del predicado (no excepciones): con longitud excedida cambia el mensaje de longitud por el de caracteres no válidos
+        assert.equal(mensajeDe(() => validarAhorro({ concepto: '\ud83d'.repeat(31) })), 'El concepto del ahorro contiene caracteres no válidos.');
+        assert.equal(mensajeDe(() => validarAhorro({ concepto: 'Meta', descripcion: '\ud83d'.repeat(256) })), 'La descripción contiene caracteres no válidos.');
     });
 });
