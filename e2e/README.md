@@ -481,3 +481,8 @@ carga inicial. Ver la sección «Aislamiento y sesión».
 ```bash
 git ls-files 'e2e/*.mjs' 'e2e/**/*.mjs' | xargs wc -l | tail -1
 ```
+
+## Notas de procedimiento para scripts propios (D-58)
+
+- Los scripts propios de navegador que no pasan por el lanzador deben aplicar la conmutación a `E2E_BASE_URL_BACKUP` del setup de la E2E con `elegirBaseUrl` de `e2e/scripts/entorno.mjs` (DC-84) si la URL principal no responde desde el navegador; medido el 2026-12-22: sin la conmutación, el primer `goto` a `E2E_BASE_URL` agotó el tiempo.
+- Antes de lanzar la E2E o mediciones en Edge, comprobar que `GET /json/version` del puerto CDP devuelve el JSON del navegador. Si responde `ECONNRESET` (puerto abierto pero sin respuesta HTTP), hay que reiniciar Edge con la depuración remota; la causa no se demostró en la caída del 22 de diciembre de 2026.

@@ -47,6 +47,7 @@ No es una transacción global ante apagados ni protección frente a escritores h
 - **`Destino sensible/protegido`**: la ruta apunta a `.git`, `.env*`, `.db_connection*` o un certificado. El ayudante lo bloquea por diseño.
 - **`Ruta fuera de la raíz`**: el archivo está fuera del directorio raíz indicado en `crearEditor({ raiz })` o la ruta usa `../`.
 - **`El archivo cambió desde la lectura`**: algo modificó el archivo entre la carga y la aplicación. Revisa el diff antes de reintentar; el ayudante no sobrescribe cambios ajenos.
+- **Backticks del destino con `String.raw`**: un backtick literal del fichero destino no puede escribirse en un parche construido con `String.raw` dentro de una plantilla (si se escapa, el texto crudo conserva la barra invertida). Usa un marcador en el parche y sustitúyelo por `String.fromCharCode(96)`.
 - **Importación desde `/tmp`**: usa la ruta absoluta versionada, por ejemplo `import { crearEditor } from '/workspaces/timon/dev/utils/ayudas.mjs';`. Un import relativo se resuelve desde el script, no desde el directorio del terminal.
 
 ## Pruebas

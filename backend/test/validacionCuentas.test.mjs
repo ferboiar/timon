@@ -279,6 +279,8 @@ describe('F-74: tipo, saldo_actual, activa y descripcion de cuenta', () => {
 });
 
 
+// estadoPrevio es una instantánea del comportamiento anterior a F-74 medida sobre conta_hogar_http_test
+// el 2026-12-22 (alta de Cuentas): no es un modelo vivo de MariaDB y no se actualiza si cambia el esquema.
 describe('C8: diferencial de F-74 frente al comportamiento previo (medido sobre conta_hogar_http_test)', () => {
     const corpus = [
         ['tipo_undefined', 'tipo', undefined],
