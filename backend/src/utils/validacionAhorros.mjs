@@ -1,5 +1,5 @@
 /**
- * Validación de ahorros y movimientos (F-66).
+ * Validación de ahorros y movimientos (F-66, F-69, O-44, DC-91).
  *
  * Los límites proceden del esquema vigente (`0001_baseline.sql`):
  * - `ahorros.concepto`: VARCHAR(30) NOT NULL
@@ -7,12 +7,15 @@
  * - `ahorrado`, `importe_periodico` e `importe`: DECIMAL(10,2)
  * - `ahorros_movimientos.tipo`: ENUM('regular', 'extraordinario')
  *
- * Las longitudes se miden en puntos de código Unicode (`Array.from(texto).length`),
- * equivalente a `CHAR_LENGTH()` en MariaDB `utf8mb4`. La longitud de `ahorros.concepto`
- * se mide sobre el valor ya normalizado (`normalizarConceptoAhorro`: recorte y minúsculas,
- * DC-31 / F-68) compartido con la capa de persistencia.
+ * Las longitudes se miden en puntos de código Unicode con `longitudCaracteres` de
+ * `validacionTexto.mjs`, equivalente a `CHAR_LENGTH()` en MariaDB `utf8mb4`. La longitud de
+ * `ahorros.concepto` se mide sobre el valor ya normalizado (`normalizarConceptoAhorro`:
+ * recorte y minúsculas, DC-31 / F-68) compartido con la capa de persistencia. Los sustitutos
+ * UTF-16 sueltos se rechazan con `esTextoBienFormado` (DC-91): `mysql2`/MariaDB los
+ * convertirían en `U+FFFD` y se persistiría otro texto.
  */
 import { ErrorDeNegocio } from './errorDeNegocio.mjs';
+import { esTextoBienFormado, longitudCaracteres, normalizarTextoIdentificativo } from './validacionTexto.mjs';
 
 export const LONGITUD_MAXIMA_CONCEPTO_AHORRO = 30;
 export const LONGITUD_MAXIMA_DESCRIPCION_AHORRO = 255;
@@ -22,10 +25,6 @@ export const MENSAJE_SALDO_DESBORDADO = 'La operación hace que el saldo ahorrad
 
 const PATRON_DECIMAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
 const PATRON_FECHA_ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-function longitudCaracteres(texto) {
-    return Array.from(texto).length;
-}
 
 function esFechaCalendarioISO(valor) {
     if (typeof valor !== 'string') return false;
@@ -63,6 +62,9 @@ function validarDescripcion(descripcion) {
     if (typeof descripcion !== 'string') {
         throw new ErrorDeNegocio('La descripción debe ser texto.', 400);
     }
+    if (!esTextoBienFormado(descripcion)) {
+        throw new ErrorDeNegocio('La descripción contiene caracteres no válidos.', 400);
+    }
     if (longitudCaracteres(descripcion) > LONGITUD_MAXIMA_DESCRIPCION_AHORRO) {
         throw new ErrorDeNegocio('La descripción no puede superar los ' + LONGITUD_MAXIMA_DESCRIPCION_AHORRO + ' caracteres.', 400);
     }
@@ -70,7 +72,7 @@ function validarDescripcion(descripcion) {
 
 /** Normaliza el concepto del ahorro como se persiste en BD (DC-31): recorte y minúsculas. */
 export function normalizarConceptoAhorro(concepto) {
-    return typeof concepto === 'string' ? concepto.trim().toLowerCase() : concepto;
+    return normalizarTextoIdentificativo(concepto);
 }
 
 function validarConcepto(concepto) {
@@ -79,6 +81,9 @@ function validarConcepto(concepto) {
     }
     if (typeof concepto !== 'string') {
         throw new ErrorDeNegocio('El concepto del ahorro debe ser texto.', 400);
+    }
+    if (!esTextoBienFormado(concepto)) {
+        throw new ErrorDeNegocio('El concepto del ahorro contiene caracteres no válidos.', 400);
     }
     const normalizado = normalizarConceptoAhorro(concepto);
     if (longitudCaracteres(normalizado) > LONGITUD_MAXIMA_CONCEPTO_AHORRO) {

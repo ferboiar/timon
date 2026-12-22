@@ -1,4 +1,4 @@
-// F-69, DC-91: pruebas unitarias puras de validacionTexto.mjs y diferencial temporal con validacionAhorros.mjs.
+// F-69, DC-91, O-44: pruebas unitarias puras de validacionTexto.mjs y delegación de validacionAhorros.mjs.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
@@ -113,7 +113,7 @@ describe('F-69, DC-91: longitudCaracteres y normalizarTextoIdentificativo', () =
     });
 });
 
-describe('F-69: prueba diferencial temporal con validacionAhorros.mjs (hasta O-44)', () => {
+describe('F-69, O-44: delegación de validacionAhorros.mjs en validacionTexto.mjs', () => {
     test('normalizarConceptoAhorro coincide con normalizarTextoIdentificativo en todo el corpus C4', () => {
         for (const entrada of CORPUS_C4) {
             assert.deepEqual(
@@ -124,7 +124,7 @@ describe('F-69: prueba diferencial temporal con validacionAhorros.mjs (hasta O-4
         }
     });
 
-    test('longitudCaracteres coincide con la medida privada de validacionAhorros.mjs en el umbral 30/31', () => {
+    test('validarAhorro aplica la medida común de validacionTexto.mjs en el umbral 30/31', () => {
         const pares = [
             ['a'.repeat(30), 'a'.repeat(31)],
             ['😀'.repeat(30), '😀'.repeat(31)],
