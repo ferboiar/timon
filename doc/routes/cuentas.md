@@ -22,22 +22,30 @@ Esta ruta devuelve un array con todas las cuentas registradas en el sistema. Los
 ### Crear o actualizar una cuenta (POST /api/cuentas)
 
 Esta ruta permite crear una nueva cuenta o actualizar una existente. El comportamiento depende de si se proporciona un ID en el cuerpo de la petición:
-- Si el ID es `null`, se creará una nueva cuenta
-- Si se proporciona un ID válido, se actualizará la cuenta correspondiente
+- Si el ID es `null`, `0`, vacío o no viaja, se creará una nueva cuenta
+- Si se proporciona un ID válido (entero positivo, `leerEnteroPositivo`), se actualizará la cuenta correspondiente; si no existe, responde `404` («Cuenta con ID N no encontrada», F-73) sin escribir
 
 #### Campos del cuerpo de la solicitud:
 
 | Campo | Tipo | Descripción | Requerido |
 |-------|------|-------------|-----------|
-| `id` | Number | ID de la cuenta (null para crear nueva) | No |
+| `id` | Number | ID de la cuenta (para crear nueva: `null`, `0`, vacío o ausente). Si se informa debe ser un entero positivo (`leerEnteroPositivo`, F-43); un `id` no entero responde `400` y uno inexistente `404` (F-73) | No |
 | `nombre` | String | Nombre de la cuenta: obligatorio, texto bien formado (sin sustitutos UTF-16 sueltos) y máximo 50 puntos de código Unicode sobre el valor normalizado (`trim().toLowerCase()`, DC-31, F-44, F-69) | Sí |
-| `tipo` | String | Tipo de cuenta (corriente, ahorro, etc.) | Sí |
+| `tipo` | String | Tipo de cuenta: obligatorio, texto y uno de `TIPOS_CUENTA` (`corriente`, `ahorro`, `inversión`, `conjunta`, `efectivo`, `tja crédito`, `otros`), sin distinguir mayúsculas; la lista coincide con el `ENUM` vivo de `cuentas.tipo` (F-74) | Sí |
 | `iban` | String | Código IBAN de la cuenta. Opcional (`undefined`, `null`, vacío o solo espacios se guardan como `NULL`, F-06); si se informa debe ser `string`, texto bien formado y máximo 34 puntos de código Unicode sobre el valor recortado (F-69). Un IBAN repetido responde 409 con un mensaje que indica la cuenta que ya lo tiene | No |
-| `saldo_actual` | Number | Saldo actual de la cuenta | No |
-| `descripcion` | String | Descripción detallada de la cuenta | No |
-| `activa` | Number | Estado de la cuenta (1 activa, 0 inactiva) | No |
+| `saldo_actual` | Number o String | Saldo actual (`DECIMAL(12,2)`, ±9 999 999 999,99). Opcional y admite `null`; número finito o cadena decimal estándar (sin exponente); no rechaza más de dos decimales: MariaDB redondea al guardar, igual que en Ahorros (F-74) | No |
+| `descripcion` | String | Descripción detallada de la cuenta (columna `TEXT`). Opcional; si se informa debe ser texto bien formado (sin sustitutos UTF-16 sueltos); en edición `null`/ausente conserva el valor guardado (`COALESCE`) y `''` lo borra. El tope de 65 535 bytes UTF-8 queda pendiente en F-71 (F-74) | No |
+| `activa` | Number | Estado de la cuenta (`1` activa, `0` inactiva; también `'0'`/`'1'`). Opcional (`undefined` guarda `1`). **`null` no es válido** (F-74). La interfaz no edita `activa`: un valor nulo heredado no se podría reeditar desde la UI y habría que corregirlo en BD | No |
 
 Al crear una cuenta, el propietario (`propietario_id`) se toma del usuario autenticado (`req.user.id`); no se acepta desde el cuerpo de la petición.
+
+#### Validación en la ruta (F-73, F-74)
+
+`POST /api/cuentas` valida antes de consultar o escribir en la base, en este orden: `autorizar('cuentas', 'escritura')` → `leerEnteroPositivo(id, 'id')` si hay `id` → `validarCuenta({ nombre, iban, tipo, saldo_actual, activa, descripcion })` → `pushAccount`. Los rechazos de validación son `400` con el mensaje del campo y no abren conexión; `pushAccount` repite la validación como defensa en profundidad y comprueba la existencia con un `SELECT` previo (`404`).
+
+Mensajes: «El tipo de la cuenta es obligatorio.» / «El tipo de la cuenta debe ser texto.» / «El tipo de la cuenta debe ser uno de: corriente, ahorro, inversión, conjunta, efectivo, tja crédito, otros.»; «El saldo actual no es válido» / «El saldo actual supera el límite permitido.»; «El campo activa debe ser 0 o 1.»; «La descripción de la cuenta debe ser texto.» / «La descripción de la cuenta contiene caracteres no válidos.»; «Cuenta con ID N no encontrada» (404). La lista de tipos se construye con `TIPOS_CUENTA.join(', ')`.
+
+**Contrato de F-74 y F-73** (medido antes y después sobre `conta_hogar_http_test`, 2026-12-22): la validación completa cambia el resultado en estos grupos respecto a F-69: (a) `tipo` `undefined`/`null`/`''`/`'invalido'`/`' corriente'` (500→400) y `tipo` fuera de la lista canónica como `'corriente '`, `'inversion'`, `5` o `true` (201→400), conservando `'CORRIENTE'`, `'Corriente'`, `'INVERSIÓN'` y `'TJA CRÉDITO'` (201); (b) `saldo_actual` no decimal, booleano o con exponente en cadena (`true`, `false`, `'1e3'`, `'1e-7'`, `'1,5'`, `'abc'`, `''`, `[]`, `{}`) `201`/`500`→`400`, y fuera de rango `9999999999.995`, `10000000000`, `99999999999.99`, `1e21` (500→400); se conservan `12.345`→`12.35`, `0.005`→`0.01`, `null` y el número `1e-7`→`0.00`; (c) `activa` `null`, booleanos, `2`, `-1` y `0.5` (201→400) y `'abc'` (500→400), conservando `0`/`1`/`'0'`/`'1'`/ausente; (d) `descripcion` no texto (`0`, `false`, `12345`, `{a:1}`, `[1]`) y sustitutos UTF-16 sueltos (`'ok\ud83d'`, 201 con `U+FFFD`→400), conservando `null`, `''`, texto y los textos de hasta 65 535 bytes; 65 536 bytes sigue en 500 hasta F-71; (e) `id` no entero (`'abc'`, `1.5`, `-1`, `true`, `'007'`, `'00N'`, `'+7'`) `201`→`400` con el mensaje del parámetro, y `id` inexistente con datos válidos `201`→`404`; con datos inválidos responde `400` (la validación precede a la existencia) y un `id` inexistente con un IBAN ajeno responde `404` (antes `201`); se conservan `401`/`403` de `autorizar` y el `409 IBAN_DUPLICADO`; (f) si un `id` existente se edita omitiendo `saldo_actual` o `activa`, se conserva el comportamiento actual (valores por defecto `0.00` y `1`), registrado como F-77.
 
 ### Eliminar cuentas (DELETE /api/cuentas)
 
@@ -51,7 +59,7 @@ Devuelve un array con los tipos de cuentas definidos en el esquema de la base de
 
 Las rutas usan la utilidad común `backend/src/utils/errorDeNegocio.mjs` (F-47):
 
-1. **Error de negocio** (`ErrorDeNegocio` o una clase heredada): se devuelve su mensaje con el código HTTP que lleva (400, 404 o 409). El IBAN duplicado responde **409** con el mensaje «El IBAN … ya está asignado a la cuenta «…»» y `codigo: "IBAN_DUPLICADO"`.
+1. **Error de negocio** (`ErrorDeNegocio` o una clase heredada): se devuelve su mensaje con el código HTTP que lleva (400, 404 o 409). El IBAN duplicado responde **409** con el mensaje «El IBAN … ya está asignado a la cuenta «…»» y `codigo: "IBAN_DUPLICADO"`; un `id` inexistente responde **404** «Cuenta con ID N no encontrada» (F-73); los campos inválidos responden **400** con el mensaje del campo (F-74).
 2. **Error técnico**: se responde **500** con un texto genérico («No se pudieron obtener las cuentas.», «No se pudieron obtener los tipos.», «No se pudo guardar la cuenta.», «No se pudieron eliminar las cuentas.»), sin detalle interno ni traza. El detalle saneado queda en el log del servidor con el contexto de la operación (`cuentas - GET`, `cuentas - GET tipos`, `cuentas - POST`, …; F-60, DC-09). Las dos lecturas usan la utilidad común desde F-60; antes respondían 500 con texto propio.
 
 ## Dependencias

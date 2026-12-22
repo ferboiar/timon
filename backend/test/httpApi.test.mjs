@@ -2244,6 +2244,341 @@ test('POST /api/cuentas valida longitud normalizada, Unicode, tipo estricto y su
     }
 });
 
+test('esquema de cuentas: ENUM de tipo, DECIMAL(12,2) de saldo_actual, activa y descripcion coinciden con las constantes (F-74)', async () => {
+    const valCuentas = await import('../src/utils/validacionCuentas.mjs');
+
+    const [cols] = await banco.db.query(
+        "SELECT COLUMN_NAME, COLUMN_TYPE, DATA_TYPE, NUMERIC_PRECISION, NUMERIC_SCALE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cuentas' AND COLUMN_NAME IN ('tipo','saldo_actual','activa','descripcion')"
+    );
+    const porNombre = Object.fromEntries(cols.map((c) => [c.COLUMN_NAME, c]));
+
+    const enumVivo = 'enum(' + valCuentas.TIPOS_CUENTA.map((t) => `'${t}'`).join(',') + ')';
+    assert.equal(porNombre.tipo.COLUMN_TYPE, enumVivo, 'TIPOS_CUENTA debe coincidir con el ENUM vivo de cuentas.tipo');
+
+    const tipos = await peticion('GET', '/api/cuentas/tipos', { token: banco.tokens.admin });
+    assert.equal(tipos.estado, 200, JSON.stringify(tipos));
+    assert.deepEqual(tipos.cuerpo, valCuentas.TIPOS_CUENTA, 'TIPOS_CUENTA debe coincidir con GET /api/cuentas/tipos');
+
+    assert.equal(porNombre.saldo_actual.DATA_TYPE, 'decimal');
+    assert.equal(Number(porNombre.saldo_actual.NUMERIC_PRECISION), 12);
+    assert.equal(Number(porNombre.saldo_actual.NUMERIC_SCALE), 2);
+    const maximoEsperado = Number('9'.repeat(12 - 2) + '.' + '9'.repeat(2));
+    assert.equal(valCuentas.IMPORTE_MAXIMO_CUENTA, maximoEsperado, 'IMPORTE_MAXIMO_CUENTA debe derivar de DECIMAL(12,2)');
+
+    assert.equal(porNombre.activa.DATA_TYPE, 'tinyint');
+    assert.equal(porNombre.descripcion.DATA_TYPE, 'text');
+});
+
+test('POST /api/cuentas valida tipo, saldo_actual, activa y descripcion en alta sin escribir en los rechazos (F-74)', async () => {
+    const valCuentas = await import('../src/utils/validacionCuentas.mjs');
+    const sufijo = String(Date.now()).slice(-6);
+    const prefijo = 'http_f74_' + sufijo + '_';
+    const mensajeTipo = 'El tipo de la cuenta debe ser uno de: ' + valCuentas.TIPOS_CUENTA.join(', ') + '.';
+    let n = 0;
+    const base = () => ({ nombre: prefijo + n++, tipo: 'corriente', iban: null, saldo_actual: 0, descripcion: '', activa: 1 });
+    const contar = async () => Number((await banco.db.query('SELECT COUNT(*) AS n FROM cuentas'))[0][0].n);
+
+    const casosInvalidos = [
+        ['tipo', undefined, 'El tipo de la cuenta es obligatorio.'],
+        ['tipo', null, 'El tipo de la cuenta es obligatorio.'],
+        ['tipo', '', 'El tipo de la cuenta es obligatorio.'],
+        ['tipo', 5, 'El tipo de la cuenta debe ser texto.'],
+        ['tipo', true, 'El tipo de la cuenta debe ser texto.'],
+        ['tipo', 'invalido', mensajeTipo],
+        ['tipo', 'corriente ', mensajeTipo],
+        ['tipo', 'inversion', mensajeTipo],
+        ['saldo_actual', 'abc', 'El saldo actual no es válido'],
+        ['saldo_actual', '', 'El saldo actual no es válido'],
+        ['saldo_actual', '1,5', 'El saldo actual no es válido'],
+        ['saldo_actual', '1e3', 'El saldo actual no es válido'],
+        ['saldo_actual', '1e-7', 'El saldo actual no es válido'],
+        ['saldo_actual', true, 'El saldo actual no es válido'],
+        ['saldo_actual', [], 'El saldo actual no es válido'],
+        ['saldo_actual', 9999999999.995, 'El saldo actual supera el límite permitido.'],
+        ['saldo_actual', 10000000000, 'El saldo actual supera el límite permitido.'],
+        ['saldo_actual', 99999999999.99, 'El saldo actual supera el límite permitido.'],
+        ['activa', null, 'El campo activa debe ser 0 o 1.'],
+        ['activa', true, 'El campo activa debe ser 0 o 1.'],
+        ['activa', false, 'El campo activa debe ser 0 o 1.'],
+        ['activa', 2, 'El campo activa debe ser 0 o 1.'],
+        ['activa', -1, 'El campo activa debe ser 0 o 1.'],
+        ['activa', 0.5, 'El campo activa debe ser 0 o 1.'],
+        ['activa', 'abc', 'El campo activa debe ser 0 o 1.'],
+        ['descripcion', 0, 'La descripción de la cuenta debe ser texto.'],
+        ['descripcion', 12345, 'La descripción de la cuenta debe ser texto.'],
+        ['descripcion', { a: 1 }, 'La descripción de la cuenta debe ser texto.'],
+        ['descripcion', [1], 'La descripción de la cuenta debe ser texto.'],
+        ['descripcion', 'ok\ud83d', 'La descripción de la cuenta contiene caracteres no válidos.'],
+        ['descripcion', '\ud83d', 'La descripción de la cuenta contiene caracteres no válidos.']
+    ];
+
+    try {
+        for (const [campo, valor, mensaje] of casosInvalidos) {
+            const cuerpo = base();
+            if (valor === undefined) delete cuerpo[campo];
+            else cuerpo[campo] = valor;
+            const antes = await contar();
+            const resp = await peticion('POST', '/api/cuentas', { token: banco.tokens.admin, cuerpo });
+            const despues = await contar();
+            assert.equal(resp.estado, 400, JSON.stringify({ campo, valor, resp }));
+            assert.equal(resp.cuerpo?.error, mensaje, JSON.stringify({ campo, valor, resp }));
+            assert.equal(despues, antes, `${campo}=${String(valor)} no debe escribir filas`);
+        }
+
+        const legitimos = [
+            ['tipo', 'CORRIENTE', 'corriente'],
+            ['tipo', 'ahorro', 'ahorro'],
+            ['saldo_actual', '25.50', 25.5],
+            ['saldo_actual', 12.345, 12.35],
+            ['saldo_actual', 0.005, 0.01],
+            ['saldo_actual', -50, -50],
+            ['saldo_actual', 9999999999.99, 9999999999.99],
+            ['saldo_actual', null, null],
+            ['saldo_actual', '0.0000001', 0],
+            ['activa', 0, 0],
+            ['activa', '1', 1],
+            ['descripcion', '', ''],
+            ['descripcion', null, null],
+            ['descripcion', 'İ 😀', 'İ 😀'],
+            ['descripcion', 'ok\uFFFD', 'ok\uFFFD']
+        ];
+        const nombresLegit = [];
+        for (const [campo, valor, esperado] of legitimos) {
+            const cuerpo = base();
+            cuerpo[campo] = valor;
+            const resp = await peticion('POST', '/api/cuentas', { token: banco.tokens.admin, cuerpo });
+            assert.equal(resp.estado, 201, JSON.stringify({ campo, valor, resp }));
+            nombresLegit.push({ nombre: cuerpo.nombre, campo, esperado });
+        }
+        const filasLegit = (await banco.db.query('SELECT nombre, tipo, saldo_actual, activa, descripcion FROM cuentas WHERE nombre LIKE ?', [prefijo + '%']))[0];
+        for (const { nombre, campo, esperado } of nombresLegit) {
+            const fila = filasLegit.find((f) => f.nombre === nombre);
+            assert.ok(fila, 'debe existir ' + nombre);
+            if (campo === 'saldo_actual') {
+                if (esperado === null) assert.equal(fila.saldo_actual, null);
+                else assert.equal(Number(fila.saldo_actual), esperado);
+            } else if (campo === 'tipo') assert.equal(fila.tipo, esperado);
+            else if (campo === 'activa') assert.equal(fila.activa, esperado);
+            else assert.equal(fila.descripcion, esperado);
+        }
+    } finally {
+        await banco.db.query('DELETE FROM cuentas WHERE nombre LIKE ?', [prefijo + '%']);
+    }
+});
+
+test('POST /api/cuentas valida los campos al editar sin modificar la fila en los rechazos (F-74)', async () => {
+    const sufijo = String(Date.now()).slice(-6);
+    const prefijo = 'http_f74e_' + sufijo + '_';
+    const nombre = prefijo + 'base';
+
+    try {
+        const alta = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre, tipo: 'corriente', iban: null, saldo_actual: 25, descripcion: 'inicial', activa: 1 }
+        });
+        assert.equal(alta.estado, 201, JSON.stringify(alta));
+        const id = ((await peticion('GET', '/api/cuentas', { token: banco.tokens.admin })).cuerpo ?? []).find((c) => c.nombre === nombre)?.id;
+        assert.ok(id, 'la cuenta de edición debe existir');
+        const leer = async () => (await banco.db.query('SELECT tipo, saldo_actual, activa, descripcion, modificado_por FROM cuentas WHERE id = ?', [id]))[0][0];
+        const antes = await leer();
+
+        for (const [campo, valor, mensaje] of [
+            ['tipo', 'invalido', 'El tipo de la cuenta debe ser uno de: corriente, ahorro, inversión, conjunta, efectivo, tja crédito, otros.'],
+            ['saldo_actual', 'abc', 'El saldo actual no es válido'],
+            ['activa', 2, 'El campo activa debe ser 0 o 1.'],
+            ['activa', null, 'El campo activa debe ser 0 o 1.'],
+            ['descripcion', 12345, 'La descripción de la cuenta debe ser texto.'],
+            ['descripcion', 'ok\ud83d', 'La descripción de la cuenta contiene caracteres no válidos.']
+        ]) {
+            const cuerpo = { id, nombre, tipo: 'corriente', iban: null, saldo_actual: 25, descripcion: 'inicial', activa: 1, [campo]: valor };
+            const resp = await peticion('POST', '/api/cuentas', { token: banco.tokens.admin, cuerpo });
+            assert.equal(resp.estado, 400, JSON.stringify({ campo, valor, resp }));
+            assert.equal(resp.cuerpo?.error, mensaje, JSON.stringify({ campo, valor, resp }));
+            assert.deepEqual(await leer(), antes, `un rechazo de ${campo} no debe modificar la fila`);
+        }
+
+        // Edición legítima con el saldo como cadena (lo que devuelve GET) y el nombre capitalizado
+        const valida = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id, nombre: '  ' + nombre.toUpperCase() + '  ', tipo: 'ahorro', iban: null, saldo_actual: '30.50', descripcion: '', activa: 0 }
+        });
+        assert.equal(valida.estado, 201, JSON.stringify(valida));
+        let fila = await leer();
+        assert.equal(fila.tipo, 'ahorro');
+        assert.equal(Number(fila.saldo_actual), 30.5);
+        assert.equal(fila.activa, 0);
+        assert.equal(fila.descripcion, '');
+        assert.equal((await banco.db.query('SELECT nombre FROM cuentas WHERE id = ?', [id]))[0][0].nombre, nombre);
+
+        // Edición sin cambios: 201 (mysql2 usa FOUND_ROWS por defecto, affectedRows cuenta filas encontradas)
+        const sinCambios = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id, nombre, tipo: 'ahorro', iban: null, saldo_actual: '30.50', descripcion: '', activa: 0 }
+        });
+        assert.equal(sinCambios.estado, 201, JSON.stringify(sinCambios));
+
+        // Campos omitidos en edición: comportamiento actual conservado (saldo 0.00, activa 1; registrado como hallazgo)
+        const omitidos = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id, nombre, tipo: 'ahorro', iban: null }
+        });
+        assert.equal(omitidos.estado, 201, JSON.stringify(omitidos));
+        fila = await leer();
+        assert.equal(Number(fila.saldo_actual), 0);
+        assert.equal(fila.activa, 1);
+        assert.equal(fila.descripcion, '');
+    } finally {
+        await banco.db.query('DELETE FROM cuentas WHERE nombre LIKE ?', [prefijo + '%']);
+    }
+});
+
+test('POST /api/cuentas responde 404 ante un id inexistente, valida antes de la existencia y exige id entero (F-73)', async () => {
+    const sufijo = String(Date.now()).slice(-6);
+    const prefijo = 'http_f73_' + sufijo + '_';
+    const contar = async () => Number((await banco.db.query('SELECT COUNT(*) AS n FROM cuentas'))[0][0].n);
+
+    try {
+        // 1. id inexistente con datos válidos: 404, sin escribir
+        const antes = await contar();
+        const noExiste = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, nombre: prefijo + 'noexiste', tipo: 'corriente', iban: null, saldo_actual: 0, activa: 1 }
+        });
+        assert.equal(noExiste.estado, 404, JSON.stringify(noExiste));
+        assert.equal(noExiste.cuerpo?.error, 'Cuenta con ID 999999 no encontrada');
+        assert.equal(await contar(), antes, 'un id inexistente no debe escribir filas');
+        assert.equal((await banco.db.query('SELECT COUNT(*) AS n FROM cuentas WHERE nombre = ?', [prefijo + 'noexiste']))[0][0].n, 0);
+
+        // 2. La validación va antes que la existencia: 400 con el mensaje del campo
+        const invalidTipo = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, nombre: prefijo + 'inv', tipo: 'invalido', iban: null, saldo_actual: 0, activa: 1 }
+        });
+        assert.equal(invalidTipo.estado, 400, JSON.stringify(invalidTipo));
+        assert.match(String(invalidTipo.cuerpo?.error), /^El tipo de la cuenta debe ser uno de:/);
+        const invalidNombre = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, nombre: '', tipo: 'corriente', iban: null, saldo_actual: 0, activa: 1 }
+        });
+        assert.equal(invalidNombre.estado, 400, JSON.stringify(invalidNombre));
+
+        // 3. Rol sin permiso: 403 antes que 400 (autorizar primero)
+        const lector = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.reader,
+            cuerpo: { id: 999999, nombre: '', tipo: 'invalido' }
+        });
+        assert.equal(lector.estado, 403, JSON.stringify(lector));
+
+        // 4. id no entero: 400 del parámetro y sin escribir
+        for (const id of ['abc', 1.5, -1, true, '007', '00N', '+7']) {
+            const antesId = await contar();
+            const resp = await peticion('POST', '/api/cuentas', {
+                token: banco.tokens.admin,
+                cuerpo: { id, nombre: prefijo + 'nonentero', tipo: 'corriente', iban: null, saldo_actual: 0, activa: 1 }
+            });
+            assert.equal(resp.estado, 400, JSON.stringify({ id, resp }));
+            assert.equal(resp.cuerpo?.error, 'El parámetro id debe ser un número entero positivo');
+            assert.equal(await contar(), antesId, `id=${String(id)} no debe escribir filas`);
+        }
+
+        // 5. id existente (también en texto): edita; con IBAN de otra cuenta: 409
+        const altaA = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: prefijo + 'a', tipo: 'corriente', iban: 'ES33E2E' + sufijo + '0000', saldo_actual: 10, descripcion: 'a', activa: 1 }
+        });
+        const altaB = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre: prefijo + 'b', tipo: 'corriente', iban: null, saldo_actual: 10, descripcion: 'b', activa: 1 }
+        });
+        assert.equal(altaA.estado, 201, JSON.stringify(altaA));
+        assert.equal(altaB.estado, 201, JSON.stringify(altaB));
+        const lista = (await peticion('GET', '/api/cuentas', { token: banco.tokens.admin })).cuerpo ?? [];
+        const idB = lista.find((c) => c.nombre === prefijo + 'b')?.id;
+        assert.ok(idB, 'la cuenta B debe existir');
+        const editaTexto = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id: String(idB), nombre: prefijo + 'b', tipo: 'ahorro', iban: null, saldo_actual: 12, descripcion: 'b', activa: 1 }
+        });
+        assert.equal(editaTexto.estado, 201, JSON.stringify(editaTexto));
+        const ibanDup = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id: idB, nombre: prefijo + 'b', tipo: 'ahorro', iban: 'ES33E2E' + sufijo + '0000', saldo_actual: 12, descripcion: 'b', activa: 1 }
+        });
+        assert.equal(ibanDup.estado, 409, JSON.stringify(ibanDup));
+        assert.equal(ibanDup.cuerpo?.codigo, 'IBAN_DUPLICADO');
+
+        // 6. id inexistente + IBAN de otra cuenta: 404 (la existencia va antes del UPDATE y del 409)
+        const ibanDupNoExiste = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id: 999999, nombre: prefijo + 'x', tipo: 'corriente', iban: 'ES33E2E' + sufijo + '0000', saldo_actual: 0, activa: 1 }
+        });
+        assert.equal(ibanDupNoExiste.estado, 404, JSON.stringify(ibanDupNoExiste));
+
+        // 7. id 0, null o ausente: alta (comportamiento actual)
+        const altas = [{ id: 0 }, { id: null }, {}];
+        for (let i = 0; i < altas.length; i++) {
+            const antesAlta = await contar();
+            const respAlta = await peticion('POST', '/api/cuentas', {
+                token: banco.tokens.admin,
+                cuerpo: { nombre: prefijo + 'alta' + i, tipo: 'corriente', iban: null, saldo_actual: 0, activa: 1, ...altas[i] }
+            });
+            assert.equal(respAlta.estado, 201, JSON.stringify(respAlta));
+            assert.equal(await contar(), antesAlta + 1);
+        }
+    } finally {
+        await banco.db.query('DELETE FROM cuentas WHERE nombre LIKE ?', [prefijo + '%']);
+    }
+});
+
+test('POST /api/cuentas responde 404 si la cuenta se borra entre la lectura y la escritura (F-73)', async () => {
+    const mysql = (await import('mysql2/promise')).default;
+    const sufijo = String(Date.now()).slice(-6);
+    const nombre = 'http_f73c_' + sufijo;
+    let c2;
+
+    try {
+        const alta = await peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { nombre, tipo: 'corriente', iban: null, saldo_actual: 5, descripcion: '', activa: 1 }
+        });
+        assert.equal(alta.estado, 201, JSON.stringify(alta));
+        const id = ((await peticion('GET', '/api/cuentas', { token: banco.tokens.admin })).cuerpo ?? []).find((c) => c.nombre === nombre)?.id;
+        assert.ok(id, 'la cuenta de la carrera debe existir');
+
+        c2 = await mysql.createConnection({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT), user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.DB_DATABASE });
+        await c2.beginTransaction();
+        await c2.query('SELECT id FROM cuentas WHERE id = ? FOR UPDATE', [id]);
+        const [[hilo]] = await c2.query('SELECT CONNECTION_ID() AS id');
+
+        const promesa = peticion('POST', '/api/cuentas', {
+            token: banco.tokens.admin,
+            cuerpo: { id, nombre, tipo: 'ahorro', iban: null, saldo_actual: 6, descripcion: '', activa: 1 }
+        });
+
+        // Espera (con tope) a que la petición haya lanzado su UPDATE y quede esperando el bloqueo de c2
+        let esperando = false;
+        for (let intento = 0; intento < 100 && !esperando; intento++) {
+            const [filas] = await c2.query("SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND ID <> ? AND INFO LIKE 'UPDATE cuentas SET%'", [hilo.id]);
+            esperando = Number(filas[0].n) > 0;
+            if (!esperando) await new Promise((resolver) => setTimeout(resolver, 50));
+        }
+
+        await c2.query('DELETE FROM cuentas WHERE id = ?', [id]);
+        await c2.commit();
+        const resp = await promesa;
+
+        assert.ok(esperando, 'la petición debía quedar esperando el bloqueo de la fila');
+        assert.equal(resp.estado, 404, JSON.stringify(resp));
+        assert.equal(resp.cuerpo?.error, 'Cuenta con ID ' + id + ' no encontrada');
+    } finally {
+        if (c2) {
+            await c2.rollback().catch(() => {});
+            await c2.end().catch(() => {});
+        }
+        await banco.db.query('DELETE FROM cuentas WHERE nombre LIKE ?', ['http_f73c_' + sufijo + '%']);
+    }
+});
+
 test('POST /api/recibos valida longitud normalizada, Unicode, tipo estricto y sustitutos sueltos en concepto (F-69)', async () => {
     const sufijo = String(Date.now()).slice(-6);
     const catNombre = 'http_f69_rec_cat_' + sufijo;
