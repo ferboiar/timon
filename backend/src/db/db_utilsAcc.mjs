@@ -60,8 +60,13 @@ async function errorIbanDuplicado(connection, iban) {
     return new ErrorDeNegocio(mensaje, 409, 'IBAN_DUPLICADO');
 }
 
+function errorCuentaNoEncontrada(id) {
+    console.log(`pushAccount - Rechazado: la cuenta con ID ${id} no existe`);
+    return new ErrorDeNegocio('Cuenta con ID ' + id + ' no encontrada', 404);
+}
+
 async function pushAccount(id, nombre, tipo, iban = null, saldo_actual = 0, descripcion = null, activa = 1, propietario_id, usuarioId = null) {
-    validarCuenta({ nombre, iban });
+    validarCuenta({ nombre, iban, tipo, saldo_actual, activa, descripcion });
     let connection;
     try {
         connection = await getConnection();
@@ -71,9 +76,12 @@ async function pushAccount(id, nombre, tipo, iban = null, saldo_actual = 0, desc
         const autorLog = usuarioId ?? 'sistema';
 
         if (id) {
+            // F-73: existencia antes de escribir (mismo patrón que Categorías, Ahorros y Anticipos)
+            const [existe] = await connection.execute('SELECT id FROM cuentas WHERE id = ?', [id]);
+            if (existe.length === 0) throw errorCuentaNoEncontrada(id);
             // Actualizar cuenta existente
             console.log(`pushAccount - Actualizando la cuenta ${id}: ${nombre} (${tipo}), IBAN: ${ibanLog}, autor ${autorLog}`);
-            await connection.execute('UPDATE cuentas SET nombre = ?, tipo = ?, iban = ?, saldo_actual = ?, descripcion = COALESCE(?, descripcion), activa = ?, modificado_por = ? WHERE id = ?', [
+            const [resultado] = await connection.execute('UPDATE cuentas SET nombre = ?, tipo = ?, iban = ?, saldo_actual = ?, descripcion = COALESCE(?, descripcion), activa = ?, modificado_por = ? WHERE id = ?', [
                 nombre,
                 tipo,
                 iban,
@@ -83,6 +91,9 @@ async function pushAccount(id, nombre, tipo, iban = null, saldo_actual = 0, desc
                 usuarioId,
                 id
             ]);
+            // Segunda barrera ante una baja concurrente entre el SELECT y el UPDATE: mysql2 activa
+            // FOUND_ROWS por defecto y affectedRows cuenta filas encontradas, no solo las cambiadas
+            if (resultado.affectedRows === 0) throw errorCuentaNoEncontrada(id);
         } else {
             // Insertar nueva cuenta
             if (!propietario_id) throw new ErrorDeNegocio('Falta el propietario para crear la cuenta');

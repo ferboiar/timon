@@ -13,7 +13,8 @@ import { deleteAccounts, getAccounts, getTipos, pushAccount } from '#backend/db/
 import { Router } from 'express';
 import { autorizar } from '#backend/middleware/auth.mjs';
 import { responderError } from '../utils/errorDeNegocio.mjs';
-import { leerListaEnterosPositivos } from '../utils/parametros.mjs';
+import { leerEnteroPositivo, leerListaEnterosPositivos } from '../utils/parametros.mjs';
+import { validarCuenta } from '../utils/validacionCuentas.mjs';
 
 const router = Router();
 
@@ -29,7 +30,10 @@ router.get('/', autorizar('cuentas', 'lectura'), async (req, res) => {
 router.post('/', autorizar('cuentas', 'escritura'), async (req, res) => {
     const { id, nombre, tipo, iban, saldo_actual, descripcion, activa } = req.body;
     try {
-        await pushAccount(id, nombre, tipo, iban, saldo_actual, descripcion, activa, req.user.id, req.user.id);
+        // F-43, F-74: se lee el id y se validan todos los campos antes de consultar o escribir en la base
+        const cuentaId = id ? leerEnteroPositivo(id, 'id') : null;
+        validarCuenta({ nombre, iban, tipo, saldo_actual, activa, descripcion });
+        await pushAccount(cuentaId, nombre, tipo, iban, saldo_actual, descripcion, activa, req.user.id, req.user.id);
         res.status(201).json({ message: 'Cuenta insertada o actualizada correctamente' });
     } catch (error) {
         if (error.codigo === 'IBAN_DUPLICADO') {

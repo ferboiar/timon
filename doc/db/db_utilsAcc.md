@@ -36,7 +36,7 @@ Este módulo contiene todas las funciones de acceso a la base de datos relaciona
 | Función | Descripción |
 |---------|-------------|
 | `getAccounts()` | Recupera todas las cuentas ordenadas alfabéticamente por nombre |
-| `pushAccount(id, nombre, tipo, ..., usuarioId)` | Crea o actualiza una cuenta con todos sus atributos. Guarda el nombre sin espacios sobrantes y en minúsculas (DC-31, F-44) y el IBAN vacío como NULL (F-06). El último parámetro, `usuarioId`, se guarda en `modificado_por` en el alta y en la edición (F-53) |
+| `pushAccount(id, nombre, tipo, ..., usuarioId)` | Crea o actualiza una cuenta con todos sus atributos. Guarda el nombre sin espacios sobrantes y en minúsculas (DC-31, F-44) y el IBAN vacío como NULL (F-06). Valida todos los campos (F-69, F-74) y, si hay `id`, comprueba que la cuenta existe antes del `UPDATE` (`404`, F-73). El último parámetro, `usuarioId`, se guarda en `modificado_por` en el alta y en la edición (F-53) |
 | `deleteAccounts(accounts)` | Elimina una o más cuentas especificadas por sus IDs |
 | `getTipos()` | Obtiene los tipos de cuenta definidos en el esquema |
 
@@ -54,9 +54,10 @@ Las cuentas pueden marcarse como activas o inactivas, permitiendo a los usuarios
 
 ## Validaciones y Manejo de Errores
 
-- `pushAccount` valida `nombre` e `iban` con `validarCuenta` (`backend/src/utils/validacionCuentas.mjs`) **antes de abrir conexión** (`getConnection()`), lanzando `ErrorDeNegocio` (`400`) si falta `nombre`, si alguno no es texto o contiene sustitutos UTF-16 sueltos, o si superan `50` / `34` puntos de código Unicode medidos sobre el valor exacto que se persiste (`F-69`, `DC-91`).
+- `pushAccount` valida todos los campos con `validarCuenta` (`backend/src/utils/validacionCuentas.mjs`) **antes de abrir conexión** (`getConnection()`): `nombre` e `iban` (F-69: obligatorio el nombre y opcional el IBAN, texto estricto, bien formado y 50/34 puntos de código Unicode sobre el valor que se persiste, DC-91) y `tipo`, `saldo_actual`, `activa` y `descripcion` (F-74: tipo en el `ENUM`, saldo decimal `DECIMAL(12,2)` con `null` admitido y redondeo de MariaDB, activa `0`/`1` sin `null`, descripción de texto bien formado sin sustitutos sueltos). Lanza `ErrorDeNegocio` `400` con el mensaje del campo; la ruta repite la misma validación antes de llamar a `pushAccount` (defensa en profundidad y 0 conexiones en los rechazos HTTP).
+- Existencia antes de editar (F-73): si hay `id`, `pushAccount` ejecuta `SELECT id FROM cuentas WHERE id = ?` y responde `404` «Cuenta con ID N no encontrada» (traza `pushAccount - Rechazado: la cuenta con ID … no existe`). Tras el `UPDATE` exige `affectedRows !== 0` como segunda barrera ante una baja concurrente; `mysql2` activa `FOUND_ROWS` por defecto, así que `affectedRows` cuenta filas encontradas aunque los valores no cambien (una edición sin cambios responde `201`, cubierto por `httpApi.test.mjs`).
 - Detección de IBAN duplicado mediante el índice único (`409 IBAN_DUPLICADO`)
-- La validación completa de `tipo`, `saldo_actual`, `activa` y `descripcion` en ruta queda pendiente en `F-74` (y `TEXT` / mal formados de `descripcion` en `F-71`)
+- Límites y pendientes: `cuentas.descripcion` (`TEXT`) rechaza ya los sustitutos UTF-16 sueltos (F-74); el tope de 65 535 bytes UTF-8 queda en `F-71`. En edición, omitir `saldo_actual` guarda `0.00` y omitir `activa` guarda `1` (valores por defecto de la función), registrado como `F-77` y sin cambiar en F-74.
 - Captura y reporte detallado de errores para facilitar la depuración
 - Mensajes específicos para cada tipo de error en las operaciones de base de datos
 
@@ -73,6 +74,7 @@ Cada operación deja trazas en el log del backend con el formato «módulo - acc
 |-------|--------|
 | `pushAccount - Nueva cuenta: … IBAN: …` | Al crear una cuenta; «sin IBAN» si no tiene |
 | `pushAccount - Actualizando la cuenta …` | Al editar una cuenta |
+| `pushAccount - Rechazado: la cuenta con ID … no existe` | Al intentar editar una cuenta inexistente (404, F-73) |
 | `pushAccount - IBAN normalizado: "" -> null` | Cuando el IBAN llega vacío o con espacios |
 | `pushAccount - Nombre normalizado a minúsculas: …` | Cuando el nombre llega con mayúsculas o espacios; se guarda en minúsculas y sin espacios sobrantes (F-44, DC-31) |
 | `Error: Entrada duplicada para IBAN: …` | Cuando el IBAN ya existe |

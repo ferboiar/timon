@@ -261,6 +261,31 @@ describe('F-42, F-43: validación antes de la base', () => {
         assert.ok(idxVal !== -1 && idxConn !== -1 && idxVal < idxConn, 'validarCuenta debe ejecutarse antes de getConnection en pushAccount');
     });
 
+    test('cuentas.mjs lee el id y valida todos los campos en la ruta antes de pushAccount (F-73, F-74)', () => {
+        const texto = leerRuta('cuentas');
+        const inicio = texto.indexOf("router.post('/'");
+        const fin = texto.indexOf('router.delete(', inicio);
+        const tramo = texto.slice(inicio, fin);
+        const idxAutorizar = tramo.indexOf('autorizar(');
+        const idxId = tramo.indexOf('leerEnteroPositivo(');
+        const idxValidar = tramo.indexOf('validarCuenta(');
+        const idxPush = tramo.indexOf('pushAccount(');
+        assert.ok(idxAutorizar !== -1 && idxId !== -1 && idxValidar !== -1 && idxPush !== -1, 'faltan llamadas en el POST de cuentas');
+        assert.ok(idxAutorizar < idxId && idxId < idxValidar && idxValidar < idxPush, 'orden: autorizar -> leerEnteroPositivo -> validarCuenta -> pushAccount');
+        assert.match(tramo, /validarCuenta\(\{\s*nombre,\s*iban,\s*tipo,\s*saldo_actual,\s*activa,\s*descripcion\s*\}\)/);
+    });
+
+    test('db_utilsAcc comprueba la existencia con SELECT previo y responde 404 antes del UPDATE (F-73)', () => {
+        const texto = leer('backend/src/db/db_utilsAcc.mjs');
+        const inicio = texto.indexOf('async function pushAccount');
+        const tramo = texto.slice(inicio);
+        const idxSelect = tramo.indexOf('SELECT id FROM cuentas WHERE id = ?');
+        const idxUpdate = tramo.indexOf('UPDATE cuentas SET');
+        assert.ok(idxSelect !== -1 && idxUpdate !== -1 && idxSelect < idxUpdate, 'el SELECT de existencia debe ir antes del UPDATE');
+        assert.match(texto, /ErrorDeNegocio\('Cuenta con ID ' \+ id \+ ' no encontrada', 404\)/);
+        assert.match(tramo, /validarCuenta\(\{\s*nombre,\s*iban,\s*tipo,\s*saldo_actual,\s*activa,\s*descripcion\s*\}\)/);
+    });
+
     test('db_utils valida concepto al inicio de pushRecibo antes de faltantes, getValidValues y getConnection (F-69)', () => {
         const texto = leer('backend/src/db/db_utils.mjs');
         const cuerpo = texto
