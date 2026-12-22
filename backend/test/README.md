@@ -144,3 +144,7 @@ Excepciones (DC-82 y DC-90):
 - Los tests cuyo objeto es verificar el esquema desde cero o la transición desde un esquema anterior (`fase0`, `migracionEstadoRechazado`, `migracionTrazabilidadFilas`, `privacidadRegistros`) y los de bases transitorias de volcado/restauración (`mantenimientoEsquema`, `mantenimientoVolcado`) recrean y borran su base en cada pasada. Todos los que usan `ejecutarMigracion()` importan la copia única de `scripts/basePruebas.mjs`.
 
 Las bases conservadas quedan en el servidor de pruebas tras cada ejecución (es lo esperado); dos ejecuciones simultáneas sobre el mismo fichero se pisan entre sí.
+
+## Scripts desechables con el pool (D-58)
+
+Los scripts desechables que abren el pool con `backend/src/db/db_connection.mjs` deben terminar con `process.exit(0)` después de `await closePool()`. En un caso anterior un script largo no cerró solo y la causa no se demostró.
