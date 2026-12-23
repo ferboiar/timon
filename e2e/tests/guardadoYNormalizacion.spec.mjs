@@ -10,6 +10,10 @@
  * - `Savings.vue`: `saveSaving` compara `snapshotSaving(saving)` con `savingOriginal` y, sin cambios,
  *   avisa con «No se ha cambiado nada.» sin llamar al servicio (DC-30). El diálogo es
  *   `header="Detalle del ahorro"`, con `#concepto` y `#ahorrado`.
+ * - `Advances.vue`: `editAdvance` copia el anticipo sin normalizar `descripcion` y la plantilla
+ *   tolera `descripcion` `null` con `advance.descripcion?.length > 255` (F-79). `saveAdvance`
+ *   conserva DC-30 («No se ha cambiado nada.») y `COALESCE(?, descripcion)` conserva `NULL` en BD
+ *   cuando se edita otro campo (`#estado`). El diálogo es `header="Detalle del anticipo"`.
  * - `backend/src/db/db_utils.mjs` y `db_utilsSav.mjs`: `pushRecibo` y `pushSaving` guardan concepto
  *   con `trim().toLowerCase()` (F-44, DC-31). En Ahorros la pantalla capitaliza la inicial al mostrar
  *   (DC-31); Recibos la pinta tal cual llega.
@@ -23,7 +27,7 @@ import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
-import { abrirAhorros, abrirFila, abrirRecibos, fila, filas, filtrar, recargarAhorros, recargarRecibos, tarjeta } from './helpers/ui.mjs';
+import { abrirAhorros, abrirAnticipos, abrirFila, abrirRecibos, esperarListado, fila, filas, filtrar, recargarAhorros, recargarRecibos, tarjeta } from './helpers/ui.mjs';
 
 /** Estado del test en curso, para la limpieza segura de `afterEach`. */
 let estado = {};
@@ -425,5 +429,112 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
 
         await dialogo.getByRole('button', { name: 'Cancelar' }).click();
         await expect(dialogo).toBeHidden();
+    });
+});
+
+test.describe('Anticipos: edición con descripcion NULL (F-79)', () => {
+    test.beforeEach(async ({ paginaSesion: page }) => {
+        estado = { api: null, anio: null, recibo: null, ahorro: null, anticipo: null };
+        estado.api = await abrirAnticipos(page);
+    });
+
+    test.afterEach(async ({ paginaSesion: page }, testInfo) => {
+        if (testInfo.status !== testInfo.expectedStatus) {
+            await adjuntarDiagnostico(testInfo, page, 'fallo en la edición de Anticipos con descripcion NULL (F-79)');
+        }
+
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
+    });
+
+    test('editar un anticipo con descripcion NULL abre el diálogo sin error, respeta DC-30 y conserva NULL tras guardar (F-79)', async ({ paginaSesion: page }) => {
+        estado.anticipo = await nombre('e2e_f16_ant', LIMITES.anticipos);
+        registro.anticipo(estado.anticipo);
+        expect(estado.anticipo).toMatch(/^e2e_f16_ant_\d{8}_\d{6}$/);
+
+        const cuentas = await listadoApi(page, estado.api, '/api/cuentas');
+
+        if (cuentas.length === 0) throw new Error('La base no tiene cuentas con las que crear el anticipo de prueba.');
+
+        const alta = await peticionApi(page, estado.api, {
+            metodo: 'POST',
+            ruta: '/api/anticipos',
+            cuerpo: {
+                concepto: estado.anticipo,
+                importe_original: 100,
+                pago_sugerido: 0,
+                fecha_inicio: '2027-01-31',
+                fecha_fin_prevista: null,
+                estado: 'activo',
+                cuenta_origen_id: cuentas[0].id,
+                periodicidad: null
+            }
+        });
+
+        expect(alta.status).toBe(201);
+
+        const iniciales = await listadoApi(page, estado.api, '/api/anticipos');
+        const creado = iniciales.find((a) => String(a.concepto).toLowerCase() === estado.anticipo);
+
+        expect(creado).toBeTruthy();
+        expect(creado.descripcion).toBeNull();
+
+        await esperarListado(page, { recargar: true, patron: /\/api\/anticipos$/ });
+
+        const filaAnticipo = fila(page, estado.anticipo);
+
+        await expect(filaAnticipo).toBeVisible();
+
+        const erroresPagina = [];
+        const enError = (err) => erroresPagina.push(err.message);
+        const peticiones = [];
+        const observarGuardado = async (ruta) => {
+            const peticion = ruta.request();
+
+            if (peticion.method() === 'POST') peticiones.push(peticion.postDataJSON());
+
+            await ruta.continue();
+        };
+
+        page.on('pageerror', enError);
+        await page.route(/\/api\/anticipos$/, observarGuardado);
+
+        try {
+            const dialogo = await abrirFila(filaAnticipo, { page, titulo: 'Detalle del anticipo' });
+
+            expect(erroresPagina, 'no debe haber TypeError al abrir el diálogo').toEqual([]);
+            await expect(dialogo).toBeVisible();
+            await expect(dialogo.locator('#descripcion')).toHaveValue('');
+
+            // DC-30: guardar sin cambios no envía petición
+            await dialogo.getByRole('button', { name: 'Guardar' }).click();
+            await expect(page.getByText('No se ha cambiado nada.')).toBeVisible();
+            await expect(dialogo).toBeHidden();
+            expect(peticiones, 'guardar sin cambios no debe enviar petición').toHaveLength(0);
+
+            // Editar otro campo (#estado) debe guardar 201 y conservar descripcion NULL en BD
+            const dialogoEditar = await abrirFila(filaAnticipo, { page, titulo: 'Detalle del anticipo' });
+
+            await dialogoEditar.locator('#estado').click();
+            await page.getByRole('option', { name: 'Pausado' }).click();
+
+            const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/anticipos$/.test(r.url()));
+
+            await dialogoEditar.getByRole('button', { name: 'Guardar' }).click();
+            expect((await guardado).status()).toBe(201);
+            await expect(dialogoEditar).toBeHidden();
+            expect(erroresPagina).toEqual([]);
+            expect(peticiones).toHaveLength(1);
+            expect(peticiones[0].descripcion).toBeNull();
+
+            const actualizados = await listadoApi(page, estado.api, '/api/anticipos');
+            const actualizado = actualizados.find((a) => a.id === creado.id);
+
+            expect(actualizado).toBeTruthy();
+            expect(actualizado.descripcion).toBeNull();
+            expect(actualizado.estado).toBe('pausado');
+        } finally {
+            await page.unroute(/\/api\/anticipos$/, observarGuardado);
+            page.off('pageerror', enError);
+        }
     });
 });
