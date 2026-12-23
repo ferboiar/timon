@@ -12,7 +12,7 @@ Sustituye a `InputNumber` de PrimeVue por `<InputText type="text" inputmode="dec
 ## Gramática (`src/utils/importeFormato.js`, D6)
 
 - Vacío o solo espacios → `null`; signo `-` solo al inicio; acepta espacio/`€` al final para permitir reedición.
-- Enteros sin miles (`25`), con coma decimal opcional de 1 o 2 dígitos (`25,5`, `25,50`, `0,5`), coma final (`25,`), punto final (`25.` → `25`), coma inicial (`,5` → `0,50`) y grupos de miles exactos de 3 cifras (`1.000`, `12.345`, `1.234,56`).
+- Enteros sin miles (`25`), con coma decimal opcional de 1 o 2 dígitos (`25,5`, `25,50`, `0,5`), coma final (`25,`), punto final (`25.` → `25`), coma inicial (`,5` → `0,50`) y grupos de miles exactos de 3 cifras cuyo primer grupo no empieza por `0` (`1.000`, `12.345`, `1.234,56`; rechaza `0.500`, `00.500`, `01.000`).
 - Rechaza sin conversión ni recorte silencioso:
   - Punto decimal seguido de 1 o 2 dígitos (`25.5`, `25.50`, `1.0`, `.5`) → mensaje específico (`punto_decimal`).
   - Más de 2 decimales (`25,555`) → mensaje específico (`mas_de_dos_decimales`).
@@ -23,7 +23,7 @@ Sustituye a `InputNumber` de PrimeVue por `<InputText type="text" inputmode="dec
 
 1. **Al enfocar (`D1-A`):** si el campo no tiene error, pasa a formato editable sin `€` ni puntos de miles (`1234,56`) y selecciona el texto; si está inválido conserva exactamente lo tecleado.
 2. **Al teclear (`D-N`, `O1`):** `NumpadDecimal` con `key === '.'` se traduce a `,` mediante `preventDefault()`, `setRangeText(',')` y evento `input` nativo. Antes de la primera confirmación no se muestran errores en vivo; si el texto es válido se emite `update:modelValue` solo cuando cambia el número (preserva `DC-30` con cadenas `DECIMAL` de la API).
-3. **Al confirmar (`blur`, `Enter` o `confirmar()`):** valida gramática y límites `[min, max]` sin recortar ni clampar (`D-L`). Si es válido formatea a `1.234,56 €`; si es inválido conserva el texto, muestra el error en `<small role="alert">` con altura reservada (`min-h-5`, `0 px` de desplazamiento), marca `aria-invalid="true"` + `aria-describedby` y emite `update:invalid(true)` para bloquear `Guardar` (`D-B`). Una vez mostrado un error, cada `input` revalida para limpiarlo en el acto cuando el texto vuelve a ser válido.
+3. **Al confirmar (`blur`, `Enter` o `confirmar()`):** valida gramática y límites `[min, max]` sin recortar ni clampar (`D-L`). Si es válido formatea a `1.234,56 €`; si es inválido conserva el texto, muestra el error en `<small role="alert">` con altura reservada (`min-h-5`, `0 px` de desplazamiento), marca `aria-invalid="true"` + `aria-describedby` y emite `update:invalid(true)` para bloquear `Guardar` (`D-B`). Una vez mostrado un error, cada `input` revalida para limpiarlo en el acto cuando el texto vuelve a ser válido. Al desmontarse (`onBeforeUnmount`), si había error visible emite `update:invalid(false)` como defensa.
 
 ## Props y eventos
 

@@ -19,11 +19,11 @@ const FORMATEADOR_EUR = new Intl.NumberFormat('es-ES', {
 });
 
 const RE_ENTERO_SIN_MILES = /^(\d+)(?:,(\d{0,2}))?$/;
-const RE_ENTERO_CON_MILES = /^(\d{1,3}(?:\.\d{3})+)(?:,(\d{0,2}))?$/;
+const RE_ENTERO_CON_MILES = /^([1-9]\d{0,2}(?:\.\d{3})+)(?:,(\d{0,2}))?$/;
 const RE_ENTERO_PUNTO_FINAL = /^(\d+)\.$/;
 const RE_SOLO_DECIMAL = /^,(\d{1,2})$/;
 const RE_PUNTO_DECIMAL = /^\d*\.\d{1,2}$/;
-const RE_MAS_DE_DOS_DECIMALES = /^(?:\d+|\d{1,3}(?:\.\d{3})+)?,\d{3,}$/;
+const RE_MAS_DE_DOS_DECIMALES = /^(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+)?,\d{3,}$/;
 
 function normalizarCero(numero) {
     return Object.is(numero, -0) || numero === 0 ? 0 : numero;

@@ -145,12 +145,13 @@ test.describe('Importes es-ES: gramática, validación al confirmar, O1, O5 y D1
             await expect(guardar).toBeDisabled();
             expect(peticiones).toHaveLength(0);
 
-            // Otros inválidos al confirmar con Tab conservan su texto exacto
+            // Otros inválidos al confirmar con Tab conservan su texto exacto (incl. 0.500 por cero inicial en miles)
             for (const [entrada, fragmento] of [
                 ['25.50', TEXTO_PUNTO],
                 ['1.0', TEXTO_PUNTO],
                 ['.5', TEXTO_PUNTO],
                 ['25,555', '2 decimales'],
+                ['0.500', 'válido'],
                 ['1,234.56', 'válido']
             ]) {
                 await limpiarCampo(saldo);
@@ -616,5 +617,133 @@ test.describe('NumpadDecimal, guardado 201 en las 4 vistas y DC-30 con cadenas D
         } finally {
             await page.unroute(/\/api\/(anticipos|recibos)$/, contarPosts);
         }
+    });
+
+    test('Objeción 2: cerrar un diálogo con error (Cancelar/Escape) no deja Guardar bloqueado al reabrir en Cuentas y Ahorros', async ({ paginaSesion: page }) => {
+        const cta = await nombre('e2e_cuenta', LIMITES.cuentas);
+        const aho = await nombre('e2e_f44_aho', LIMITES.ahorros);
+        registro.cuenta(cta);
+        registro.ahorro(aho);
+
+        expect((await peticionApi(page, estado.api, { metodo: 'POST', ruta: '/api/cuentas', cuerpo: { nombre: cta, tipo: 'corriente', iban: null, saldo_actual: 50, descripcion: '', activa: 1 } })).status).toBe(201);
+        const rAho = await peticionApi(page, estado.api, {
+            metodo: 'POST',
+            ruta: '/api/ahorros',
+            cuerpo: { concepto: aho, descripcion: null, ahorrado: 50, fecha_objetivo: null, periodicidad: null, importe_periodico: 10, activo: 1, es_privado: 0 }
+        });
+        expect(rAho.status).toBe(201);
+
+        // Cuentas: error -> Cancelar -> reabrir alta y edición válidos
+        await abrirCuentas(page);
+        await page.getByRole('button', { name: 'Nueva' }).click();
+        const dlgCta = page.getByRole('dialog', { name: 'Detalle de la cuenta' });
+        await limpiarCampo(dlgCta.locator('#saldo_actual'));
+        await dlgCta.locator('#saldo_actual').pressSequentially('25.5');
+        await dlgCta.locator('#saldo_actual').press('Tab');
+        await expect(dlgCta.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+        await dlgCta.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(dlgCta).toBeHidden();
+
+        await page.getByRole('button', { name: 'Nueva' }).click();
+        await dlgCta.locator('#nombre').fill('e2e_cta_limpia');
+        await dlgCta.locator('#tipo').click();
+        await page.getByRole('option', { name: 'Corriente' }).click();
+        await expect(dlgCta.getByRole('alert')).toHaveCount(0);
+        await expect(dlgCta.getByRole('button', { name: 'Guardar' })).toBeEnabled();
+        await dlgCta.getByRole('button', { name: 'Cancelar' }).click();
+
+        const dlgCtaEd = await abrirFila(filaCuenta(page, cta), { page, titulo: 'Detalle de la cuenta' });
+        await expect(dlgCtaEd.getByRole('alert')).toHaveCount(0);
+        await expect(dlgCtaEd.getByRole('button', { name: 'Guardar' })).toBeEnabled();
+        await dlgCtaEd.getByRole('button', { name: 'Cancelar' }).click();
+
+        // Ahorros: error -> Escape -> reabrir alta y edición válidos
+        await abrirAhorros(page);
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        const dlgAho = page.getByRole('dialog', { name: 'Detalle del ahorro' });
+        await limpiarCampo(dlgAho.locator('#ahorrado'));
+        await dlgAho.locator('#ahorrado').pressSequentially('25.5');
+        await dlgAho.locator('#ahorrado').press('Tab');
+        await expect(dlgAho.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+        await page.keyboard.press('Escape');
+        await expect(dlgAho).toBeHidden();
+
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        await dlgAho.locator('#concepto').fill('e2e_aho_limpio');
+        await expect(dlgAho.getByRole('alert')).toHaveCount(0);
+        await expect(dlgAho.getByRole('button', { name: 'Guardar' })).toBeEnabled();
+        await dlgAho.getByRole('button', { name: 'Cancelar' }).click();
+
+        const dlgAhoEd = await abrirFila(filaUi(page, aho), { page, titulo: 'Detalle del ahorro' });
+        await expect(dlgAhoEd.getByRole('alert')).toHaveCount(0);
+        await expect(dlgAhoEd.getByRole('button', { name: 'Guardar' })).toBeEnabled();
+        await dlgAhoEd.getByRole('button', { name: 'Cancelar' }).click();
+    });
+
+    test('Objeción 2: cerrar un diálogo con error (Cancelar/Escape) no deja Guardar bloqueado al reabrir en Anticipos y Recibos', async ({ paginaSesion: page }) => {
+        const cta = await nombre('e2e_cuenta', LIMITES.cuentas);
+        const ant = await nombre('e2e_f16_ant', LIMITES.anticipos);
+        registro.cuenta(cta);
+        registro.anticipo(ant);
+
+        expect((await peticionApi(page, estado.api, { metodo: 'POST', ruta: '/api/cuentas', cuerpo: { nombre: cta, tipo: 'corriente', iban: null, saldo_actual: 50, descripcion: '', activa: 1 } })).status).toBe(201);
+        const ctaId = (await listadoApi(page, estado.api, '/api/cuentas')).find((c) => c.nombre === cta)?.id;
+        const rAnt = await peticionApi(page, estado.api, {
+            metodo: 'POST',
+            ruta: '/api/anticipos',
+            cuerpo: {
+                concepto: ant,
+                descripcion: null,
+                cuenta_origen_id: ctaId,
+                importe_original: 100,
+                pago_sugerido: 20,
+                fecha_inicio: '2026-05-01',
+                fecha_fin_prevista: null,
+                periodicidad: 'mensual',
+                estado: 'activo',
+                es_privado: 0
+            }
+        });
+        expect(rAnt.status).toBe(201);
+
+        // Anticipos: error -> Escape -> reabrir alta y edición válidos
+        await abrirAnticipos(page);
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        const dlgAnt = page.getByRole('dialog', { name: 'Detalle del anticipo' });
+        await limpiarCampo(dlgAnt.locator('#importe_original'));
+        await dlgAnt.locator('#importe_original').pressSequentially('25.5');
+        await dlgAnt.locator('#importe_original').press('Tab');
+        await expect(dlgAnt.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+        await page.keyboard.press('Escape');
+        await expect(dlgAnt).toBeHidden();
+
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        await dlgAnt.locator('#concepto').fill('e2e_ant_limpio');
+        await dlgAnt.locator('#cuenta_origen_id').click();
+        await page.getByRole('option').first().click();
+        await expect(dlgAnt.getByRole('alert')).toHaveCount(0);
+        await expect(dlgAnt.getByRole('button', { name: 'Guardar' })).toBeEnabled();
+        await dlgAnt.getByRole('button', { name: 'Cancelar' }).click();
+
+        const dlgAntEd = await abrirFila(filaUi(page, ant), { page, titulo: 'Detalle del anticipo' });
+        await expect(dlgAntEd.getByRole('alert')).toHaveCount(0);
+        await expect(dlgAntEd.getByRole('button', { name: 'Guardar' })).toBeEnabled();
+        await dlgAntEd.getByRole('button', { name: 'Cancelar' }).click();
+
+        // Recibos: error -> Cancelar -> reabrir alta válido
+        await abrirRecibos(page);
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        const dlgRec = page.getByRole('dialog', { name: 'Detalle del recibo' });
+        await limpiarCampo(dlgRec.locator('#importe'));
+        await dlgRec.locator('#importe').pressSequentially('25.5');
+        await dlgRec.locator('#importe').press('Tab');
+        await expect(dlgRec.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+        await dlgRec.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(dlgRec).toBeHidden();
+
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        await expect(dlgRec.getByRole('alert')).toHaveCount(0);
+        await expect(dlgRec.getByRole('button', { name: 'Guardar' })).toBeEnabled();
+        await dlgRec.getByRole('button', { name: 'Cancelar' }).click();
     });
 });

@@ -12,7 +12,7 @@
  *   marca `aria-invalid="true"` + `aria-describedby` y notifica `update:invalid` para bloquear Guardar (`D-B`).
  * - Traduce `NumpadDecimal` con `key === '.'` a `,` mediante `setRangeText` + evento `input` nativo (`D-N`).
  */
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { formatearImporte, formatearImporteEditable, interpretarImporte, validarImporte } from '@/utils/importeFormato';
 
 const props = defineProps({
@@ -158,6 +158,10 @@ function onBlur(event) {
     emit('blur', event);
 }
 
+onBeforeUnmount(() => {
+    if (mostrarError.value) emit('update:invalid', false);
+});
+
 defineExpose({ confirmar });
 </script>
 
@@ -181,6 +185,6 @@ defineExpose({ confirmar });
             @focus="onFocus"
             @blur="onBlur"
         />
-        <small :id="errorId" class="block mt-1 min-h-5 text-red-500" :role="mostrarError ? 'alert' : undefined" aria-live="polite">{{ mostrarError ? mensajeError : '' }}</small>
+        <small :id="errorId" class="block mt-1 min-h-5 text-red-500" :role="mostrarError ? 'alert' : undefined">{{ mostrarError ? mensajeError : '' }}</small>
     </div>
 </template>
