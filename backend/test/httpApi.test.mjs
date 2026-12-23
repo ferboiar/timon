@@ -1697,9 +1697,24 @@ test('POST /api/ahorros rechaza importe_periodico negativo en alta, edición y p
         // Grupo (i): pushSaving directo rechaza con 400 antes de abrir conexión
         const { pushSaving } = await import('../src/db/db_utilsSav.mjs');
         const { ErrorDeNegocio } = await import('../src/utils/errorDeNegocio.mjs');
+        // Firma posicional en backend/src/db/db_utilsSav.mjs:174:
+        // pushSaving(id, concepto, descripcion = null, ahorrado = 0, fecha_objetivo = null, periodicidad = null, importe_periodico = null, activo = 1, propietario_id, es_privado = null, usuarioId = null)
+        const guardarAhorroDirecto = ({
+            id,
+            concepto,
+            descripcion = null,
+            ahorrado = 0,
+            fecha_objetivo = null,
+            periodicidad = null,
+            importe_periodico = null,
+            activo = 1,
+            propietario_id = 2,
+            es_privado = null,
+            usuarioId = 2
+        }) => pushSaving(id, concepto, descripcion, ahorrado, fecha_objetivo, periodicidad, importe_periodico, activo, propietario_id, es_privado, usuarioId);
         const cDir = `u30_dir_${sufijo}`.slice(0, 30);
         await assert.rejects(
-            () => pushSaving(undefined, cDir, null, 0, null, null, -10, 1, 2, null, 2),
+            () => guardarAhorroDirecto({ concepto: cDir, importe_periodico: -10 }),
             (err) => err instanceof ErrorDeNegocio && err.status === 400 && err.message === 'El ahorro sugerido no puede ser negativo.'
         );
         const [[filaDir]] = await banco.db.query('SELECT id FROM ahorros WHERE concepto = ?', [cDir]);
