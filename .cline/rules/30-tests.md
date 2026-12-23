@@ -22,7 +22,7 @@ paths:
 - Una prueba unitaria no sustituye una prueba de interfaz cuando esta es necesaria.
 - No declares nada en verde sin la salida real; distingue entorno, fixture y análisis estático.
 
-## Selección de pruebas
+## Selección de pruebas (DC-92)
 - Se ejecuta solo lo que el cambio toca. La fuente es `npm run iter:pruebas` (sin `--ejecuta`): backend por
   módulo tocado y E2E por el mapa de fuentes (`e2e/scripts/mapa-fuentes.mjs`). No añadas pruebas por cautela
   ni amplíes a dominios o specs sin relación con el cambio.
