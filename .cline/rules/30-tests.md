@@ -23,13 +23,17 @@ paths:
 - No declares nada en verde sin la salida real; distingue entorno, fixture y análisis estático.
 
 ## Selección de pruebas
-- Cambios de lógica, API, autorización, persistencia o esquema: ejecuta las pruebas de backend
-  pertinentes y añade o actualiza los casos que demuestren el comportamiento cambiado.
-- Cambios de interfaz o de flujos observables por el usuario: ejecuta las E2E pertinentes con
-  Playwright y añade o actualiza los escenarios afectados.
-- Un cambio exclusivamente de backend también requiere E2E si afecta a un flujo integrado que
-  no quede suficientemente demostrado con pruebas de backend.
-- Selecciona la cobertura por impacto y riesgo: pruebas focalizadas y, cuando proceda, la suite
-  completa. Justifica la selección; no declares las pruebas opcionales solo por conveniencia.
+- Se ejecuta solo lo que el cambio toca. La fuente es `npm run iter:pruebas` (sin `--ejecuta`): backend por
+  módulo tocado y E2E por el mapa de fuentes (`e2e/scripts/mapa-fuentes.mjs`). No añadas pruebas por cautela
+  ni amplíes a dominios o specs sin relación con el cambio.
+- Suite backend completa solo si se toca `NUCLEO_BACKEND` (`scripts/lib/iteracion.mjs`) o si el prompt la
+  pide; E2E completa solo si se toca `NUCLEO_FRONTEND` o si el prompt la pide. «Cuando proceda» no es un
+  criterio propio.
+- Lógica, API, autorización, persistencia o esquema: pruebas de backend del módulo y casos que demuestren el
+  comportamiento cambiado. Interfaz o flujos observables: E2E de esos flujos y escenarios afectados.
+- Un cambio de backend que afecte a una pantalla y no quede demostrado con pruebas de backend se prueba con
+  los specs de ese flujo, no con la E2E completa; lo no demostrado se declara en «Pendiente».
+- El PR justifica en una frase cada prueba ejecutada y, si omite una cercana, por qué; si no hacen falta
+  pruebas de backend o E2E, lo explica brevemente.
+- Repeticiones, mutaciones, comparación de trazas o simulaciones extra las fija el prompt; la regla no las exige.
 - Lint, sintaxis y build complementan las pruebas funcionales, pero no las sustituyen.
-- Si no hacen falta pruebas de backend o E2E, explica brevemente por qué en el PR.
