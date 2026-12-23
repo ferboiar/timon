@@ -84,6 +84,7 @@ const docNavigation = [
                 children: [
                     { title: 'Componente Savings', path: 'components/Savings' },
                     { title: 'Componente PrivacidadToggle', path: 'components/PrivacidadToggle' },
+                    { title: 'Componente ImporteInput', path: 'components/ImporteInput' },
                     { title: 'SavService', path: 'services/SavService' },
                     { title: 'API de Ahorros', path: 'routes/ahorros' },
                     { title: 'DB Utils Ahorros', path: 'db/db_utilsSav' }

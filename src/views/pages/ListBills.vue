@@ -1,4 +1,5 @@
 <script setup>
+import ImporteInput from '@/components/ImporteInput.vue';
 import { AccService } from '@/service/AccService'; // Importar el servicio de cuentas
 import { BillService } from '@/service/BillService';
 import { CatsService } from '@/service/CatsService'; // Importar CatsService
@@ -1630,7 +1631,7 @@ const inactiveBillsCount = (periodicity) => {
                     </div>
                     <div class="col-span-3">
                         <label for="importe" class="block font-bold mb-3">Importe</label>
-                        <InputNumber id="importe" v-model="bill.importe" mode="currency" currency="EUR" locale="es-ES" fluid />
+                        <ImporteInput id="importe" v-model="bill.importe" />
                     </div>
                     <div class="col-span-4">
                         <label for="periodicidad" class="block font-bold mb-3">Periodicidad</label>
@@ -1839,7 +1840,7 @@ const inactiveBillsCount = (periodicity) => {
                     </div>
                     <div class="col-span-3">
                         <label for="importe" class="block font-bold mb-3">Importe</label>
-                        <InputNumber id="importe" v-model="bill.importe" mode="currency" currency="EUR" locale="es-ES" fluid />
+                        <ImporteInput id="importe" v-model="bill.importe" />
                     </div>
                     <div class="col-span-4">
                         <label for="periodicidad" class="block font-bold mb-3">Periodicidad</label>
@@ -1892,7 +1893,7 @@ const inactiveBillsCount = (periodicity) => {
                     </div>
                     <div class="col-span-4">
                         <label for="importe_cargo" class="block font-bold mb-3">Importe</label>
-                        <InputNumber id="importe_cargo" v-model="bill.cargo[0].importe" mode="currency" currency="EUR" locale="es-ES" fluid />
+                        <ImporteInput id="importe_cargo" v-model="bill.cargo[0].importe" />
                     </div>
                 </div>
             </div>
