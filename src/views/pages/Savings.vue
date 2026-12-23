@@ -545,13 +545,13 @@ onMounted(async () => {
         <div class="flex flex-col gap-6">
             <div>
                 <label for="concepto" class="block font-bold mb-3">Concepto</label>
-                <InputText id="concepto" v-model.trim="saving.concepto" required="true" autofocus fluid />
+                <InputText id="concepto" v-model.trim="saving.concepto" :maxlength="30" required="true" autofocus fluid />
                 <small v-if="saving.concepto.trim() === ''" class="text-red-500">El concepto es obligatorio</small>
             </div>
             <div>
                 <label for="descripcion" class="block font-bold mb-3">Descripción</label>
                 <Textarea id="descripcion" v-model="saving.descripcion" rows="3" cols="20" :maxlength="255" fluid />
-                <small v-if="saving.descripcion.length > 255" class="text-red-500">La descripción no puede tener más de 255 caracteres.</small>
+                <small v-if="saving.descripcion?.length > 255" class="text-red-500">La descripción no puede tener más de 255 caracteres.</small>
             </div>
             <div class="flex gap-6">
                 <div class="flex-1">
