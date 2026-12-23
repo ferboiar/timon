@@ -338,6 +338,23 @@ describe('F-42, F-43: validación antes de la base', () => {
         }
     });
 
+    test('F-72: sustituirPago valida la fecha con esFechaCalendarioISO dentro del try y antes de enTransaccion, sin Date.parse', () => {
+        const texto = leer('backend/src/db/db_utilsAdv.mjs');
+        assert.equal(texto.includes('Date.parse'), false, 'db_utilsAdv no debe usar Date.parse para la fecha');
+        const inicio = texto.indexOf('async function sustituirPago(');
+        const fin = texto.indexOf('\nasync function ', inicio + 10);
+        const tramo = texto.slice(inicio, fin === -1 ? undefined : fin);
+        const idxTry = tramo.indexOf('try {');
+        const idxVal = tramo.indexOf('esFechaCalendarioISO(');
+        const idxTx = tramo.indexOf('enTransaccion(');
+        assert.ok(idxTry !== -1 && idxVal !== -1 && idxTx !== -1, 'faltan try, validación o enTransaccion');
+        assert.ok(idxTry < idxVal && idxVal < idxTx, 'la validación de fecha debe ir dentro del try y antes de enTransaccion');
+        assert.equal(tramo.slice(idxTx).includes('esFechaCalendarioISO('), false, 'esFechaCalendarioISO no puede ir después de enTransaccion');
+        const validacion = leer('backend/src/utils/validacionAnticipos.mjs');
+        assert.match(validacion, /export function esFechaCalendarioISO\s*\(/, 'validacionAnticipos debe exportar esFechaCalendarioISO');
+        assert.equal(/Date\.UTC\s*\(/.test(validacion), false, 'la validación de fecha no debe usar Date.UTC (trampa de años 0000-0099)');
+    });
+
     test('C1: guarda estática de escrituras SQL sobre tablas con texto validado (F-69)', () => {
         const escritoresAutorizados = {
             categorias: { ficheros: ['backend/src/db/db_utilsCats.mjs'], validador: /\bvalidarCategoria\s*\(/ },

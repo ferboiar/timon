@@ -29,6 +29,22 @@ async function peticion(metodo, ruta, { token, cuerpo } = {}) {
     return { estado: respuesta.status, cuerpo: await respuesta.json().catch(() => null) };
 }
 
+/** Captura la consola (trazas DC-09) durante `fn`; restaura siempre console.log y console.error. */
+async function conCapturaDeConsola(fn) {
+    const lineas = [];
+    const origLog = console.log;
+    const origErr = console.error;
+    const texto = (x) => (typeof x === 'string' ? x : x?.code || x?.message || String(x));
+    console.log = (...a) => lineas.push('L ' + a.map(texto).join(' '));
+    console.error = (...a) => lineas.push('ERR ' + a.map(texto).join(' '));
+    try {
+        return { resultado: await fn(), lineas };
+    } finally {
+        console.log = origLog;
+        console.error = origErr;
+    }
+}
+
 test('el login real de un administrador propio devuelve token y rol', async () => {
     const respuesta = await peticion('POST', '/api/auth/login', {
         cuerpo: { username: USUARIOS.admin.username, password: banco.clave }
@@ -2956,5 +2972,83 @@ test('POST /api/anticipos y /api/anticipos/pagos validan concepto y descripcione
         if (ids.length) {
             await peticion('DELETE', '/api/anticipos', { token: banco.tokens.admin, cuerpo: { advances: ids } });
         }
+    }
+});
+
+test('POST /api/anticipos/pagos/:id/sustituir rechaza fechas inexistentes con 400 antes de transacción (F-72)', async () => {
+    // Instantánea medida el 2026-12-22 sobre `conta_hogar_http_test` (no es un modelo vivo de MariaDB):
+    // las fechas inexistentes del grupo (a) daban 500 y las legítimas 201; el grupo (b) devolvía el
+    // mensaje posterior o 500. Ver la tabla del contrato en `doc/routes/anticipos.md`.
+    const sufijo = String(Date.now()).slice(-6);
+    const { cuenta_id } = await datosDeRecibo();
+    const ids = [];
+    const MSG = 'La fecha del pago nuevo debe ser una fecha válida con el formato AAAA-MM-DD';
+    const base = { importe: 10, tipo: 'regular', cuenta_destino_id: cuenta_id, descripcion: 'medicion' };
+    const contar = async () => Number((await banco.db.query('SELECT COUNT(*) AS n FROM anticipos_pagos WHERE anticipo_id = ?', [ids[0]]))[0][0].n);
+    const leer = async (pagoId) => (await banco.db.query("SELECT id, importe, DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, estado, descripcion FROM anticipos_pagos WHERE id = ?", [pagoId]))[0][0] ?? null;
+    const sustituir = (pagoId, cuerpo, token = banco.tokens.admin) => peticion('POST', '/api/anticipos/pagos/' + pagoId + '/sustituir', { token, cuerpo });
+    const sustituirCapturando = (pagoId, cuerpo) => conCapturaDeConsola(() => sustituir(pagoId, cuerpo));
+
+    try {
+        const concepto = ('http_f72_ant_' + sufijo).slice(0, 30);
+        const alta = await peticion('POST', '/api/anticipos', { token: banco.tokens.admin, cuerpo: { concepto, importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo' } });
+        assert.equal(alta.estado, 201, JSON.stringify(alta.cuerpo));
+        const anticipo = ((await peticion('GET', '/api/anticipos', { token: banco.tokens.admin })).cuerpo ?? []).find((a) => a.concepto === concepto);
+        assert.ok(anticipo, 'el anticipo base debe existir');
+        ids.push(anticipo.id);
+        const altaPago = await peticion('POST', '/api/anticipos/pagos', { token: banco.tokens.admin, cuerpo: { anticipo_id: anticipo.id, importe: 25, fecha: '2026-02-01', tipo: 'regular', estado: 'pendiente', cuenta_destino_id: cuenta_id, descripcion: 'original' } });
+        assert.equal(altaPago.estado, 201, JSON.stringify(altaPago.cuerpo));
+        let pagoId = ((await peticion('GET', '/api/anticipos/' + anticipo.id + '/pagos', { token: banco.tokens.admin })).cuerpo ?? [])[0].id;
+
+        // (a) inexistentes que hoy pasan Date.parse: 400, sin transacción y sin escribir
+        for (const fecha of ['2026-02-31', '2026-02-29', '2100-02-29', '2026-04-31', '2026-06-31', '2026-02-30', '1900-02-29']) {
+            const antes = await contar();
+            const pagoAntes = await leer(pagoId);
+            const { resultado: res, lineas } = await sustituirCapturando(pagoId, { ...base, fecha });
+            assert.equal(res.estado, 400, JSON.stringify({ fecha, res }));
+            assert.equal(res.cuerpo?.error, MSG, fecha);
+            assert.equal(await contar(), antes, fecha + ': no debe escribir');
+            assert.deepEqual(await leer(pagoId), pagoAntes, fecha + ': pago original intacto');
+            assert.equal(lineas.some((l) => l.includes('enTransaccion')), false, fecha + ': sin enTransaccion');
+            assert.ok(lineas.includes('ERR Error en sustituirPago: ' + MSG), fecha + ': traza DC-09');
+        }
+
+        // (b) con otra invalidación posterior (tipo o cuenta), la fecha sale primero y sin transacción
+        for (const [etiqueta, extra] of [['tipo_otro', { tipo: 'otro' }], ['tipo_null', { tipo: null }], ['cuenta_vacia', { cuenta_destino_id: '' }], ['cuenta_omitida', { cuenta_destino_id: undefined }], ['cuenta_999999', { cuenta_destino_id: 999999 }], ['cuenta_abc', { cuenta_destino_id: 'abc' }]]) {
+            const antes = await contar();
+            const { resultado: res, lineas } = await sustituirCapturando(pagoId, { ...base, ...extra, fecha: '2026-02-31' });
+            assert.equal(res.estado, 400, JSON.stringify({ etiqueta, res }));
+            assert.equal(res.cuerpo?.error, MSG, etiqueta);
+            assert.equal(await contar(), antes, etiqueta + ': no debe escribir');
+            assert.equal(lineas.some((l) => l.includes('enTransaccion')), false, etiqueta);
+        }
+        // (c) lo anterior sigue saliendo antes y (d) las fechas válidas siguen dando 201
+        for (const [etiqueta, peticionMala, estado, mensaje] of [
+            ['importe_0', () => sustituir(pagoId, { ...base, importe: 0, fecha: '2026-02-31' }), 400, 'El importe del pago nuevo debe ser un número mayor que 0'],
+            ['desc_256', () => sustituir(pagoId, { ...base, descripcion: 'a'.repeat(256), fecha: '2026-02-31' }), 400, 'La descripción del pago no puede superar los 255 caracteres.'],
+            ['inexistente', () => sustituir(999999, { ...base, fecha: '2026-02-31' }), 404, 'No se ha encontrado el registro.'],
+            ['limited_ajeno', () => sustituir(pagoId, { ...base, fecha: '2026-02-31' }, banco.tokens.limited), 403, 'No tienes permisos para modificar este registro.'],
+            ['reader', () => sustituir(pagoId, { ...base, fecha: '2026-02-31' }, banco.tokens.reader), 403, 'No tienes permisos para realizar esta acción'],
+            ['sin_sesion', () => peticion('POST', '/api/anticipos/pagos/' + pagoId + '/sustituir', { cuerpo: { ...base, fecha: '2026-02-31' } }), 401, 'Se requiere token de autenticación'],
+            ['id_abc', () => peticion('POST', '/api/anticipos/pagos/abc/sustituir', { token: banco.tokens.admin, cuerpo: { ...base, fecha: '2026-02-31' } }), 400, 'El parámetro id debe ser un número entero positivo'],
+            ['fecha_valida_tipo_otro', () => sustituir(pagoId, { ...base, tipo: 'otro', fecha: '2026-03-01' }), 400, 'El tipo del pago nuevo debe ser regular o extraordinario']
+        ]) {
+            const res = await peticionMala();
+            assert.equal(res.estado, estado, JSON.stringify({ etiqueta, res }));
+            assert.equal(res.cuerpo?.error ?? res.cuerpo?.message, mensaje, etiqueta);
+        }
+        for (const fecha of ['2024-02-29', '2026-12-31', '0001-01-01']) {
+            const antes = await contar();
+            const res = await sustituir(pagoId, { ...base, fecha });
+            assert.equal(res.estado, 201, JSON.stringify({ fecha, res }));
+            assert.equal(await contar(), antes, fecha);
+            const nuevo = ((await peticion('GET', '/api/anticipos/' + anticipo.id + '/pagos', { token: banco.tokens.admin })).cuerpo ?? []).find((p) => p.id === res.cuerpo.pagoNuevoId);
+            assert.ok(nuevo, fecha + ': pago nuevo');
+            assert.equal(nuevo.fecha, fecha, fecha);
+            assert.equal(typeof nuevo.fecha, 'string');
+            pagoId = res.cuerpo.pagoNuevoId;
+        }
+    } finally {
+        if (ids.length) await peticion('DELETE', '/api/anticipos', { token: banco.tokens.admin, cuerpo: { advances: ids } });
     }
 });

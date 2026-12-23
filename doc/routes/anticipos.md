@@ -63,7 +63,7 @@ Al crear un anticipo, el propietario (`propietario_id`) se toma del usuario aute
 
 `backend/src/utils/validacionAnticipos.mjs` valida `concepto` (obligatorio, tipo estricto, texto bien formado y ≤ 30 puntos de código Unicode sobre el valor normalizado DC-31) y las dos descripciones (`anticipos.descripcion` y `anticipos_pagos.descripcion`: opcionales, `undefined` y `null` conservan su semántica de edición, tipo estricto si se informan, bien formadas y ≤ 255 puntos de código sin transformar). La validación es la primera instrucción dentro del `try` de `pushAdvance`, `pushPago` y `sustituirPago`, antes de `enTransaccion`: no abre conexión y deja la traza `Error en pushAdvance:`, `Error en pushPago:` o `Error en sustituirPago:` con el mensaje (DC-09).
 
-Mensajes: «El concepto del anticipo es obligatorio.», «… debe ser texto.», «… contiene caracteres no válidos.», «… no puede superar los 30 caracteres.»; «La descripción del anticipo …» y «La descripción del pago …» con las mismas variantes y 255. Cambios de contrato: el concepto vacío, de solo espacios o NBSP, no texto, con sustitutos sueltos o de más de 30 puntos de código tras normalizar pasa de 201/500 a 400; las descripciones no texto, mal formadas o de más de 255 puntos de código pasan de 201/500 a 400; `''` sigue siendo una descripción válida que sobrescribe en edición y `null` u omitida conservan el valor. Por HTTP se conservan el 404, el 403 y el 400 `PADRE_INCORRECTO` de la ruta; en llamadas directas a `db_utilsAdv` el 400 de texto precede a esas comprobaciones. Un rechazo no escribe filas (sin conexión ni transacción). El resto de campos sigue sin validar (`F-76`, [#314](https://github.com/ferboiar/timon/issues/314)).
+Mensajes: «El concepto del anticipo es obligatorio.», «… debe ser texto.», «… contiene caracteres no válidos.», «… no puede superar los 30 caracteres.»; «La descripción del anticipo …» y «La descripción del pago …» con las mismas variantes y 255. Cambios de contrato: el concepto vacío, de solo espacios o NBSP, no texto, con sustitutos sueltos o de más de 30 puntos de código tras normalizar pasa de 201/500 a 400; las descripciones no texto, mal formadas o de más de 255 puntos de código pasan de 201/500 a 400; `''` sigue siendo una descripción válida que sobrescribe en edición y `null` u omitida conservan el valor. Por HTTP se conservan el 404, el 403 y el 400 `PADRE_INCORRECTO` de la ruta; en llamadas directas a `db_utilsAdv` el 400 de texto precede a esas comprobaciones. Un rechazo no escribe filas (sin conexión ni transacción). El resto de campos de Anticipos sigue sin validar salvo la fecha de la sustitución (F-72, más abajo); ver `F-76` ([#314](https://github.com/ferboiar/timon/issues/314)).
 
 ### Eliminar un pago (DELETE /api/anticipos/pagos/:id)
 
@@ -92,7 +92,22 @@ Crea un pago nuevo y borra el antiguo, sin repartir su importe, en una sola tran
 | `tipo` | String | `regular` (por defecto) o `extraordinario` | No |
 | `descripcion` | String | Descripción opcional | No |
 
-El pago nuevo siempre queda en estado `pendiente`. Respuesta 201: `message`, `pagoNuevoId`, `anticipoId` y `pendiente`. Códigos de error: 400 si algún dato no es válido o la cuenta no existe, 404 si el pago a sustituir no existe, 500 ante cualquier otro fallo. Si falla, el pago antiguo se conserva.
+El pago nuevo siempre queda en estado `pendiente`. Respuesta 201: `message`, `pagoNuevoId`, `anticipoId` y `pendiente`. Códigos de error: 400 si algún dato no es válido (incluida la fecha, F-72) o la cuenta no existe, 404 si el pago a sustituir no existe, 500 ante cualquier otro fallo. Si falla, el pago antiguo se conserva.
+
+#### Validación de la fecha (F-72, DC-91)
+
+`sustituirPago` valida `fecha` con `esFechaCalendarioISO` (`backend/src/utils/validacionAnticipos.mjs`): fecha de calendario real `YYYY-MM-DD` de 0000 a 9999, con bisiesto gregoriano y año 0000 no bisiesto (lo que acepta MariaDB con el `sql_mode` medido). La comprobación va dentro del `try` y antes de `enTransaccion`, después de la descripción y el importe y antes del tipo y la cuenta destino, con la traza `Error en sustituirPago:` (DC-09). Mensaje: «La fecha del pago nuevo debe ser una fecha válida con el formato AAAA-MM-DD». Un rechazo no abre transacción ni escribe filas.
+
+**Contrato de F-72** (medido antes y después sobre `conta_hogar_http_test`, 2026-12-22):
+
+- (a) fechas de calendario inexistentes que `Date.parse` aceptaba (`2026-02-31`, `2026-02-29`, `2100-02-29`, `2026-04-31`, `2026-06-31`, `2026-02-30`, `1900-02-29`): `500` → `400` con el mensaje de la fecha, sin transacción, sin escrituras y con el pago original intacto.
+- (b) con otra invalidación posterior (tipo o cuenta destino): antes salía el mensaje posterior o `500`; ahora sale primero el `400` de la fecha (mismo `400` cuando ya lo era; `500` → `400` para cuenta `999999` o `'abc'`).
+- (c) con una comprobación anterior (descripción, importe, `401`/`403` de `autorizar`, `403` de propiedad, `400` de `id` o `404` de pago inexistente): sin cambios.
+- (d) fechas válidas y formatos actuales: sin cambios; siguen `201` y guardadas igual (incluidos `2024-02-29`, `2000-02-29`, `2026-12-31` y los años reales `0000-01-01`, `0001-01-01`, `0099-12-31`, `0100-01-01`, `9999-12-31`), y siguen `400` las fechas cero (`0000-00-00`, `2026-00-10`, `2026-02-00`), los formatos no `YYYY-MM-DD` y los tipos no texto.
+- (e) llamadas directas a `sustituirPago`: fecha inexistente con pago `999999` pasa de `404` a `400` de fecha (defensa en profundidad, como los textos de F-69).
+- (f) estados `pagado` y `cancelado`: `sustituirPago` no comprueba el estado; con fecha inexistente pasa de `500` a `400` y con fecha válida sigue `201`.
+
+Siguen en `F-76` ([#314](https://github.com/ferboiar/timon/issues/314)) la `fecha` de `pushPago`, `fecha_inicio` y `fecha_fin_prevista` de `pushAdvance` y el resto de campos. El validador de Ahorros mantiene su rango propio (F-78, [#328](https://github.com/ferboiar/timon/issues/328); rango único en O-40, [#303](https://github.com/ferboiar/timon/issues/303)).
 
 ### Recalcular el plan (POST /api/anticipos/recalculate-payment-plan)
 
