@@ -38,12 +38,17 @@ avisa y se sigue con `E2E_BASE_URL` como hasta ahora. Sin la variable, el compor
 
 ## Ejecución
 
+Para ejecutar la **suite completa**, la forma recomendada es usar la **réplica `_test`** (ver [Ciclo de la réplica (O-25)](#ciclo-de-la-réplica-o-25) para `replica.mjs crear`, `migrar 0011`, `sembrar-usuarios` y `eliminar`):
+
 ```bash
 cd e2e
-npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia
-npm run e2e -- --grep categorias   # argumentos para Playwright
+E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia (recomendado)
+E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias   # argumentos para Playwright
 npx playwright test --list         # los 76 tests declarados en 22 ficheros, sin ejecutarlos
 ```
+
+> [!WARNING]
+> Sin variables de entorno, `cd e2e && npm run e2e` apunta a **`conta_hogar`** (porque `basesPermitidas()` en `scripts/entorno.mjs` usa por defecto `E2E_BASES_PERMITIDAS || 'conta_hogar'` y `comprobarBasePermitida()` en `scripts/servidores.mjs` solo compara contra esa lista). Ese modo solo es válido bajo **DC-59**, exige tener sembrado el plantel fijo de usuarios y **excluye** la pestaña Base de Datos.
 
 Comprobación previa (obligatoria si el Edge es remoto):
 
@@ -71,7 +76,7 @@ Ejecuciones largas (sin `E2E_DESTACADO` ni reporter propio): desacopla y sigue p
 
 ```bash
 cd e2e
-setsid nohup npm run e2e > /tmp/e2e.log 2>&1 &
+setsid nohup env E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e > /tmp/e2e.log 2>&1 &
 tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas al final
 ```
 
@@ -377,10 +382,7 @@ fichero de configuración de las E2E, y la variable no dice sobre qué base se e
 `d` (el 413 lo corta multer antes de restaurar), `f` (solo lee y descarga), `g1` ni `h2` (sus `PUT`
 responden 400 antes de escribir).
 
-Por eso la línea base de omitidos es de **8** en un entorno sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR`
-ni `E2E_DB_CONFIG` (cuando el lanzador arranca los servidores publica `E2E_LOG_SERVIDOR` automáticamente, así que `g2` solo se omite si ya estaban vivos sin exportar la variable): `b`, `e`, `g2`, `g3`, `h1`, `h2`, `h3` y U-13
-(`verificacionesPendientesO10.spec.mjs`, que se omite por el nombre de la base y ya no por la
-variable).
+Por eso la línea base de omitidos es de **8** en un entorno sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR` ni `E2E_DB_CONFIG` sobre una base que no termina en `_test` (cuando el lanzador arranca los servidores publica `E2E_LOG_SERVIDOR` automáticamente, así que `g2` solo se omite si ya estaban vivos sin exportar la variable): `b`, `e`, `g2`, `g3`, `h1`, `h2`, `h3` y U-13 (`verificacionesPendientesO10.spec.mjs`, que se omite por el nombre de la base y ya no por la variable). Sobre la **réplica `_test`** arrancada por el lanzador (sin `E2E_MANT_USER` ni `E2E_DB_CONFIG`), la pasada completa omite **5** casos (`b`, `g3`, `h1`, `h2` y `h3` de `configuracionBd.spec.mjs`), ya que `e` y U-13 superan la guarda `_test` y el lanzador publica `E2E_LOG_SERVIDOR` para `g2`.
 
 El volcado que descarga `f)` es una copia de los datos reales y **no llega a disco**: se queda en un
 `Buffer` en memoria y `e)` lo sube con `setInputFiles({ name, mimeType, buffer })`, igual que `d)` con
