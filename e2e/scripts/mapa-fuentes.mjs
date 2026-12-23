@@ -89,6 +89,7 @@ export const MAPA_FUENTES = {
     'tests/anticiposBorradoMultiple.spec.mjs': ['src/views/pages/Advances.vue', 'src/service/AdvService.js', 'src/utils/apiError.js', 'src/router/index.js', 'backend/src/routes/anticipos.mjs', 'backend/src/db/db_utilsAdv.mjs'],
     'tests/anticiposFechaPropuesta.spec.mjs': ['src/views/pages/Advances.vue', 'src/utils/fechasAnticipos.js', 'src/service/AdvService.js', 'backend/src/routes/anticipos.mjs', 'backend/src/db/db_utilsAdv.mjs'],
     'tests/recibosTrimestrales.spec.mjs': ['src/views/pages/ListBills.vue', 'src/service/BillService.js', 'src/router/index.js', 'backend/src/routes/recibos.mjs', 'backend/src/db/db_utils.mjs'],
+    'tests/importesEntrada.spec.mjs': ['src/views/pages/Accounts.vue', 'src/service/AccService.js', 'backend/src/routes/cuentas.mjs', 'backend/src/utils/validacionCuentas.mjs'],
     'tests/guardadoYNormalizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
         'src/views/pages/Savings.vue',

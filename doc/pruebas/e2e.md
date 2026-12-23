@@ -86,8 +86,8 @@ Comandos (desde `e2e/`, tras `npm ci`; forma recomendada para la suite completa 
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                       # suite completa sobre réplica (recomendado)
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- tests/auth.spec.mjs
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias
-npm run e2e:lista                 # catálogo: los 22 specs y sus fuentes (falla si falta alguno)
-npx playwright test --list        # los 81 tests declarados en 22 ficheros, sin ejecutarlos
+npm run e2e:lista                 # catálogo: los 23 specs y sus fuentes (falla si falta alguno)
+npx playwright test --list        # los 84 tests declarados en 23 ficheros, sin ejecutarlos
 ```
 
 Sin variables de entorno, `npm run e2e` apunta a `conta_hogar` (`E2E_BASES_PERMITIDAS || 'conta_hogar'` en `e2e/scripts/entorno.mjs`): solo es válido bajo **DC-59**, exige tener sembrado el plantel fijo y excluye la pestaña Base de Datos.

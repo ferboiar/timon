@@ -1,5 +1,6 @@
 // F-69: validación Unicode, tipo estricto y normalización de nombre e IBAN en cuentas sin base de datos.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
 
 import {
@@ -391,5 +392,15 @@ describe('C8: diferencial de F-74 frente al comportamiento previo (medido sobre 
         assert.equal(estadoNuevo('activa', 0), 'acepta');
         assert.equal(estadoNuevo('activa', '1'), 'acepta');
         assert.equal(estadoNuevo('descripcion', 'a'.repeat(65535)), 'acepta');
+    });
+});
+
+describe('U-33: paridad del límite de saldo_actual con Accounts.vue', () => {
+    test('IMPORTE_MAXIMO_CUENTA en Accounts.vue coincide con validacionCuentas.mjs', () => {
+        const fuente = fs.readFileSync(new URL('../../src/views/pages/Accounts.vue', import.meta.url), 'utf8');
+        const coincidencia = fuente.match(/const\s+IMPORTE_MAXIMO_CUENTA\s*=\s*([0-9_]+(?:\.[0-9_]+)?)\s*;/);
+
+        assert.ok(coincidencia, 'Accounts.vue debe declarar const IMPORTE_MAXIMO_CUENTA = ...;');
+        assert.equal(Number(coincidencia[1].replaceAll('_', '')), IMPORTE_MAXIMO_CUENTA);
     });
 });
