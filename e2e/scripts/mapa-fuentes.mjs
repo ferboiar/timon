@@ -75,6 +75,8 @@ export const MAPA_FUENTES = {
     'tests/borradosEnUso.spec.mjs': [
         'src/views/pages/Categories.vue',
         'src/views/pages/Accounts.vue',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
         'src/service/CatsService.js',
         'src/service/AccService.js',
         'backend/src/routes/categorias.mjs',
@@ -85,12 +87,46 @@ export const MAPA_FUENTES = {
         'backend/src/db/db_utilsSav.mjs',
         'backend/src/utils/catalogoErrores.mjs'
     ],
-    'tests/recibosBorrado.spec.mjs': ['src/views/pages/ListBills.vue', 'src/service/BillService.js', 'src/router/index.js', 'backend/src/routes/recibos.mjs', 'backend/src/db/db_utils.mjs'],
-    'tests/anticiposBorradoMultiple.spec.mjs': ['src/views/pages/Advances.vue', 'src/service/AdvService.js', 'src/utils/apiError.js', 'src/router/index.js', 'backend/src/routes/anticipos.mjs', 'backend/src/db/db_utilsAdv.mjs'],
-    'tests/anticiposFechaPropuesta.spec.mjs': ['src/views/pages/Advances.vue', 'src/utils/fechasAnticipos.js', 'src/service/AdvService.js', 'backend/src/routes/anticipos.mjs', 'backend/src/db/db_utilsAdv.mjs'],
-    'tests/recibosTrimestrales.spec.mjs': ['src/views/pages/ListBills.vue', 'src/service/BillService.js', 'src/router/index.js', 'backend/src/routes/recibos.mjs', 'backend/src/db/db_utils.mjs'],
+    'tests/recibosBorrado.spec.mjs': [
+        'src/views/pages/ListBills.vue',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
+        'src/service/BillService.js',
+        'src/router/index.js',
+        'backend/src/routes/recibos.mjs',
+        'backend/src/db/db_utils.mjs'
+    ],
+    'tests/anticiposBorradoMultiple.spec.mjs': [
+        'src/views/pages/Advances.vue',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
+        'src/service/AdvService.js',
+        'src/utils/apiError.js',
+        'src/router/index.js',
+        'backend/src/routes/anticipos.mjs',
+        'backend/src/db/db_utilsAdv.mjs'
+    ],
+    'tests/anticiposFechaPropuesta.spec.mjs': [
+        'src/views/pages/Advances.vue',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
+        'src/utils/fechasAnticipos.js',
+        'src/service/AdvService.js',
+        'backend/src/routes/anticipos.mjs',
+        'backend/src/db/db_utilsAdv.mjs'
+    ],
+    'tests/recibosTrimestrales.spec.mjs': [
+        'src/views/pages/ListBills.vue',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
+        'src/service/BillService.js',
+        'src/router/index.js',
+        'backend/src/routes/recibos.mjs',
+        'backend/src/db/db_utils.mjs'
+    ],
     'tests/importesEntrada.spec.mjs': [
         'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
         'src/views/pages/Accounts.vue',
         'src/views/pages/Savings.vue',
         'src/views/pages/Advances.vue',
@@ -100,12 +136,15 @@ export const MAPA_FUENTES = {
         'src/service/AdvService.js',
         'src/service/BillService.js',
         'backend/src/routes/cuentas.mjs',
-        'backend/src/utils/validacionCuentas.mjs'
+        'backend/src/utils/validacionCuentas.mjs',
+        'backend/src/utils/validacionAhorros.mjs'
     ],
     'tests/guardadoYNormalizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
         'src/views/pages/Savings.vue',
         'src/views/pages/Advances.vue',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
         'src/service/BillService.js',
         'src/service/SavService.js',
         'src/service/AdvService.js',
@@ -120,6 +159,8 @@ export const MAPA_FUENTES = {
     ],
     'tests/recibosCargaYCapitalizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
         'src/service/BillService.js',
         'src/service/AccService.js',
         'src/utils/apiError.js',
@@ -133,6 +174,8 @@ export const MAPA_FUENTES = {
         'src/views/pages/ListBills.vue',
         'src/views/pages/Savings.vue',
         'src/views/pages/Advances.vue',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
         'src/views/pages/ProfileSettings.vue',
         'src/service/BillService.js',
         'src/service/SavService.js',
@@ -152,6 +195,8 @@ export const MAPA_FUENTES = {
     ],
     'tests/autorizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
         'src/router/index.js',
         'backend/src/middleware/auth.mjs',
         'backend/src/utils/autorizacion.mjs',
@@ -166,6 +211,8 @@ export const MAPA_FUENTES = {
         'src/views/pages/ListBills.vue',
         'src/views/pages/Advances.vue',
         'src/views/pages/Savings.vue',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
         'src/composables/useAuth.js',
         'src/router/index.js',
         'backend/src/utils/autorizacion.mjs',
@@ -181,6 +228,8 @@ export const MAPA_FUENTES = {
         'src/views/pages/ListBills.vue',
         'src/views/pages/Advances.vue',
         'src/views/pages/Savings.vue',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
         'src/router/index.js',
         'backend/src/middleware/auth.mjs',
         'backend/src/utils/autorizacion.mjs',

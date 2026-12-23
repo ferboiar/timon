@@ -52,6 +52,12 @@ const { puedeCambiarPrivacidad } = usePrivacidad();
 const mostrarPrivacidad = computed(() => puedeCambiarPrivacidad(advance.value, { esAlta: !advance.value.id }));
 
 const advanceDialog = ref(false);
+const importeOriginalInputRef = ref(null);
+const pagoSugeridoInputRef = ref(null);
+const pagoImporteInputRef = ref(null);
+const importeOriginalInvalido = ref(false);
+const pagoSugeridoInvalido = ref(false);
+const pagoImporteInvalido = ref(false);
 
 // DC-30: copia del anticipo al abrir el diálogo de edición, para avisar si se guarda sin cambios
 const advanceOriginal = ref(null);
@@ -126,6 +132,8 @@ function openNewAdvance() {
         propietario_id: null
     };
     advanceOriginal.value = null;
+    importeOriginalInvalido.value = false;
+    pagoSugeridoInvalido.value = false;
     advanceDialog.value = true;
 }
 
@@ -136,6 +144,9 @@ function hideDialog() {
 }
 
 async function saveAdvance() {
+    const originalOk = !importeOriginalInputRef.value || importeOriginalInputRef.value.confirmar();
+    const sugeridoOk = !pagoSugeridoInputRef.value || pagoSugeridoInputRef.value.confirmar();
+    if (!originalOk || !sugeridoOk) return;
     try {
         // DC-30: guardar sin haber tocado nada no envía nada: avisa y cierra el diálogo
         if (advance.value.id && advanceOriginal.value && JSON.stringify(advance.value) === JSON.stringify(advanceOriginal.value)) {
@@ -169,6 +180,8 @@ async function saveAdvance() {
 function editAdvance(adv) {
     advance.value = { ...adv, estado: adv.estado === 'completado' ? 'activo' : adv.estado }; // DC-38: completado se deduce del importe pendiente y no se elige
     advanceOriginal.value = snapshotAdvance(advance.value);
+    importeOriginalInvalido.value = false;
+    pagoSugeridoInvalido.value = false;
     advanceDialog.value = true;
 }
 
@@ -329,6 +342,7 @@ function openNewPago(anticipoId) {
         cuenta_destino_id: anticipo.cuenta_origen_id
     };
 
+    pagoImporteInvalido.value = false;
     advancePagoDialog.value = true; // Abrir el cuadro de diálogo para añadir el nuevo pago
 }
 
@@ -336,12 +350,14 @@ function editPago(p) {
     pago.value = { ...p, fecha: fechaDeCalendario(p.fecha) };
     originalImporte.value = parseFloat(p.importe); // Guardar el importe original
     pagoEstabaPagado.value = p.estado === 'pagado';
+    pagoImporteInvalido.value = false;
     advancePagoDialog.value = true;
 }
 
 const isReplacingPayment = ref(false); // Bandera para indicar si se está reemplazando un pago
 
 async function savePago() {
+    if (pagoImporteInputRef.value && !pagoImporteInputRef.value.confirmar()) return;
     try {
         // F-16: la fecha del payload se prepara sin mutar el formulario
         const fechaPago = fechaIsoDeCalendario(pago.value.fecha);
@@ -532,6 +548,7 @@ const addNewPayment = async () => {
         };
 
         deletePaymentDialog.value = false; // Cerrar el cuadro de diálogo de borrar
+        pagoImporteInvalido.value = false;
         advancePagoDialog.value = true; // Abrir el cuadro de diálogo para añadir el nuevo pago
         isReplacingPayment.value = true; // Activar la bandera de reemplazo
         pagoEstabaPagado.value = false;
@@ -577,7 +594,7 @@ const checkGlobalExpandState = () => {
 };
 
 const isPagoFormValid = computed(() => {
-    return pago.value.fecha && pago.value.tipo;
+    return pago.value.fecha && pago.value.tipo && !pagoImporteInvalido.value;
 });
 
 onMounted(async () => {
@@ -810,11 +827,11 @@ async function handleCreatePaymentPlan() {
                     </div>
                     <div class="flex-1">
                         <label for="importe_original" class="block font-bold mb-3">Importe</label>
-                        <ImporteInput id="importe_original" v-model="advance.importe_original" />
+                        <ImporteInput id="importe_original" ref="importeOriginalInputRef" v-model="advance.importe_original" @update:invalid="importeOriginalInvalido = $event" />
                     </div>
                     <div class="flex-1">
                         <label for="pago_sugerido" class="block font-bold mb-3">Pago Sugerido</label>
-                        <ImporteInput id="pago_sugerido" v-model="advance.pago_sugerido" />
+                        <ImporteInput id="pago_sugerido" ref="pagoSugeridoInputRef" v-model="advance.pago_sugerido" @update:invalid="pagoSugeridoInvalido = $event" />
                         <small v-if="advance.periodicidad && (!advance.pago_sugerido || advance.pago_sugerido <= 0)" class="text-red-500"> Obligatorio si se especifica periodicidad </small>
                     </div>
                 </div>
@@ -860,7 +877,13 @@ async function handleCreatePaymentPlan() {
                     icon="pi pi-check"
                     @click="saveAdvance"
                     :disabled="
-                        advance.concepto.trim() === '' || !advance.cuenta_origen_id || !advance.fecha_inicio || (advance.periodicidad && (!advance.pago_sugerido || advance.pago_sugerido <= 0)) || (advance.pago_sugerido > 0 && !advance.periodicidad)
+                        advance.concepto.trim() === '' ||
+                        !advance.cuenta_origen_id ||
+                        !advance.fecha_inicio ||
+                        importeOriginalInvalido ||
+                        pagoSugeridoInvalido ||
+                        (advance.periodicidad && (!advance.pago_sugerido || advance.pago_sugerido <= 0)) ||
+                        (advance.pago_sugerido > 0 && !advance.periodicidad)
                     "
                 />
             </template>
@@ -871,7 +894,7 @@ async function handleCreatePaymentPlan() {
                 <div class="grid grid-cols-12 gap-4">
                     <div class="col-span-3">
                         <label for="pago_importe" class="block font-bold mb-3">Importe</label>
-                        <ImporteInput id="pago_importe" v-model="pago.importe" autofocus />
+                        <ImporteInput id="pago_importe" ref="pagoImporteInputRef" v-model="pago.importe" autofocus @update:invalid="pagoImporteInvalido = $event" />
                     </div>
                     <div class="col-span-5">
                         <label for="pago_fecha" class="block font-bold mb-3">Fecha</label>

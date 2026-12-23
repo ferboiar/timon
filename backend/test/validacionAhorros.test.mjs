@@ -1,5 +1,6 @@
 // F-66: pruebas unitarias puras de validación de ahorros y movimientos (sin base de datos).
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
 
 import {
@@ -344,5 +345,15 @@ describe('O-44, DC-91: validación Unicode y adopción de validacionTexto.mjs', 
         // Ejemplos del predicado (no excepciones): con longitud excedida cambia el mensaje de longitud por el de caracteres no válidos
         assert.equal(mensajeDe(() => validarAhorro({ concepto: '\ud83d'.repeat(31) })), 'El concepto del ahorro contiene caracteres no válidos.');
         assert.equal(mensajeDe(() => validarAhorro({ concepto: 'Meta', descripcion: '\ud83d'.repeat(256) })), 'La descripción contiene caracteres no válidos.');
+    });
+});
+
+describe('U-35: paridad del límite de importes con Savings.vue', () => {
+    test('IMPORTE_MAXIMO_AHORRO en Savings.vue coincide con validacionAhorros.mjs', () => {
+        const fuente = fs.readFileSync(new URL('../../src/views/pages/Savings.vue', import.meta.url), 'utf8');
+        const coincidencia = fuente.match(/const\s+IMPORTE_MAXIMO_AHORRO\s*=\s*([0-9_]+(?:\.[0-9_]+)?)\s*;/);
+
+        assert.ok(coincidencia, 'Savings.vue debe declarar const IMPORTE_MAXIMO_AHORRO = ...;');
+        assert.equal(Number(coincidencia[1].replaceAll('_', '')), IMPORTE_MAXIMO_AHORRO);
     });
 });

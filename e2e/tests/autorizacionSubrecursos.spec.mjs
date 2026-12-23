@@ -216,10 +216,10 @@ test.describe('Autorización en subrecursos y permisos mixtos (S-18, U-18)', () 
         const filaPago = expansionDe(pagina, concepto).locator('table tbody tr').first();
         await expect(filaPago).toContainText('10,00');
         const dialogo = await abrirFila(filaPago, { page: pagina, titulo: 'Detalle del pago' });
-        await dialogo.getByRole('spinbutton').fill('999');
-        // El InputNumber emite el modelo al perder el foco; con eso aparece además el aviso sobre
+        await dialogo.locator('#pago_importe').fill('999');
+        // El ImporteInput emite el modelo al introducir un valor válido y formatea al perder el foco; con eso aparece además el aviso sobre
         // los botones, que desplaza Guardar: se espera a que el pie esté estable antes de pulsarlo.
-        await dialogo.getByRole('spinbutton').blur();
+        await dialogo.locator('#pago_importe').blur();
         await expect(dialogo.getByText('¡Atención! Al modificar el importe del pago')).toBeVisible();
         await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
@@ -262,9 +262,9 @@ test.describe('Autorización en subrecursos y permisos mixtos (S-18, U-18)', () 
         const filaMovimiento = expansionDe(pagina, concepto).locator('table tbody tr').first();
         await expect(filaMovimiento).toContainText('10,00');
         const dialogo = await abrirFila(filaMovimiento, { page: pagina, titulo: 'Detalle del movimiento' });
-        await dialogo.getByRole('spinbutton').fill('999');
-        // El InputNumber emite el modelo al perder el foco.
-        await dialogo.getByRole('spinbutton').blur();
+        await dialogo.locator('#importe').fill('999');
+        // Confirmar al salir del campo.
+        await dialogo.locator('#importe').blur();
         await dialogo.getByRole('button', { name: 'Guardar' }).click();
 
         await expect.poll(() => respuestas.length).toBeGreaterThan(0);
