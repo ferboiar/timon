@@ -16,7 +16,7 @@ import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { listadoApi, origenApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { abrirCuentas, filaCuenta } from './helpers/timon.mjs';
-import { abrirFila } from './helpers/ui.mjs';
+import { abrirAhorros, abrirAnticipos, abrirFila, abrirRecibos } from './helpers/ui.mjs';
 
 let estado = {};
 const registro = crearRegistro();
@@ -25,6 +25,25 @@ async function limpiarCampo(input) {
     await input.click();
     await input.press('Control+A');
     await input.press('Backspace');
+}
+
+async function teclearNumpadDecimal(page, cdp, locator, { antes, keyChar, despues }) {
+    await limpiarCampo(locator);
+    await locator.pressSequentially(antes);
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'NumpadDecimal', key: keyChar, text: keyChar, windowsVirtualKeyCode: 110, nativeVirtualKeyCode: 110 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'char', code: 'NumpadDecimal', key: keyChar, text: keyChar, unmodifiedText: keyChar });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'NumpadDecimal', key: keyChar, windowsVirtualKeyCode: 110, nativeVirtualKeyCode: 110 });
+    await locator.pressSequentially(despues);
+}
+
+async function pegarTexto(locator, texto) {
+    await limpiarCampo(locator);
+    await locator.evaluate((el, valor) => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', valor);
+        dt.setData('Text', valor);
+        el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+    }, texto);
 }
 
 test.describe('Cuentas: límite simétrico de saldo_actual en pantalla (U-33)', () => {
@@ -201,5 +220,247 @@ test.describe('Cuentas: límite simétrico de saldo_actual en pantalla (U-33)', 
         } finally {
             await page.unroute(/\/api\/cuentas$/, observar);
         }
+    });
+});
+
+test.describe('Importes es-ES: NumpadDecimal y aviso de punto no-miles (U-34)', () => {
+    const TEXTO_AVISO = 'Has usado punto (.) con 1 o 2 dígitos detrás';
+
+    test.beforeEach(async ({ paginaSesion: page }) => {
+        estado = { api: await origenApi(page), cuenta: null };
+    });
+
+    test.afterEach(async ({ paginaSesion: page }, testInfo) => {
+        if (testInfo.status !== testInfo.expectedStatus) {
+            await adjuntarDiagnostico(testInfo, page, 'fallo en entrada de importes (U-34)');
+        }
+
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
+    });
+
+    test('NumpadDecimal con punto actúa como coma decimal en las 4 vistas y con coma sigue igual', async ({ paginaSesion: page }) => {
+        const cdp = await page.context().newCDPSession(page);
+
+        try {
+            // 1. Cuentas (#saldo_actual) + guardado real 201
+            await abrirCuentas(page);
+            estado.cuenta = await nombre('e2e_cuenta', LIMITES.cuentas);
+            registro.cuenta(estado.cuenta);
+
+            await page.getByRole('button', { name: 'Nueva' }).click();
+            const dlgCuenta = page.getByRole('dialog', { name: 'Detalle de la cuenta' });
+            await expect(dlgCuenta).toBeVisible();
+            await dlgCuenta.locator('#nombre').fill(estado.cuenta);
+            await dlgCuenta.locator('#tipo').click();
+            await page.getByRole('option', { name: 'Corriente' }).click();
+
+            const saldo = dlgCuenta.locator('#saldo_actual input');
+
+            // NumpadDecimal con ',' sigue dando 25,50 € sin aviso
+            await teclearNumpadDecimal(page, cdp, saldo, { antes: '25', keyChar: ',', despues: '5' });
+            await saldo.press('Tab');
+            await expect(saldo).toHaveValue(/25,50/);
+            await expect(dlgCuenta.getByRole('status')).toHaveCount(0);
+
+            // NumpadDecimal con '.' se traduce a ',' y guarda 25.5
+            await teclearNumpadDecimal(page, cdp, saldo, { antes: '25', keyChar: '.', despues: '5' });
+            await saldo.press('Tab');
+            await expect(saldo).toHaveValue(/25,50/);
+            await expect(dlgCuenta.getByRole('status')).toHaveCount(0);
+
+            const alta = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/cuentas$/.test(r.url()));
+            await dlgCuenta.getByRole('button', { name: 'Guardar' }).click();
+            expect((await alta).status()).toBe(201);
+            await expect(dlgCuenta).toBeHidden();
+
+            const cuentas = await listadoApi(page, estado.api, '/api/cuentas');
+            const guardada = cuentas.find((c) => c.nombre === estado.cuenta);
+            expect(guardada).toBeTruthy();
+            expect(Number(guardada.saldo_actual)).toBe(25.5);
+
+            // 2. Ahorros (#ahorrado y #importe_periodico conservando aria-valuemin="0")
+            await abrirAhorros(page);
+            await page.getByRole('button', { name: 'Nuevo' }).click();
+            const dlgAhorro = page.getByRole('dialog', { name: 'Detalle del ahorro' });
+            await expect(dlgAhorro).toBeVisible();
+
+            const ahorrado = dlgAhorro.locator('#ahorrado input');
+            await teclearNumpadDecimal(page, cdp, ahorrado, { antes: '25', keyChar: '.', despues: '5' });
+            await ahorrado.press('Tab');
+            await expect(ahorrado).toHaveValue(/25,50/);
+
+            const sugerido = dlgAhorro.locator('#importe_periodico input');
+            await expect(sugerido).toHaveAttribute('aria-valuemin', '0');
+            await teclearNumpadDecimal(page, cdp, sugerido, { antes: '25', keyChar: '.', despues: '5' });
+            await sugerido.press('Tab');
+            await expect(sugerido).toHaveValue(/25,50/);
+
+            await dlgAhorro.getByRole('button', { name: 'Cancelar' }).click();
+            await expect(dlgAhorro).toBeHidden();
+
+            // 3. Anticipos (#importe_original)
+            await abrirAnticipos(page);
+            await page.getByRole('button', { name: 'Nuevo' }).click();
+            const dlgAnt = page.getByRole('dialog', { name: 'Detalle del anticipo' });
+            await expect(dlgAnt).toBeVisible();
+
+            const impAnt = dlgAnt.locator('#importe_original input');
+            await teclearNumpadDecimal(page, cdp, impAnt, { antes: '25', keyChar: '.', despues: '5' });
+            await impAnt.press('Tab');
+            await expect(impAnt).toHaveValue(/25,50/);
+
+            await dlgAnt.getByRole('button', { name: 'Cancelar' }).click();
+            await expect(dlgAnt).toBeHidden();
+
+            // 4. Recibos (#importe)
+            await abrirRecibos(page);
+            await page.getByRole('button', { name: 'Nuevo' }).click();
+            const dlgRec = page.getByRole('dialog', { name: 'Detalle del recibo' });
+            await expect(dlgRec).toBeVisible();
+
+            const impRec = dlgRec.locator('#importe input');
+            await teclearNumpadDecimal(page, cdp, impRec, { antes: '25', keyChar: '.', despues: '5' });
+            await impRec.press('Tab');
+            await expect(impRec).toHaveValue(/25,50/);
+
+            await dlgRec.getByRole('button', { name: 'Cancelar' }).click();
+            await expect(dlgRec).toBeHidden();
+        } finally {
+            await cdp.detach();
+        }
+    });
+
+    test('punto principal o pegado con 1 o 2 dígitos detrás avisa y marca invalid sin transformar ni bloquear Guardar', async ({ paginaSesion: page }) => {
+        // Cuentas: 25.5, 25.50, 1.0, .5, corrección a 25,5 y pegado de 25.5
+        await abrirCuentas(page);
+        await page.getByRole('button', { name: 'Nueva' }).click();
+        const dlgCuenta = page.getByRole('dialog', { name: 'Detalle de la cuenta' });
+        await expect(dlgCuenta).toBeVisible();
+
+        await dlgCuenta.locator('#nombre').fill('e2e_u34_aviso');
+        await dlgCuenta.locator('#tipo').click();
+        await page.getByRole('option', { name: 'Corriente' }).click();
+
+        const saldo = dlgCuenta.locator('#saldo_actual input');
+        const guardar = dlgCuenta.getByRole('button', { name: 'Guardar' });
+
+        for (const [secuencia, esperado] of [
+            ['25.5', /255,00/],
+            ['25.50', /2\.550,00/],
+            ['1.0', /10,00/],
+            ['.5', /5,00/]
+        ]) {
+            await limpiarCampo(saldo);
+            await saldo.pressSequentially(secuencia);
+            await expect(saldo).toHaveValue(esperado);
+            await expect(dlgCuenta.getByRole('status')).toContainText(TEXTO_AVISO);
+            await expect(saldo).toHaveAttribute('aria-invalid', 'true');
+            await expect(guardar).toBeEnabled();
+        }
+
+        // Al corregir a coma decimal, desaparecen aviso e invalid
+        await limpiarCampo(saldo);
+        await saldo.pressSequentially('25,5');
+        await saldo.press('Tab');
+        await expect(saldo).toHaveValue(/25,50/);
+        await expect(dlgCuenta.getByRole('status')).toHaveCount(0);
+        await expect(saldo).not.toHaveAttribute('aria-invalid', 'true');
+
+        // Pegado (simulado vía ClipboardEvent) de 25.5 también avisa sin transformar
+        await pegarTexto(saldo, '25.5');
+        await expect(saldo).toHaveValue(/255,00/);
+        await expect(dlgCuenta.getByRole('status')).toContainText(TEXTO_AVISO);
+        await expect(saldo).toHaveAttribute('aria-invalid', 'true');
+
+        await dlgCuenta.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(dlgCuenta).toBeHidden();
+
+        // Ahorros (#ahorrado) también usa el envoltorio y avisa con 25.5
+        await abrirAhorros(page);
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        const dlgAhorro = page.getByRole('dialog', { name: 'Detalle del ahorro' });
+        const ahorrado = dlgAhorro.locator('#ahorrado input');
+        await limpiarCampo(ahorrado);
+        await ahorrado.pressSequentially('25.5');
+        await expect(dlgAhorro.getByRole('status')).toContainText(TEXTO_AVISO);
+        await expect(ahorrado).toHaveAttribute('aria-invalid', 'true');
+        await dlgAhorro.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(dlgAhorro).toBeHidden();
+
+        // Anticipos (#importe_original) también avisa con 25.5
+        await abrirAnticipos(page);
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        const dlgAnt = page.getByRole('dialog', { name: 'Detalle del anticipo' });
+        const impAnt = dlgAnt.locator('#importe_original input');
+        await limpiarCampo(impAnt);
+        await impAnt.pressSequentially('25.5');
+        await expect(dlgAnt.getByRole('status')).toContainText(TEXTO_AVISO);
+        await expect(impAnt).toHaveAttribute('aria-invalid', 'true');
+        await dlgAnt.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(dlgAnt).toBeHidden();
+
+        // Recibos (#importe) también avisa con 25.5
+        await abrirRecibos(page);
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        const dlgRec = page.getByRole('dialog', { name: 'Detalle del recibo' });
+        const impRec = dlgRec.locator('#importe input');
+        await limpiarCampo(impRec);
+        await impRec.pressSequentially('25.5');
+        await expect(dlgRec.getByRole('status')).toContainText(TEXTO_AVISO);
+        await expect(impRec).toHaveAttribute('aria-invalid', 'true');
+        await dlgRec.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(dlgRec).toBeHidden();
+    });
+
+    test('patrones legítimos de miles (1.234,56, 1.000, 12.345) y coma (25,5) conservan comportamiento sin aviso', async ({ paginaSesion: page }) => {
+        await abrirCuentas(page);
+        estado.cuenta = await nombre('e2e_cuenta', LIMITES.cuentas);
+        registro.cuenta(estado.cuenta);
+
+        await page.getByRole('button', { name: 'Nueva' }).click();
+        const dlgCuenta = page.getByRole('dialog', { name: 'Detalle de la cuenta' });
+        await expect(dlgCuenta).toBeVisible();
+
+        await dlgCuenta.locator('#nombre').fill(estado.cuenta);
+        await dlgCuenta.locator('#tipo').click();
+        await page.getByRole('option', { name: 'Corriente' }).click();
+
+        const saldo = dlgCuenta.locator('#saldo_actual input');
+
+        for (const [secuencia, esperado] of [
+            ['1.000', /1\.000,00/],
+            ['12.345', /12\.345,00/],
+            ['25,5', /25,50/],
+            ['1.234,56', /1\.234,56/]
+        ]) {
+            await limpiarCampo(saldo);
+            await saldo.pressSequentially(secuencia);
+            await saldo.press('Tab');
+            await expect(saldo).toHaveValue(esperado);
+            await expect(dlgCuenta.getByRole('status')).toHaveCount(0);
+            await expect(saldo).not.toHaveAttribute('aria-invalid', 'true');
+        }
+
+        // Pegado de 1.000 y 1.234,56 sin aviso
+        await pegarTexto(saldo, '1.000');
+        await saldo.press('Tab');
+        await expect(saldo).toHaveValue(/1\.000,00/);
+        await expect(dlgCuenta.getByRole('status')).toHaveCount(0);
+
+        await pegarTexto(saldo, '1.234,56');
+        await saldo.press('Tab');
+        await expect(saldo).toHaveValue(/1\.234,56/);
+        await expect(dlgCuenta.getByRole('status')).toHaveCount(0);
+
+        // Guardado real de 1.234,56 -> 1234.56 en API
+        const alta = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/cuentas$/.test(r.url()));
+        await dlgCuenta.getByRole('button', { name: 'Guardar' }).click();
+        expect((await alta).status()).toBe(201);
+        await expect(dlgCuenta).toBeHidden();
+
+        const cuentas = await listadoApi(page, estado.api, '/api/cuentas');
+        const guardada = cuentas.find((c) => c.nombre === estado.cuenta);
+        expect(guardada).toBeTruthy();
+        expect(Number(guardada.saldo_actual)).toBe(1234.56);
     });
 });

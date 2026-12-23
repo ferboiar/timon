@@ -1,4 +1,5 @@
 <script setup>
+import ImporteInput from '@/components/ImporteInput.vue';
 import { AccService } from '@/service/AccService';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv, ibanSeguro } from '@/utils/csv';
@@ -31,7 +32,6 @@ const account = ref({
 });
 
 const accountDialog = ref(false);
-const saldoInputRef = ref(null);
 const saldoActualEnEdicion = ref(0);
 
 watch(
@@ -51,24 +51,6 @@ const saldoFueraDeRango = computed(() => {
     const numero = Number(valor);
     return Number.isFinite(numero) && Math.abs(numero) > IMPORTE_MAXIMO_CUENTA;
 });
-
-// Evita pasar :invalid reactivo a InputNumber: al cambiar una prop durante la escritura, PrimeVue
-// re-renderiza InputText con :defaultValue="formattedValue" y pisa lo tecleado antes del blur.
-watch(
-    saldoFueraDeRango,
-    (invalido) => {
-        const inputEl = saldoInputRef.value?.$el?.querySelector('input');
-        if (!inputEl) return;
-        if (invalido) {
-            inputEl.setAttribute('aria-invalid', 'true');
-            inputEl.classList.add('p-invalid');
-        } else {
-            inputEl.removeAttribute('aria-invalid');
-            inputEl.classList.remove('p-invalid');
-        }
-    },
-    { flush: 'post' }
-);
 
 // DC-30: copia de la cuenta al abrir el diálogo de edición, para avisar si se guarda sin cambios
 const accountOriginal = ref(null);
@@ -307,7 +289,7 @@ onMounted(() => {
                 </div>
                 <div class="flex-1">
                     <label for="saldo_actual" class="block font-bold mb-3">Saldo actual</label>
-                    <InputNumber ref="saldoInputRef" id="saldo_actual" v-model="account.saldo_actual" mode="currency" currency="EUR" locale="es-ES" :pt="SALDO_ARIA_PT" fluid @input="onSaldoInput" />
+                    <ImporteInput id="saldo_actual" v-model="account.saldo_actual" :invalid="saldoFueraDeRango" :pt="SALDO_ARIA_PT" @input="onSaldoInput" />
                     <small v-if="saldoFueraDeRango" class="text-red-500">El saldo actual debe estar entre -9.999.999.999,99 € y 9.999.999.999,99 €.</small>
                 </div>
             </div>

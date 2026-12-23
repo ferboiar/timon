@@ -1,4 +1,5 @@
 <script setup>
+import ImporteInput from '@/components/ImporteInput.vue';
 import { AccService } from '@/service/AccService'; // Importar AccService
 import { AdvService } from '@/service/AdvService';
 import { usePrivacidad } from '@/composables/usePrivacidad';
@@ -809,11 +810,11 @@ async function handleCreatePaymentPlan() {
                     </div>
                     <div class="flex-1">
                         <label for="importe_original" class="block font-bold mb-3">Importe</label>
-                        <InputNumber id="importe_original" v-model="advance.importe_original" mode="currency" currency="EUR" locale="es-ES" fluid />
+                        <ImporteInput id="importe_original" v-model="advance.importe_original" />
                     </div>
                     <div class="flex-1">
                         <label for="pago_sugerido" class="block font-bold mb-3">Pago Sugerido</label>
-                        <InputNumber id="pago_sugerido" v-model="advance.pago_sugerido" mode="currency" currency="EUR" locale="es-ES" fluid />
+                        <ImporteInput id="pago_sugerido" v-model="advance.pago_sugerido" />
                         <small v-if="advance.periodicidad && (!advance.pago_sugerido || advance.pago_sugerido <= 0)" class="text-red-500"> Obligatorio si se especifica periodicidad </small>
                     </div>
                 </div>
@@ -870,7 +871,7 @@ async function handleCreatePaymentPlan() {
                 <div class="grid grid-cols-12 gap-4">
                     <div class="col-span-3">
                         <label for="pago_importe" class="block font-bold mb-3">Importe</label>
-                        <InputNumber id="pago_importe" v-model="pago.importe" mode="currency" currency="EUR" locale="es-ES" autofocus fluid />
+                        <ImporteInput id="pago_importe" v-model="pago.importe" autofocus />
                     </div>
                     <div class="col-span-5">
                         <label for="pago_fecha" class="block font-bold mb-3">Fecha</label>

@@ -117,6 +117,7 @@ El sistema de ahorros sigue la misma arquitectura de tres capas:
 
 - [Componente Savings](./components/Savings.md) - Gestión completa de ahorros y movimientos
 - [Componente PrivacidadToggle](./components/PrivacidadToggle.md) - Control de privacidad (`es_privado`) de recibos, anticipos y ahorros
+- [Componente ImporteInput](./components/ImporteInput.md) - Entrada de importes en euros (`es-ES`) con traducción de `NumpadDecimal` y aviso de punto decimal no-miles (`U-34`)
 
 #### Servicios Cliente
 

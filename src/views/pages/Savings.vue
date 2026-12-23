@@ -1,4 +1,5 @@
 <script setup>
+import ImporteInput from '@/components/ImporteInput.vue';
 import { SavService } from '@/service/SavService';
 import { usePrivacidad } from '@/composables/usePrivacidad';
 import { getApiErrorMessage } from '@/utils/apiError';
@@ -508,7 +509,7 @@ onMounted(async () => {
             <div class="grid grid-cols-12 gap-4">
                 <div class="col-span-3">
                     <label for="importe" class="block font-bold mb-3">Importe</label>
-                    <InputNumber id="importe" ref="importe" v-model="movimiento.importe" mode="currency" currency="EUR" locale="es-ES" autofocus fluid />
+                    <ImporteInput id="importe" ref="importe" v-model="movimiento.importe" autofocus />
                 </div>
                 <div class="col-span-5">
                     <label for="fecha" class="block font-bold mb-3">Fecha</label>
@@ -556,7 +557,7 @@ onMounted(async () => {
             <div class="flex gap-6">
                 <div class="flex-1">
                     <label for="ahorrado" class="block font-bold mb-3">Ahorrado</label>
-                    <InputNumber id="ahorrado" v-model="saving.ahorrado" mode="currency" currency="EUR" locale="es-ES" :disabled="savingHasMovimientos" fluid />
+                    <ImporteInput id="ahorrado" v-model="saving.ahorrado" :disabled="savingHasMovimientos" />
                     <small v-if="savingHasMovimientos" class="text-gray-500">Bloqueado: el ahorro ya tiene movimientos. Para corregirlo, añade un movimiento positivo o negativo.</small>
                 </div>
                 <div class="flex-1">
@@ -571,7 +572,7 @@ onMounted(async () => {
                 </div>
                 <div class="flex-1">
                     <label for="importe_periodico" class="block font-bold mb-3">Ahorro sugerido</label>
-                    <InputNumber id="importe_periodico" v-model="saving.importe_periodico" mode="currency" currency="EUR" locale="es-ES" :min="0" fluid />
+                    <ImporteInput id="importe_periodico" v-model="saving.importe_periodico" :min="0" />
                 </div>
             </div>
             <div class="flex items-center gap-3">
