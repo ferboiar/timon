@@ -405,4 +405,25 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         expect(guardadoApi).toBeTruthy();
         expect(Number(guardadoApi.importe_periodico)).toBeGreaterThanOrEqual(0);
     });
+
+    test('teclear un importe negativo en ahorro sugerido no muestra el signo menos (U-30)', async ({ paginaSesion: page }) => {
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+
+        const dialogo = page.getByRole('dialog', { name: 'Detalle del ahorro' });
+
+        await expect(dialogo).toBeVisible();
+
+        const importe = dialogo.locator('#importe_periodico input');
+
+        await importe.click();
+        await importe.press('Control+A');
+        await importe.press('Backspace');
+        await importe.pressSequentially('-25');
+        await importe.press('Tab');
+
+        await expect(importe).not.toHaveValue(/-/);
+
+        await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(dialogo).toBeHidden();
+    });
 });
