@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+    esFechaCalendarioISO,
     LONGITUD_MAXIMA_CONCEPTO_ANTICIPO,
     LONGITUD_MAXIMA_DESCRIPCION_ANTICIPO,
     LONGITUD_MAXIMA_DESCRIPCION_PAGO,
@@ -225,6 +226,29 @@ describe('C4 y C8: idempotencia y diferencial de Anticipos y Pagos', () => {
                 'I_dot_256:error_500_bd->rechaza_400',
                 'emoji_256:error_500_bd->rechaza_400'
             ], nombre);
+        }
+    });
+});
+
+describe('F-72: fecha de calendario en sustituirPago', () => {
+    test('acepta fechas reales de 0000 a 9999, con bisiestos gregorianos y año 0000 no bisiesto (lo que guarda MariaDB)', () => {
+        for (const fecha of ['2026-02-28', '2024-02-29', '2000-02-29', '2026-12-31', '0000-01-01', '0000-02-28', '0001-01-01', '0004-02-29', '0096-02-29', '0099-12-31', '0100-01-01', '0400-02-29', '1900-03-01', '9999-12-31']) {
+            assert.equal(esFechaCalendarioISO(fecha), true, fecha);
+        }
+    });
+
+    test('rechaza fechas de calendario inexistentes, fechas cero y años fuera de rango', () => {
+        for (const fecha of ['2026-02-31', '2026-02-29', '2100-02-29', '2026-04-31', '2026-06-31', '2026-02-30', '2026-00-10', '2026-02-00', '2026-13-01', '0000-00-00', '0000-02-29', '0001-02-29', '0100-02-29', '1900-02-29', '10000-01-01', '24-02-29']) {
+            assert.equal(esFechaCalendarioISO(fecha), false, fecha);
+        }
+    });
+
+    test('rechaza formatos no exactos YYYY-MM-DD y valores que no son texto', () => {
+        for (const fecha of ['', '   ', '2026-2-1', '2026-02-1', '2026/02/01', '20260201', ' 2026-02-01', '2026-02-01 ', '2026-02-01T00:00:00Z', '2026-02-01T10:00', 'Feb 1 2026', '2026-02-01\n', '+2026-02-01', '2026-02-01x']) {
+            assert.equal(esFechaCalendarioISO(fecha), false, JSON.stringify(fecha));
+        }
+        for (const valor of [undefined, null, 20260201, true, false, {}, ['2026-02-01']]) {
+            assert.equal(esFechaCalendarioISO(valor), false, String(valor));
         }
     });
 });

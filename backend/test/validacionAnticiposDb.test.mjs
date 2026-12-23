@@ -157,3 +157,35 @@ test('semántica de la descripción en edición (A3): «» sobrescribe; null y u
     await pushPago(pago, id, 10, '2026-01-02', 'regular', undefined, 'pendiente', PROPIETARIO);
     assert.equal((await leerPago(pago)).descripcion, 'original');
 });
+
+test('F-72: la fecha inexistente da 400 antes de la transacción y del 404, sin escribir (A1, DC-09)', async () => {
+    const MSG_FECHA = 'La fecha del pago nuevo debe ser una fecha válida con el formato AAAA-MM-DD';
+    const datos = (extra = {}) => ({ importe: 10, fecha: '2026-02-31', tipo: 'regular', cuenta_destino_id: PROPIETARIO, descripcion: 'f72', ...extra });
+    const a = Number(await pushAdvance(undefined, 'f72_dir', 100, null, FECHA, null, null, 'activo', PROPIETARIO, null, PROPIETARIO));
+    const pago = Number(await pushPago(undefined, a, 10, '2026-01-02', 'regular', 'original', 'pendiente', PROPIETARIO));
+    const antes = await contar();
+
+    await assert.rejects(() => sustituirPago(999999, datos()), { status: 400, message: MSG_FECHA });
+    await assert.rejects(() => sustituirPago(pago, datos({ importe: 0 })), { status: 400, message: 'El importe del pago nuevo debe ser un número mayor que 0' });
+    await assert.rejects(() => sustituirPago(pago, datos({ tipo: 'otro' })), { status: 400, message: MSG_FECHA });
+    await assert.rejects(() => sustituirPago(pago, datos({ descripcion: 'a'.repeat(256) })), { status: 400, message: 'La descripción del pago no puede superar los 255 caracteres.' });
+    await assert.rejects(() => sustituirPago(pago, datos({ cuenta_destino_id: 999999 })), { status: 400, message: MSG_FECHA });
+    assert.deepEqual(await contar(), antes, 'los rechazos no escriben filas');
+
+    const captura = capturar();
+    try {
+        await assert.rejects(() => sustituirPago(999999, datos()), { status: 400, message: MSG_FECHA });
+    } finally {
+        captura.parar();
+    }
+    assert.deepEqual(captura.lineas, ['ERR Error en sustituirPago: ' + MSG_FECHA]);
+
+    const r1 = await sustituirPago(pago, datos({ fecha: '2024-02-29' }));
+    assert.equal(await leerPago(pago), undefined, 'el pago antiguo se borra');
+    const [[n1]] = await db.execute("SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha FROM anticipos_pagos WHERE id = ?", [r1.pagoNuevoId]);
+    assert.equal(n1.fecha, '2024-02-29');
+    const r2 = await sustituirPago(r1.pagoNuevoId, datos({ fecha: '0001-01-01' }));
+    const [[n2]] = await db.execute("SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha FROM anticipos_pagos WHERE id = ?", [r2.pagoNuevoId]);
+    assert.equal(n2.fecha, '0001-01-01');
+    assert.deepEqual(await contar(), antes, 'la sustitución válida conserva una fila');
+});

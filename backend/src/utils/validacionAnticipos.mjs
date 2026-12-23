@@ -8,6 +8,8 @@
  * - `anticipos.descripcion` y `anticipos_pagos.descripcion` (`VARCHAR(255)`): opcionales (`undefined` y
  *   `null` conservan la semántica de edición de cada operación), tipo estricto si se informan, texto
  *   bien formado y medido en puntos de código Unicode sin transformar.
+ * - `sustituirPago.fecha` (F-72): fecha de calendario real `YYYY-MM-DD` que MariaDB guarda en `DATE`
+ *   (`esFechaCalendarioISO`), antes de abrir la transacción.
  */
 import { ErrorDeNegocio } from './errorDeNegocio.mjs';
 import { esTextoBienFormado, longitudCaracteres, normalizarTextoIdentificativo } from './validacionTexto.mjs';
@@ -15,6 +17,30 @@ import { esTextoBienFormado, longitudCaracteres, normalizarTextoIdentificativo }
 export const LONGITUD_MAXIMA_CONCEPTO_ANTICIPO = 30;
 export const LONGITUD_MAXIMA_DESCRIPCION_ANTICIPO = 255;
 export const LONGITUD_MAXIMA_DESCRIPCION_PAGO = 255;
+
+const PATRON_FECHA_ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DIAS_POR_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/**
+ * Indica si `valor` es una fecha de calendario real `YYYY-MM-DD` que MariaDB puede guardar en una
+ * columna `DATE` (F-72): años 0000 a 9999, meses 1 a 12 y días según el mes y el bisiesto gregoriano.
+ *
+ * No usa `Date.UTC` porque interpreta los años 0000-0099 como 1900-1999. El año 0000 se trata como
+ * no bisiesto porque es lo que acepta MariaDB con el `sql_mode` medido (`0000-02-29` se rechaza),
+ * no por una convención de calendario (ver F-78 y O-40).
+ */
+export function esFechaCalendarioISO(valor) {
+    if (typeof valor !== 'string') return false;
+    const coincidencia = PATRON_FECHA_ISO.exec(valor);
+    if (!coincidencia) return false;
+    const anio = Number(coincidencia[1]);
+    const mes = Number(coincidencia[2]);
+    const dia = Number(coincidencia[3]);
+    if (mes < 1 || mes > 12 || dia < 1) return false;
+    const bisiesto = anio !== 0 && ((anio % 4 === 0 && anio % 100 !== 0) || anio % 400 === 0);
+    const diaMaximo = mes === 2 ? (bisiesto ? 29 : 28) : DIAS_POR_MES[mes - 1];
+    return dia <= diaMaximo;
+}
 
 /** Normaliza el concepto del anticipo como se persiste en BD (DC-31): recorte y minúsculas. */
 export function normalizarConceptoAnticipo(concepto) {

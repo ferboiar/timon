@@ -20,7 +20,7 @@ import { enTransaccion, getConnection } from './db_connection.mjs';
 import { fechaISO, siguienteFechaAnclada, sumarMesesAnclado } from '../utils/fechasAnticipos.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
-import { normalizarConceptoAnticipo, validarAnticipo, validarPago } from '../utils/validacionAnticipos.mjs';
+import { esFechaCalendarioISO, normalizarConceptoAnticipo, validarAnticipo, validarPago } from '../utils/validacionAnticipos.mjs';
 
 // DC-38: el importe pendiente no se guarda; es el principal menos la suma de los pagos pagados. El estado completado se deduce de él.
 const SQL_PENDIENTE = "a.importe_original - COALESCE((SELECT SUM(p.importe) FROM anticipos_pagos p WHERE p.anticipo_id = a.id AND p.estado = 'pagado'), 0)";
@@ -820,7 +820,7 @@ async function handlePaymentDeletion(pagoId, redistribuir = false, usuarioId = n
  *
  * En una única transacción crea el pago nuevo (siempre pendiente) y borra el antiguo, sin repartir su importe: si el
  * pago nuevo no se puede crear, el antiguo se conserva. Antes eran dos peticiones y un fallo en la segunda dejaba
- * los dos pagos. Datos del pago nuevo: importe (mayor que 0), fecha (AAAA-MM-DD), tipo (regular o extraordinario),
+ * los dos pagos. Datos del pago nuevo: importe (mayor que 0), fecha (AAAA-MM-DD de calendario real, F-72), tipo (regular o extraordinario),
  * descripcion (opcional) y cuenta_destino_id. Devuelve el id del pago nuevo, el anticipo y el importe pendiente.
  */
 async function sustituirPago(pagoId, datos, usuarioId = null) {
@@ -836,7 +836,8 @@ async function sustituirPago(pagoId, datos, usuarioId = null) {
         if (importe === null || importe === undefined || importe === '' || !Number.isFinite(importeNuevo) || importeNuevo <= 0) {
             throw errorHttp(400, 'El importe del pago nuevo debe ser un número mayor que 0');
         }
-        if (typeof fecha !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(fecha) || Number.isNaN(Date.parse(fecha + 'T00:00:00Z'))) {
+        // F-72: fecha de calendario real YYYY-MM-DD; se mantiene el orden importe -> fecha -> tipo -> cuenta
+        if (!esFechaCalendarioISO(fecha)) {
             throw errorHttp(400, 'La fecha del pago nuevo debe ser una fecha válida con el formato AAAA-MM-DD');
         }
         if (tipo !== 'regular' && tipo !== 'extraordinario') {
