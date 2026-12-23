@@ -1,163 +1,190 @@
 <script setup>
 /**
- * Entrada de importes en euros con formato es-ES (U-34, #323)
- * ============================================================
+ * Entrada de importes en euros con formato es-ES (DC-93, U-34, U-33, U-35).
+ * ========================================================================
  *
- * En PrimeVue 4.3.7 (`InputNumber`, `mode="currency"`, `locale="es-ES"`):
- * - Al teclear (`onInputKeyPress`), `isDecimalSign` solo admite la coma `,` en `es-ES`,
- *   por lo que el punto `.` se descarta en silencio (`25.5` -> `255`, `1.0` -> `10`).
- * - Al pegar (`onPaste`), `parseValue` elimina `.` como separador de grupo (`_group`).
- *
- * Este envoltorio (alcance de escritorio: Edge/Chrome, eventos de teclado y pegado):
- * 1. Traduce `NumpadDecimal` con `key === '.'` a `,` (tecla decimal inequívoca).
- * 2. Conserva sin transformación el `.` del teclado principal y el pegado para no
- *    romper patrones válidos de miles (`1.234,56`, `1.000`, `12.345`).
- * 3. Avisa de forma visible (`role="status"` + `aria-invalid`) cuando un `.` va
- *    seguido de 1 o 2 dígitos al final del grupo (`25.5`, `25.50`, `1.0`, `.5`), sin
- *    bloquear Guardar ni producir conversiones silenciosas.
- *
- * Nota sobre PrimeVue 4.3.7: no se pasa `:invalid` reactivo a `<InputNumber>` porque
- * cambiar una prop durante la escritura re-renderiza `InputText` con `:defaultValue`
- * y pisa el texto tecleado antes del `blur`. Se sincronizan `aria-invalid` y `p-invalid`
- * directamente sobre el `<input>` interno.
+ * Usa `<InputText inputmode="decimal">` con interpretación pura al confirmar (`src/utils/importeFormato.js`):
+ * - Al enfocar un valor válido (D1-A), muestra texto editable sin `€` ni puntos de miles (`1234,56`) y lo
+ *   selecciona; al confirmar (`blur`, `Enter` o `confirmar()`), formatea a `1.234,56 €`.
+ * - Antes de la primera confirmación no muestra errores en vivo (`O1`). Tras mostrar un error, revalida en
+ *   cada `input` para ocultarlo en el acto en cuanto el texto sea válido (`D-A`).
+ * - Si el texto es inválido o supera `min`/`max` (`D-L`), conserva el texto tal cual sin recortar ni clampar,
+ *   marca `aria-invalid="true"` + `aria-describedby` y notifica `update:invalid` para bloquear Guardar (`D-B`).
+ * - Traduce `NumpadDecimal` con `key === '.'` a `,` mediante `setRangeText` + evento `input` nativo (`D-N`).
  */
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { formatearImporte, formatearImporteEditable, interpretarImporte, validarImporte } from '@/utils/importeFormato';
 
 const props = defineProps({
-    modelValue: { type: Number, default: null },
+    modelValue: { type: [Number, String], default: null },
     id: { type: String, default: undefined },
     disabled: { type: Boolean, default: false },
     autofocus: { type: Boolean, default: false },
     invalid: { type: Boolean, default: false },
     min: { type: Number, default: null },
     max: { type: Number, default: null },
-    pt: { type: Object, default: undefined }
+    mensajeRango: { type: String, default: null },
+    mensajeMinimo: { type: String, default: null }
 });
 
-const emit = defineEmits(['update:modelValue', 'input', 'focus', 'blur']);
+const emit = defineEmits(['update:modelValue', 'update:invalid', 'input', 'focus', 'blur']);
 
-// Patrón inequívocamente no-miles: punto seguido de 1 o 2 dígitos al final del grupo
-const PATRON_PUNTO_NO_MILES = /\.\d{1,2}(?:$|[^\d])/;
-const tienePuntoNoMiles = (texto) => PATRON_PUNTO_NO_MILES.test(String(texto ?? ''));
-
-const inputNumberRef = ref(null);
-const entradaCruda = ref('');
-const avisoPunto = ref(false);
+const inputRef = ref(null);
 const enfocado = ref(false);
-let enviandoComaSintetica = false;
-let ultimoKeyDownNumpadPunto = false;
-let ultimoBlurAt = 0;
+const mostrarError = ref(false);
+const mensajeError = ref('');
+const texto = ref(formatearImporte(props.modelValue));
 
-const esInvalido = computed(() => props.invalid || avisoPunto.value);
+const errorId = computed(() => (props.id ? `${props.id}-error` : undefined));
+const esInvalido = computed(() => props.invalid || mostrarError.value);
 
-function aplicarInvalido(invalido) {
-    const inputEl = inputNumberRef.value?.$el?.querySelector('input');
-    if (!inputEl) return;
-    if (invalido) {
-        inputEl.setAttribute('aria-invalid', 'true');
-        inputEl.classList.add('p-invalid');
-    } else {
-        inputEl.removeAttribute('aria-invalid');
-        inputEl.classList.remove('p-invalid');
+function numeroDeModelo(valor) {
+    if (valor === null || valor === undefined || valor === '') return null;
+    const n = typeof valor === 'number' ? valor : Number(String(valor).trim());
+    if (!Number.isFinite(n)) return null;
+    return Object.is(n, -0) || n === 0 ? 0 : n;
+}
+
+function emitirModeloSiCambia(nuevoValor) {
+    if (nuevoValor !== numeroDeModelo(props.modelValue)) {
+        emit('update:modelValue', nuevoValor);
     }
 }
 
-onMounted(() => aplicarInvalido(esInvalido.value));
-watch(esInvalido, aplicarInvalido, { flush: 'post' });
+function fijarError(activo, mensaje = '') {
+    const cambio = mostrarError.value !== activo;
+    mostrarError.value = activo;
+    mensajeError.value = activo ? mensaje : '';
+    if (cambio) emit('update:invalid', activo);
+}
 
 watch(
     () => props.modelValue,
-    () => {
-        if (!enfocado.value && Date.now() - ultimoBlurAt > 150) {
-            entradaCruda.value = '';
-            avisoPunto.value = false;
+    (nuevoValor) => {
+        if (!enfocado.value) {
+            texto.value = formatearImporte(nuevoValor);
+            fijarError(false);
         }
     }
 );
 
-function onKeyDownCapture(event) {
-    if (props.disabled) return;
-    ultimoKeyDownNumpadPunto = event.code === 'NumpadDecimal' && event.key === '.';
-    if (event.code === 'Backspace' || event.code === 'Delete') {
-        entradaCruda.value = '';
-        avisoPunto.value = false;
+watch(
+    () => props.disabled,
+    (deshabilitado) => {
+        if (deshabilitado) {
+            fijarError(false);
+            texto.value = formatearImporte(props.modelValue);
+        }
     }
-}
+);
 
-function onKeyPressCapture(event) {
-    if (enviandoComaSintetica || props.disabled) return;
-
-    if ((event.code === 'NumpadDecimal' || ultimoKeyDownNumpadPunto) && event.key === '.' && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        ultimoKeyDownNumpadPunto = false;
+function onKeyDown(event) {
+    if (props.disabled) return;
+    if (event.code === 'NumpadDecimal' && event.key === '.' && !event.ctrlKey && !event.altKey && !event.metaKey) {
         event.preventDefault();
-        event.stopPropagation();
-
-        if (event.target.selectionStart === 0 && event.target.selectionEnd === event.target.value.length && event.target.value.length > 0) {
-            entradaCruda.value = '';
-        }
-        entradaCruda.value += ',';
-        avisoPunto.value = tienePuntoNoMiles(entradaCruda.value);
-
-        enviandoComaSintetica = true;
-        try {
-            event.target.dispatchEvent(new KeyboardEvent('keypress', { key: ',', code: 'Comma', bubbles: true, cancelable: true }));
-        } finally {
-            enviandoComaSintetica = false;
-        }
+        const inputEl = event.target;
+        const inicio = inputEl.selectionStart ?? inputEl.value.length;
+        const fin = inputEl.selectionEnd ?? inputEl.value.length;
+        inputEl.setRangeText(',', inicio, fin, 'end');
+        inputEl.dispatchEvent(new Event('input', { bubbles: true }));
         return;
     }
-
-    ultimoKeyDownNumpadPunto = false;
-
-    if (!event.ctrlKey && !event.altKey && !event.metaKey && /^[0-9.,-]$/.test(event.key)) {
-        if (event.target.selectionStart === 0 && event.target.selectionEnd === event.target.value.length && event.target.value.length > 0) {
-            entradaCruda.value = '';
-        }
-        entradaCruda.value += event.key;
-        avisoPunto.value = tienePuntoNoMiles(entradaCruda.value);
+    if (event.key === 'Enter') {
+        confirmar();
     }
 }
 
-function onPasteCapture(event) {
-    if (props.disabled) return;
-    const texto = (event.clipboardData || window.clipboardData)?.getData('Text') ?? '';
-    entradaCruda.value = texto;
-    avisoPunto.value = tienePuntoNoMiles(texto);
+function onInput(event) {
+    const valorActual = event?.target?.value ?? '';
+    texto.value = valorActual;
+
+    const resultado = validarImporte(valorActual, {
+        min: props.min,
+        max: props.max,
+        mensajeRango: props.mensajeRango,
+        mensajeMinimo: props.mensajeMinimo
+    });
+
+    if (resultado.ok) {
+        fijarError(false);
+        emitirModeloSiCambia(resultado.valor);
+    } else if (mostrarError.value) {
+        mensajeError.value = resultado.mensaje;
+    }
+
+    emit('input', { originalEvent: event, value: resultado.ok ? resultado.valor : null });
 }
 
 function onFocus(event) {
     enfocado.value = true;
-    entradaCruda.value = '';
+    if (!mostrarError.value) {
+        const res = interpretarImporte(texto.value);
+        const editable = res.ok ? formatearImporteEditable(res.valor) : formatearImporteEditable(props.modelValue);
+        texto.value = editable;
+        nextTick(() => {
+            const el = inputRef.value?.$el ?? event.target;
+            if (el && typeof el.select === 'function') el.select();
+        });
+    }
     emit('focus', event);
+}
+
+function confirmar() {
+    if (props.disabled) {
+        fijarError(false);
+        return true;
+    }
+    const resultado = validarImporte(texto.value, {
+        min: props.min,
+        max: props.max,
+        mensajeRango: props.mensajeRango,
+        mensajeMinimo: props.mensajeMinimo
+    });
+    if (resultado.ok) {
+        fijarError(false);
+        emitirModeloSiCambia(resultado.valor);
+        if (!enfocado.value) {
+            texto.value = formatearImporte(resultado.valor);
+        }
+        return true;
+    }
+    fijarError(true, resultado.mensaje);
+    return false;
 }
 
 function onBlur(event) {
     enfocado.value = false;
-    ultimoBlurAt = Date.now();
+    confirmar();
     emit('blur', event);
 }
+
+onBeforeUnmount(() => {
+    if (mostrarError.value) emit('update:invalid', false);
+});
+
+defineExpose({ confirmar });
 </script>
 
 <template>
-    <div @keydown.capture="onKeyDownCapture" @keypress.capture="onKeyPressCapture" @paste.capture="onPasteCapture">
-        <InputNumber
-            ref="inputNumberRef"
+    <div>
+        <InputText
+            ref="inputRef"
             :id="id"
-            :modelValue="modelValue"
-            mode="currency"
-            currency="EUR"
-            locale="es-ES"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            :modelValue="texto"
             :disabled="disabled"
             :autofocus="autofocus"
-            :min="min"
-            :max="max"
-            :pt="pt"
+            :invalid="esInvalido"
+            :aria-invalid="esInvalido ? 'true' : undefined"
+            :aria-describedby="mostrarError && errorId ? errorId : undefined"
             fluid
-            @update:modelValue="emit('update:modelValue', $event)"
-            @input="emit('input', $event)"
+            @keydown="onKeyDown"
+            @input="onInput"
             @focus="onFocus"
             @blur="onBlur"
         />
-        <small v-if="avisoPunto" class="text-orange-500 block mt-1" role="status"> Has usado punto (.) con 1 o 2 dígitos detrás. Usa la coma (,) para decimales (p. ej. 25,50); los puntos de miles se añaden solos. </small>
+        <small :id="errorId" class="block mt-1 min-h-5 text-red-500" :role="mostrarError ? 'alert' : undefined">{{ mostrarError ? mensajeError : '' }}</small>
     </div>
 </template>

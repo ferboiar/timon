@@ -8,6 +8,9 @@ import { fechaIsoDeCalendario } from '@/utils/fechasFormulario';
 import { useToast } from 'primevue/usetoast';
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue';
 
+// Espejo de IMPORTE_MAXIMO_AHORRO en backend/src/utils/validacionAhorros.mjs (DECIMAL(10,2), F-66, U-35)
+const IMPORTE_MAXIMO_AHORRO = 99999999.99;
+
 const savings = ref([]);
 const selectedSavings = ref([]);
 const toast = useToast();
@@ -33,6 +36,12 @@ const { puedeCambiarPrivacidad } = usePrivacidad();
 const mostrarPrivacidad = computed(() => puedeCambiarPrivacidad(saving.value, { esAlta: !saving.value.id }));
 
 const savingDialog = ref(false);
+const ahorradoInputRef = ref(null);
+const importePeriodicoInputRef = ref(null);
+const movimientoImporteInputRef = ref(null);
+const ahorradoInvalido = ref(false);
+const importePeriodicoInvalido = ref(false);
+const movimientoImporteInvalido = ref(false);
 
 // DC-30: copia del ahorro al abrir el diálogo de edición, para avisar si se guarda sin cambios
 const savingOriginal = ref(null);
@@ -121,6 +130,8 @@ function openNewSaving() {
         propietario_id: null
     };
     savingOriginal.value = null;
+    ahorradoInvalido.value = false;
+    importePeriodicoInvalido.value = false;
     savingDialog.value = true;
 }
 
@@ -131,6 +142,9 @@ function hideDialog() {
 }
 
 async function saveSaving() {
+    const ahorradoOk = !ahorradoInputRef.value || ahorradoInputRef.value.confirmar();
+    const periodicoOk = !importePeriodicoInputRef.value || importePeriodicoInputRef.value.confirmar();
+    if (!ahorradoOk || !periodicoOk) return;
     try {
         // DC-30: guardar sin haber tocado nada no envía nada: avisa y cierra el diálogo
         if (saving.value.id && savingOriginal.value && JSON.stringify(snapshotSaving(saving.value)) === JSON.stringify(savingOriginal.value)) {
@@ -173,6 +187,8 @@ function editSaving(sav) {
         propietario_id: sav.propietario_id
     };
     savingOriginal.value = snapshotSaving(saving.value);
+    ahorradoInvalido.value = false;
+    importePeriodicoInvalido.value = false;
     savingDialog.value = true;
 }
 
@@ -194,7 +210,7 @@ async function deleteSaving() {
 }
 
 const isFormValid = computed(() => {
-    return saving.value.concepto.trim() !== '';
+    return saving.value.concepto.trim() !== '' && !ahorradoInvalido.value && !importePeriodicoInvalido.value;
 });
 
 const expandedRows = ref({});
@@ -298,16 +314,19 @@ const openNewMovimiento = (ahorroId) => {
         descripcion: ''
     };
     movimientoOriginal.value = null;
+    movimientoImporteInvalido.value = false;
     savingMovimientoDialog.value = true;
 };
 
 const editMovimiento = (mov) => {
     movimiento.value = { ...mov };
     movimientoOriginal.value = JSON.parse(JSON.stringify(movimiento.value));
+    movimientoImporteInvalido.value = false;
     savingMovimientoDialog.value = true;
 };
 
 const saveMovimiento = async () => {
+    if (movimientoImporteInputRef.value && !movimientoImporteInputRef.value.confirmar()) return;
     try {
         // DC-30: guardar sin haber tocado nada no envía nada: avisa y cierra el diálogo
         if (movimiento.value.id && movimientoOriginal.value && JSON.stringify(movimiento.value) === JSON.stringify(movimientoOriginal.value)) {
@@ -352,7 +371,7 @@ const hasInactiveSavings = computed(() => {
 const savingHasMovimientos = computed(() => !!saving.value.id && (movimientos.value[saving.value.id]?.length ?? 0) > 0);
 
 const isMovimientoFormValid = computed(() => {
-    return movimiento.value.fecha && movimiento.value.tipo;
+    return movimiento.value.fecha && movimiento.value.tipo && !movimientoImporteInvalido.value;
 });
 
 // F-19: exportación con escape CSV y neutralización de fórmulas (src/utils/csv.js)
@@ -509,7 +528,7 @@ onMounted(async () => {
             <div class="grid grid-cols-12 gap-4">
                 <div class="col-span-3">
                     <label for="importe" class="block font-bold mb-3">Importe</label>
-                    <ImporteInput id="importe" ref="importe" v-model="movimiento.importe" autofocus />
+                    <ImporteInput id="importe" ref="movimientoImporteInputRef" v-model="movimiento.importe" :min="-IMPORTE_MAXIMO_AHORRO" :max="IMPORTE_MAXIMO_AHORRO" autofocus @update:invalid="movimientoImporteInvalido = $event" />
                 </div>
                 <div class="col-span-5">
                     <label for="fecha" class="block font-bold mb-3">Fecha</label>
@@ -557,7 +576,7 @@ onMounted(async () => {
             <div class="flex gap-6">
                 <div class="flex-1">
                     <label for="ahorrado" class="block font-bold mb-3">Ahorrado</label>
-                    <ImporteInput id="ahorrado" v-model="saving.ahorrado" :disabled="savingHasMovimientos" />
+                    <ImporteInput id="ahorrado" ref="ahorradoInputRef" v-model="saving.ahorrado" :min="-IMPORTE_MAXIMO_AHORRO" :max="IMPORTE_MAXIMO_AHORRO" :disabled="savingHasMovimientos" @update:invalid="ahorradoInvalido = $event" />
                     <small v-if="savingHasMovimientos" class="text-gray-500">Bloqueado: el ahorro ya tiene movimientos. Para corregirlo, añade un movimiento positivo o negativo.</small>
                 </div>
                 <div class="flex-1">
@@ -572,7 +591,15 @@ onMounted(async () => {
                 </div>
                 <div class="flex-1">
                     <label for="importe_periodico" class="block font-bold mb-3">Ahorro sugerido</label>
-                    <ImporteInput id="importe_periodico" v-model="saving.importe_periodico" :min="0" />
+                    <ImporteInput
+                        id="importe_periodico"
+                        ref="importePeriodicoInputRef"
+                        v-model="saving.importe_periodico"
+                        :min="0"
+                        :max="IMPORTE_MAXIMO_AHORRO"
+                        mensajeMinimo="El ahorro sugerido no puede ser negativo."
+                        @update:invalid="importePeriodicoInvalido = $event"
+                    />
                 </div>
             </div>
             <div class="flex items-center gap-3">

@@ -357,7 +357,7 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         await expect(dialogo).toBeHidden();
     });
 
-    test('el campo ahorro sugerido exige mínimo 0 y no envía valores negativos (U-30)', async ({ paginaSesion: page }) => {
+    test('el campo ahorro sugerido exige mínimo 0 y no envía valores negativos (U-30, D-U30)', async ({ paginaSesion: page }) => {
         estado.ahorro = await nombre('e2e_dc30_aho', LIMITES.ahorros);
         registro.ahorro(estado.ahorro);
         expect(estado.ahorro).toMatch(/^e2e_dc30_aho_\d{8}_\d{6}$/);
@@ -368,9 +368,8 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
 
         await expect(dialogo).toBeVisible();
 
-        const importe = dialogo.locator('#importe_periodico input');
-
-        await expect(importe).toHaveAttribute('aria-valuemin', '0');
+        const importe = dialogo.locator('#importe_periodico');
+        const guardar = dialogo.getByRole('button', { name: 'Guardar' });
 
         await dialogo.locator('#concepto').fill(estado.ahorro);
         await importe.click();
@@ -378,6 +377,22 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         await importe.press('Backspace');
         await importe.pressSequentially('-25');
         await importe.press('Tab');
+
+        // D-U30: error visible al confirmar y Guardar deshabilitado sin descartar el signo menos en silencio
+        await expect(importe).toHaveValue('-25');
+        await expect(importe).toHaveAttribute('aria-invalid', 'true');
+        await expect(dialogo.getByRole('alert')).toContainText('negativo');
+        await expect(guardar).toBeDisabled();
+
+        // Al corregir a un valor no negativo, el error desaparece en el acto y se puede guardar
+        await importe.click();
+        await importe.press('Control+A');
+        await importe.press('Backspace');
+        await importe.pressSequentially('25');
+
+        await expect(dialogo.getByRole('alert')).toHaveCount(0);
+        await expect(importe).not.toHaveAttribute('aria-invalid', 'true');
+        await expect(guardar).toBeEnabled();
 
         const peticiones = [];
         const observarGuardado = async (ruta) => {
@@ -393,7 +408,7 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         try {
             const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()));
 
-            await dialogo.getByRole('button', { name: 'Guardar' }).click();
+            await guardar.click();
 
             expect((await guardado).status()).toBe(201);
             await expect(dialogo).toBeHidden();
@@ -410,14 +425,14 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         expect(Number(guardadoApi.importe_periodico)).toBeGreaterThanOrEqual(0);
     });
 
-    test('teclear un importe negativo en ahorro sugerido no muestra el signo menos (U-30)', async ({ paginaSesion: page }) => {
+    test('teclear un importe negativo en ahorro sugerido muestra error visible y conserva el texto (D-U30)', async ({ paginaSesion: page }) => {
         await page.getByRole('button', { name: 'Nuevo' }).click();
 
         const dialogo = page.getByRole('dialog', { name: 'Detalle del ahorro' });
 
         await expect(dialogo).toBeVisible();
 
-        const importe = dialogo.locator('#importe_periodico input');
+        const importe = dialogo.locator('#importe_periodico');
 
         await importe.click();
         await importe.press('Control+A');
@@ -425,7 +440,8 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         await importe.pressSequentially('-25');
         await importe.press('Tab');
 
-        await expect(importe).not.toHaveValue(/-/);
+        await expect(importe).toHaveValue('-25');
+        await expect(dialogo.getByRole('alert')).toContainText('negativo');
 
         await dialogo.getByRole('button', { name: 'Cancelar' }).click();
         await expect(dialogo).toBeHidden();

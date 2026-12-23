@@ -466,6 +466,12 @@ const filtersMensual = ref({
 });
 
 const submitted = ref(false);
+const importeAnualInputRef = ref(null);
+const importeAgrupadoInputRef = ref(null);
+const importeCargoInputRef = ref(null);
+const importeAnualInvalido = ref(false);
+const importeAgrupadoInvalido = ref(false);
+const importeCargoInvalido = ref(false);
 
 function openNew(periodicity) {
     bill.value = {
@@ -492,6 +498,9 @@ function openNew(periodicity) {
     modoFechas.value = 'manual'; // F-18: cada alta empieza en modo manual y sin fecha inicial
     anioReciboGuardado.value = null;
     billOriginal.value = null;
+    importeAnualInvalido.value = false;
+    importeAgrupadoInvalido.value = false;
+    importeCargoInvalido.value = false;
     billDialog.value = true;
 }
 
@@ -503,6 +512,9 @@ function hideDialog() {
 }
 
 async function guardarRecibo() {
+    if (billDialog.value && importeAnualInputRef.value && !importeAnualInputRef.value.confirmar()) return;
+    if (billDialogTB.value && importeAgrupadoInputRef.value && !importeAgrupadoInputRef.value.confirmar()) return;
+    if (billDialogTB_FC.value && importeCargoInputRef.value && !importeCargoInputRef.value.confirmar()) return;
     submitted.value = true;
 
     // DC-30: guardar sin haber tocado nada no envía nada: avisa y cierra el diálogo.
@@ -750,6 +762,9 @@ function editBill(prod, openFCDialog = false) {
     modoFechas.value = 'manual';
     // DC-14: el año del recibo es el de su fecha_inicial guardada
     anioReciboGuardado.value = bill.value.fecha_inicial ? Number(String(formatDate(bill.value.fecha_inicial, '-', true)).slice(0, 4)) : null;
+    importeAnualInvalido.value = false;
+    importeAgrupadoInvalido.value = false;
+    importeCargoInvalido.value = false;
 
     console.log('Recibo a editar: ', bill.value);
 
@@ -1631,7 +1646,7 @@ const inactiveBillsCount = (periodicity) => {
                     </div>
                     <div class="col-span-3">
                         <label for="importe" class="block font-bold mb-3">Importe</label>
-                        <ImporteInput id="importe" v-model="bill.importe" />
+                        <ImporteInput id="importe" ref="importeAnualInputRef" v-model="bill.importe" @update:invalid="importeAnualInvalido = $event" />
                     </div>
                     <div class="col-span-4">
                         <label for="periodicidad" class="block font-bold mb-3">Periodicidad</label>
@@ -1786,7 +1801,7 @@ const inactiveBillsCount = (periodicity) => {
 
             <template #footer>
                 <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" />
+                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeAnualInvalido" />
             </template>
         </Dialog>
 
@@ -1840,7 +1855,7 @@ const inactiveBillsCount = (periodicity) => {
                     </div>
                     <div class="col-span-3">
                         <label for="importe" class="block font-bold mb-3">Importe</label>
-                        <ImporteInput id="importe" v-model="bill.importe" />
+                        <ImporteInput id="importe" ref="importeAgrupadoInputRef" v-model="bill.importe" @update:invalid="importeAgrupadoInvalido = $event" />
                     </div>
                     <div class="col-span-4">
                         <label for="periodicidad" class="block font-bold mb-3">Periodicidad</label>
@@ -1864,7 +1879,7 @@ const inactiveBillsCount = (periodicity) => {
 
             <template #footer>
                 <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" />
+                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeAgrupadoInvalido" />
             </template>
         </Dialog>
 
@@ -1893,14 +1908,14 @@ const inactiveBillsCount = (periodicity) => {
                     </div>
                     <div class="col-span-4">
                         <label for="importe_cargo" class="block font-bold mb-3">Importe</label>
-                        <ImporteInput id="importe_cargo" v-model="bill.cargo[0].importe" />
+                        <ImporteInput id="importe_cargo" ref="importeCargoInputRef" v-model="bill.cargo[0].importe" @update:invalid="importeCargoInvalido = $event" />
                     </div>
                 </div>
             </div>
 
             <template #footer>
                 <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" />
+                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeCargoInvalido" />
             </template>
         </Dialog>
 

@@ -88,7 +88,7 @@ El template está estructurado en varias secciones:
 El componente implementa las siguientes validaciones:
 - El nombre de la cuenta es obligatorio
 - El tipo de cuenta es obligatorio
-- El saldo actual (`DECIMAL(12,2)`) usa [ImporteInput](./ImporteInput.md) (alcance de escritorio, `U-34`), admite negativos y valida de forma reactiva en `@input` el rango simétrico `±9 999 999 999,99 €` (`IMPORTE_MAXIMO_CUENTA = 9999999999.99`, U-33): no pasa `:min`/`:max` nativos a `InputNumber` para evitar el clamp silencioso al pulsar Guardar, expone `aria-valuemin`/`aria-valuemax` mediante `:pt`, marca `aria-invalid` / `p-invalid` y muestra aviso inline sin pisar el valor tecleado, y deshabilita `Guardar` en `isFormValid`; `backend/test/validacionCuentas.test.mjs` comprueba la paridad estática con `backend/src/utils/validacionCuentas.mjs`
+- El saldo actual (`DECIMAL(12,2)`) usa [ImporteInput](./ImporteInput.md) (`DC-93`, `U-34`, `U-33`), admite negativos y valida al confirmar (sin clamp ni parpadeo al teclear) el rango simétrico `±9 999 999 999,99 €` (`IMPORTE_MAXIMO_CUENTA = 9999999999.99`): muestra error en `<small role="alert">`, marca `aria-invalid="true"` + `aria-describedby` y deshabilita `Guardar` en `isFormValid` (confirmando también en `saveAccount()`); `backend/test/validacionCuentas.test.mjs` comprueba la paridad estática con `backend/src/utils/validacionCuentas.mjs`
 - La descripción no puede exceder los 255 caracteres
 - El IBAN es opcional: si se deja vacío se envía NULL, así que puede haber varias cuentas sin IBAN; un IBAN repetido lo rechaza el servidor
 - Los avisos de error muestran el mensaje que envía el servidor (`getApiErrorMessage`, ver [apiError](../utils/apiError.md)) y no el texto genérico de axios

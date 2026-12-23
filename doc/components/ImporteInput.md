@@ -1,51 +1,55 @@
 # Componente ImporteInput
 
-Fuente: `src/components/ImporteInput.vue`. Revisión estática completa: 2026-12-23.
+Fuente: `src/components/ImporteInput.vue` y `src/utils/importeFormato.js`. Revisión estática completa: 2026-12-23.
 
 ## Alcance
 
-Envuelve `InputNumber` de PrimeVue (`4.3.7`) con `mode="currency" currency="EUR" locale="es-ES" fluid` para corregir el problema `U-34` (`#323`) según la decisión D1-2 refinada.
+Sustituye a `InputNumber` de PrimeVue por `<InputText type="text" inputmode="decimal">` con interpretación pura al confirmar (`DC-93`, `U-34`, `U-33`, `U-35`).
 
-- **Alcance declarado:** escritorio (Edge/Chrome, eventos de teclado `keydown`/`keypress` y pegado `paste`). El comportamiento en teclado táctil móvil (donde algunos teclados solo emiten `beforeinput`/`input`) no está cubierto.
+- Una guarda estática (`backend/test/importeFormato.test.mjs`) impide usar `<InputNumber mode="currency">` fuera de las páginas de plantilla excluidas (`Crud.vue`, `views/uikit/TableDoc.vue`).
+- **Nota sobre pegado en pruebas E2E:** en HTTP no seguro (`navigator.clipboard` no disponible) el pegado real del portapapeles no es verificable desde Playwright; en la suite E2E se cubre la entrada sin eventos de teclado mediante `page.keyboard.insertText()` (`beforeinput` + `input`).
 
-## Mecanismo de PrimeVue 4.3.7
+## Gramática (`src/utils/importeFormato.js`, D6)
 
-Medido en Edge real vía CDP y en `node_modules/primevue/inputnumber/InputNumber.vue`:
-- **Teclado (`onInputKeyPress`):** `isDecimalSign(char)` solo admite la coma `,` en `es-ES` (`.` y `,` únicamente en `fr*`). El punto `.` **no** se inserta como separador de miles al teclear: se descarta en silencio (`25.5` → `255`, `25.55` → `2555`, `1.0` → `10`).
-- **Pegado (`onPaste`):** `parseValue(data)` elimina `_group` (`/[.]/g`, siempre construido con `{ useGrouping: true }` incluso si `:useGrouping="false"`).
-- **Re-renderizado de `:defaultValue`:** si cambia una prop reactiva de `<InputNumber>` (como `:invalid`) mientras el usuario teclea antes del `blur`, `InputText` re-aplica `:defaultValue="formattedValue"` y sobrescribe el texto en edición. Por eso `ImporteInput` no pasa `:invalid` reactivo a `<InputNumber>` y sincroniza `aria-invalid="true"` y `p-invalid` directamente sobre el `<input>` interno.
+- Vacío o solo espacios → `null`; signo `-` solo al inicio; acepta espacio/`€` al final para permitir reedición.
+- Enteros sin miles (`25`), con coma decimal opcional de 1 o 2 dígitos (`25,5`, `25,50`, `0,5`), coma final (`25,`), punto final (`25.` → `25`), coma inicial (`,5` → `0,50`) y grupos de miles exactos de 3 cifras cuyo primer grupo no empieza por `0` (`1.000`, `12.345`, `1.234,56`; rechaza `0.500`, `00.500`, `01.000`).
+- Rechaza sin conversión ni recorte silencioso:
+  - Punto decimal seguido de 1 o 2 dígitos (`25.5`, `25.50`, `1.0`, `.5`) → mensaje específico (`punto_decimal`).
+  - Más de 2 decimales (`25,555`) → mensaje específico (`mas_de_dos_decimales`).
+  - Formatos mixtos (`1,234.56`, `1.23.45`, `1,2,3`) o texto no numérico (`formato`).
+- `formatearImporte()` usa `Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', useGrouping: 'always', minimumFractionDigits: 2, maximumFractionDigits: 2 })` para garantizar el punto de miles también en 4 dígitos (`1.234,56 €`).
 
-## Comportamiento (D1-2 refinada)
+## Comportamiento (`D1-A`, `D-A`, `D-B`, `D-L`, `D-N`)
 
-1. **`NumpadDecimal` con `key === '.'`:** se traduce a `,` (tecla decimal inequívoca). Con `key === ','` conserva el comportamiento nativo.
-2. **Punto del teclado principal y pegado:** no se transforman. Los patrones válidos de miles (`1.234,56`, `1.000`, `12.345`) conservan exactamente el comportamiento actual sin aviso.
-3. **Aviso no silencioso:** si el punto va seguido de 1 o 2 dígitos al final del grupo (`25.5`, `25.50`, `1.0`, `.5`, patrón `/\.\d{1,2}(?:$|[^\d])/`), muestra un aviso inline (`role="status"`) y marca `aria-invalid="true"` / `p-invalid`, sin bloquear el botón Guardar ni convertir en silencio. El aviso no se oculta en el `blur` del propio campo para evitar desplazar los botones del pie del diálogo durante el clic.
+1. **Al enfocar (`D1-A`):** si el campo no tiene error, pasa a formato editable sin `€` ni puntos de miles (`1234,56`) y selecciona el texto; si está inválido conserva exactamente lo tecleado.
+2. **Al teclear (`D-N`, `O1`):** `NumpadDecimal` con `key === '.'` se traduce a `,` mediante `preventDefault()`, `setRangeText(',')` y evento `input` nativo. Antes de la primera confirmación no se muestran errores en vivo; si el texto es válido se emite `update:modelValue` solo cuando cambia el número (preserva `DC-30` con cadenas `DECIMAL` de la API).
+3. **Al confirmar (`blur`, `Enter` o `confirmar()`):** valida gramática y límites `[min, max]` sin recortar ni clampar (`D-L`). Si es válido formatea a `1.234,56 €`; si es inválido conserva el texto, muestra el error en `<small role="alert">` con altura reservada (`min-h-5`, `0 px` de desplazamiento), marca `aria-invalid="true"` + `aria-describedby` y emite `update:invalid(true)` para bloquear `Guardar` (`D-B`). Una vez mostrado un error, cada `input` revalida para limpiarlo en el acto cuando el texto vuelve a ser válido. Al desmontarse (`onBeforeUnmount`), si había error visible emite `update:invalid(false)` como defensa.
 
 ## Props y eventos
 
-| Prop | Tipo | Por defecto | Qué hace |
+| Prop / Método | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `modelValue` | `Number` | `null` | Importe numérico en euros |
-| `id` | `String` | `undefined` | `id` propagado al `<InputNumber>` interno |
+| `modelValue` | `Number \| String` | `null` | Importe numérico en euros (tolera cadenas `DECIMAL` de la API) |
+| `id` | `String` | `undefined` | `id` asignado directamente al `<InputText>` (`<label for>` nativo, `D4-A`) |
 | `disabled` | `Boolean` | `false` | Deshabilita la entrada |
-| `autofocus` | `Boolean` | `false` | Foco inicial en el `<InputNumber>` |
-| `invalid` | `Boolean` | `false` | Estado inválido externo (p. ej. rango de `U-33` en `Accounts.vue`), combinado con `avisoPunto` |
-| `min` / `max` | `Number` | `null` | Límites opcionales de `InputNumber` (p. ej. `:min="0"` en `importe_periodico` de `Savings.vue`) |
-| `pt` | `Object` | `undefined` | Pass-through propagado a `<InputNumber>` (p. ej. `aria-valuemin`/`aria-valuemax` en `Accounts.vue`) |
+| `autofocus` | `Boolean` | `false` | Foco inicial en el `<InputText>` |
+| `invalid` | `Boolean` | `false` | Estado inválido externo |
+| `min` / `max` | `Number` | `null` | Límites que validan sin clampar (`D-L`) |
+| `mensajeRango` / `mensajeMinimo` | `String` | `null` | Mensajes personalizados de rango o mínimo `0` |
+| `confirmar()` *(expuesto)* | `() => boolean` | — | Valida y confirma el campo desde el guardado de la vista |
 
-Emite `update:modelValue`, `input`, `focus` y `blur`.
+Emite `update:modelValue`, `update:invalid`, `input`, `focus` y `blur`.
 
 ## Dónde se usa
 
-Las 10 instancias de moneda `es-ES` en vistas de producción:
-- `Accounts.vue`: `#saldo_actual`
-- `Savings.vue`: `#importe`, `#ahorrado`, `#importe_periodico`
-- `Advances.vue`: `#importe_original`, `#pago_sugerido`, `#pago_importe`
-- `ListBills.vue`: `#importe` (diálogos anual y agrupado), `#importe_cargo`
+Las 10 instancias en vistas de producción:
+- [Accounts.vue](./Accounts.md): `#saldo_actual` (`±9 999 999 999,99 €`)
+- [Savings.vue](./Savings.md): `#importe`, `#ahorrado` (`±99 999 999,99 €`), `#importe_periodico` (`[0, 99 999 999,99 €]`)
+- [Advances.vue](./Advances.md): `#importe_original`, `#pago_sugerido`, `#pago_importe`
+- [ListBills.vue](./ListBills.md): `#importe` (diálogos anual y agrupado), `#importe_cargo`
 
 Excluidos (plantilla/demo, `U-08`/`U-03`): `Crud.vue` y `views/uikit/*`.
 
 ## Referencias
 
-- [Componente Accounts](./Accounts.md), [Savings](./Savings.md), [Advances](./Advances.md), [ListBills](./ListBills.md)
-- [Registro de hallazgos, U-34](../mantenimiento/registro-hallazgos_3de3.md)
+- [Decisión DC-93](../mantenimiento/registro-hallazgos_1de3.md) · [Registro U-34, U-33, U-35](../mantenimiento/registro-hallazgos_3de3.md)

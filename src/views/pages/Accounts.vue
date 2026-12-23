@@ -4,18 +4,10 @@ import { AccService } from '@/service/AccService';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv, ibanSeguro } from '@/utils/csv';
 import { useToast } from 'primevue/usetoast';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 
 // Espejo de IMPORTE_MAXIMO_CUENTA en backend/src/utils/validacionCuentas.mjs (DECIMAL(12,2), F-74, U-33)
 const IMPORTE_MAXIMO_CUENTA = 9999999999.99;
-const SALDO_ARIA_PT = {
-    pcInputText: {
-        root: {
-            'aria-valuemin': String(-IMPORTE_MAXIMO_CUENTA),
-            'aria-valuemax': String(IMPORTE_MAXIMO_CUENTA)
-        }
-    }
-};
 
 const accounts = ref([]);
 const selectedAccounts = ref([]);
@@ -32,25 +24,8 @@ const account = ref({
 });
 
 const accountDialog = ref(false);
-const saldoActualEnEdicion = ref(0);
-
-watch(
-    () => account.value.saldo_actual,
-    (valor) => {
-        saldoActualEnEdicion.value = valor;
-    }
-);
-
-function onSaldoInput({ value }) {
-    saldoActualEnEdicion.value = value;
-}
-
-const saldoFueraDeRango = computed(() => {
-    const valor = saldoActualEnEdicion.value;
-    if (valor === null || valor === undefined || valor === '' || valor === '-') return false;
-    const numero = Number(valor);
-    return Number.isFinite(numero) && Math.abs(numero) > IMPORTE_MAXIMO_CUENTA;
-});
+const saldoInputRef = ref(null);
+const saldoInvalido = ref(false);
 
 // DC-30: copia de la cuenta al abrir el diálogo de edición, para avisar si se guarda sin cambios
 const accountOriginal = ref(null);
@@ -123,7 +98,7 @@ function openNewAccount() {
         activa: 1
     };
     accountOriginal.value = null;
-    saldoActualEnEdicion.value = 0;
+    saldoInvalido.value = false;
     accountDialog.value = true;
 }
 
@@ -134,6 +109,7 @@ function hideDialog() {
 }
 
 async function saveAccount() {
+    if (saldoInputRef.value && !saldoInputRef.value.confirmar()) return;
     try {
         // DC-30: guardar sin haber tocado nada no envía nada: avisa y cierra el diálogo
         if (account.value.id && accountOriginal.value && JSON.stringify(account.value) === JSON.stringify(accountOriginal.value)) {
@@ -164,7 +140,7 @@ function editAccount(acc) {
         activa: acc.activa
     };
     accountOriginal.value = snapshotAccount(account.value);
-    saldoActualEnEdicion.value = account.value.saldo_actual;
+    saldoInvalido.value = false;
     accountDialog.value = true;
     console.log('editAccount(). Tipo de cuenta final:', account.value.tipo);
 }
@@ -187,7 +163,7 @@ async function deleteAccount() {
 }
 
 const isFormValid = computed(() => {
-    return account.value.nombre.trim() !== '' && account.value.tipo !== '' && !saldoFueraDeRango.value;
+    return account.value.nombre.trim() !== '' && account.value.tipo !== '' && !saldoInvalido.value;
 });
 
 // F-19: exportación con escape CSV y neutralización de fórmulas (src/utils/csv.js)
@@ -289,8 +265,15 @@ onMounted(() => {
                 </div>
                 <div class="flex-1">
                     <label for="saldo_actual" class="block font-bold mb-3">Saldo actual</label>
-                    <ImporteInput id="saldo_actual" v-model="account.saldo_actual" :invalid="saldoFueraDeRango" :pt="SALDO_ARIA_PT" @input="onSaldoInput" />
-                    <small v-if="saldoFueraDeRango" class="text-red-500">El saldo actual debe estar entre -9.999.999.999,99 € y 9.999.999.999,99 €.</small>
+                    <ImporteInput
+                        id="saldo_actual"
+                        ref="saldoInputRef"
+                        v-model="account.saldo_actual"
+                        :min="-IMPORTE_MAXIMO_CUENTA"
+                        :max="IMPORTE_MAXIMO_CUENTA"
+                        mensajeRango="El saldo actual debe estar entre -9.999.999.999,99 € y 9.999.999.999,99 €."
+                        @update:invalid="saldoInvalido = $event"
+                    />
                 </div>
             </div>
             <div>
