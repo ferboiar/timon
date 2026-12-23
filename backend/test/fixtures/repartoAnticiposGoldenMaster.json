@@ -1,0 +1,7955 @@
+{
+  "_meta": {
+    "origen": "main@36106e2 (algoritmo previo de db_utilsAdv.mjs)",
+    "fecha": "2026-12-23",
+    "criterio": "Muestra determinista de casos donde el algoritmo previo ya conciliaba exactamente (excluyendo delta=+-0.01 por H1)",
+    "totalCasos": 300
+  },
+  "casos": [
+    {
+      "id": "GM-001",
+      "descripcion": "F-58 ajuste final [10,10,10]->9.95",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 9.95,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 9.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          10.01,
+          10.04
+        ]
+      }
+    },
+    {
+      "id": "GM-005",
+      "descripcion": "p=[100,100] sug=100 pag=0 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 200,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          106
+        ]
+      }
+    },
+    {
+      "id": "GM-009",
+      "descripcion": "p=[100,100] sug=100 pag=0 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 200,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.05
+        ]
+      }
+    },
+    {
+      "id": "GM-015",
+      "descripcion": "p=[100,100] sug=100 pag=0 idx=0 est=pendiente imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 200,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 104
+      },
+      "esperado": {
+        "pagosFinales": [
+          96
+        ]
+      }
+    },
+    {
+      "id": "GM-019",
+      "descripcion": "p=[100,100] sug=100 pag=0 idx=0 est=pagado imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 106,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          106
+        ]
+      }
+    },
+    {
+      "id": "GM-023",
+      "descripcion": "p=[100,100] sug=100 pag=0 idx=0 est=pagado imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 100.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.05
+        ]
+      }
+    },
+    {
+      "id": "GM-029",
+      "descripcion": "p=[100,100] sug=100 pag=0 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 96,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          96
+        ]
+      }
+    },
+    {
+      "id": "GM-033",
+      "descripcion": "p=[100,100] sug=100 pag=1 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 200,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          106
+        ]
+      }
+    },
+    {
+      "id": "GM-037",
+      "descripcion": "p=[100,100] sug=100 pag=1 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 200,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.05
+        ]
+      }
+    },
+    {
+      "id": "GM-043",
+      "descripcion": "p=[100,100] sug=100 pag=1 idx=0 est=pendiente imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 200,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 104
+      },
+      "esperado": {
+        "pagosFinales": [
+          96
+        ]
+      }
+    },
+    {
+      "id": "GM-047",
+      "descripcion": "p=[100,100] sug=100 pag=1 idx=0 est=pagado imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 106,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          106
+        ]
+      }
+    },
+    {
+      "id": "GM-051",
+      "descripcion": "p=[100,100] sug=100 pag=1 idx=0 est=pagado imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 100.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.05
+        ]
+      }
+    },
+    {
+      "id": "GM-057",
+      "descripcion": "p=[100,100] sug=100 pag=1 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 96,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          96
+        ]
+      }
+    },
+    {
+      "id": "GM-061",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          103,
+          103
+        ]
+      }
+    },
+    {
+      "id": "GM-065",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.01,
+          100.04
+        ]
+      }
+    },
+    {
+      "id": "GM-069",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=0 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 101.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          98.99,
+          99.96
+        ]
+      }
+    },
+    {
+      "id": "GM-073",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          92,
+          93
+        ]
+      }
+    },
+    {
+      "id": "GM-077",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 203,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-081",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=0 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 199.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          99.99,
+          99.99
+        ]
+      }
+    },
+    {
+      "id": "GM-085",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 196,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          98,
+          98
+        ]
+      }
+    },
+    {
+      "id": "GM-089",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=1 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 194
+      },
+      "esperado": {
+        "pagosFinales": [
+          106
+        ]
+      }
+    },
+    {
+      "id": "GM-093",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=1 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 199.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.05
+        ]
+      }
+    },
+    {
+      "id": "GM-099",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=1 est=pendiente imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 204
+      },
+      "esperado": {
+        "pagosFinales": [
+          96
+        ]
+      }
+    },
+    {
+      "id": "GM-103",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=1 est=pagado imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 206,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          106
+        ]
+      }
+    },
+    {
+      "id": "GM-107",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=1 est=pagado imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 200.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.05
+        ]
+      }
+    },
+    {
+      "id": "GM-113",
+      "descripcion": "p=[100,100,100] sug=100 pag=0 idx=1 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 196,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          96
+        ]
+      }
+    },
+    {
+      "id": "GM-117",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          103,
+          103
+        ]
+      }
+    },
+    {
+      "id": "GM-121",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.01,
+          100.04
+        ]
+      }
+    },
+    {
+      "id": "GM-125",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=0 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 101.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          98.99,
+          99.96
+        ]
+      }
+    },
+    {
+      "id": "GM-129",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          92,
+          93
+        ]
+      }
+    },
+    {
+      "id": "GM-133",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 203,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-137",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=0 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 199.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          99.99,
+          99.99
+        ]
+      }
+    },
+    {
+      "id": "GM-141",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 196,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          98,
+          98
+        ]
+      }
+    },
+    {
+      "id": "GM-145",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=1 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 194
+      },
+      "esperado": {
+        "pagosFinales": [
+          106
+        ]
+      }
+    },
+    {
+      "id": "GM-149",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=1 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 199.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.05
+        ]
+      }
+    },
+    {
+      "id": "GM-155",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=1 est=pendiente imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 204
+      },
+      "esperado": {
+        "pagosFinales": [
+          96
+        ]
+      }
+    },
+    {
+      "id": "GM-159",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=1 est=pagado imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 206,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          106
+        ]
+      }
+    },
+    {
+      "id": "GM-163",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=1 est=pagado imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 200.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.05
+        ]
+      }
+    },
+    {
+      "id": "GM-169",
+      "descripcion": "p=[100,100,100] sug=100 pag=1 idx=1 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 196,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          96
+        ]
+      }
+    },
+    {
+      "id": "GM-173",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=0 est=pendiente imp=6",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 6,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 6
+      },
+      "esperado": {
+        "pagosFinales": [
+          12,
+          12
+        ]
+      }
+    },
+    {
+      "id": "GM-177",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=0 est=pendiente imp=9.98",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 9.98,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 9.98
+      },
+      "esperado": {
+        "pagosFinales": [
+          10.01,
+          10.01
+        ]
+      }
+    },
+    {
+      "id": "GM-181",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=0 est=pendiente imp=13",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 13,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 13
+      },
+      "esperado": {
+        "pagosFinales": [
+          8,
+          9
+        ]
+      }
+    },
+    {
+      "id": "GM-185",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=0 est=pagado imp=4",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 4,
+        "pendienteTotal": 26,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          13,
+          13
+        ]
+      }
+    },
+    {
+      "id": "GM-189",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=0 est=pagado imp=9.95",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 9.95,
+        "pendienteTotal": 20.05,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          10.01,
+          10.04
+        ]
+      }
+    },
+    {
+      "id": "GM-193",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=0 est=pagado imp=11.05",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 11.05,
+        "pendienteTotal": 18.95,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          8.99,
+          9.96
+        ]
+      }
+    },
+    {
+      "id": "GM-197",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=0 est=pagado imp=25",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 25,
+        "pendienteTotal": 5,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "GM-201",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=1 est=pendiente imp=8.95",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 8.95,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 18.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          11.05
+        ]
+      }
+    },
+    {
+      "id": "GM-207",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=1 est=pendiente imp=13",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 13,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 23
+      },
+      "esperado": {
+        "pagosFinales": [
+          7
+        ]
+      }
+    },
+    {
+      "id": "GM-212",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=1 est=pagado imp=6",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 6,
+        "pendienteTotal": 24,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 10
+      },
+      "esperado": {
+        "pagosFinales": [
+          14
+        ]
+      }
+    },
+    {
+      "id": "GM-218",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=1 est=pagado imp=10.05",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 10.05,
+        "pendienteTotal": 19.95,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 10
+      },
+      "esperado": {
+        "pagosFinales": [
+          9.95
+        ]
+      }
+    },
+    {
+      "id": "GM-222",
+      "descripcion": "p=[10,10,10] sug=10 pag=0 idx=1 est=pagado imp=16",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 16,
+        "pendienteTotal": 14,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 10
+      },
+      "esperado": {
+        "pagosFinales": [
+          4
+        ]
+      }
+    },
+    {
+      "id": "GM-227",
+      "descripcion": "p=[10,10,10] sug=10 pag=1 idx=0 est=pendiente imp=8.95",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 8.95,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 8.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          11.01,
+          10.04
+        ]
+      }
+    },
+    {
+      "id": "GM-231",
+      "descripcion": "p=[10,10,10] sug=10 pag=1 idx=0 est=pendiente imp=10.05",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 10.05,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 10.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          9.99,
+          9.96
+        ]
+      }
+    },
+    {
+      "id": "GM-235",
+      "descripcion": "p=[10,10,10] sug=10 pag=1 idx=0 est=pendiente imp=16",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 16,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 16
+      },
+      "esperado": {
+        "pagosFinales": [
+          7,
+          7
+        ]
+      }
+    },
+    {
+      "id": "GM-239",
+      "descripcion": "p=[10,10,10] sug=10 pag=1 idx=0 est=pagado imp=7",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 7,
+        "pendienteTotal": 23,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          12,
+          11
+        ]
+      }
+    },
+    {
+      "id": "GM-243",
+      "descripcion": "p=[10,10,10] sug=10 pag=1 idx=0 est=pagado imp=10.02",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 10.02,
+        "pendienteTotal": 19.98,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          9.99,
+          9.99
+        ]
+      }
+    },
+    {
+      "id": "GM-247",
+      "descripcion": "p=[10,10,10] sug=10 pag=1 idx=0 est=pagado imp=14",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 14,
+        "pendienteTotal": 16,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 10
+          },
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          8,
+          8
+        ]
+      }
+    },
+    {
+      "id": "GM-251",
+      "descripcion": "p=[10,10,10] sug=10 pag=1 idx=1 est=pendiente imp=6",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 6,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 16
+      },
+      "esperado": {
+        "pagosFinales": [
+          14
+        ]
+      }
+    },
+    {
+      "id": "GM-257",
+      "descripcion": "p=[10,10,10] sug=10 pag=1 idx=1 est=pendiente imp=10.05",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 10.05,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 20.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          9.95
+        ]
+      }
+    },
+    {
+      "id": "GM-261",
+      "descripcion": "p=[10,10,10] sug=10 pag=1 idx=1 est=pendiente imp=16",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 16,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 26
+      },
+      "esperado": {
+        "pagosFinales": [
+          4
+        ]
+      }
+    },
+    {
+      "id": "GM-266",
+      "descripcion": "p=[10,10,10] sug=10 pag=1 idx=1 est=pagado imp=8.95",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 8.95,
+        "pendienteTotal": 21.05,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 10
+      },
+      "esperado": {
+        "pagosFinales": [
+          11.05
+        ]
+      }
+    },
+    {
+      "id": "GM-272",
+      "descripcion": "p=[10,10,10] sug=10 pag=1 idx=1 est=pagado imp=13",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 13,
+        "pendienteTotal": 17,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 10
+          }
+        ],
+        "sumaOtrosPendientes": 10
+      },
+      "esperado": {
+        "pagosFinales": [
+          7
+        ]
+      }
+    },
+    {
+      "id": "GM-277",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=0 est=pendiente imp=6",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 6,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 6
+      },
+      "esperado": {
+        "pagosFinales": [
+          9,
+          15
+        ]
+      }
+    },
+    {
+      "id": "GM-281",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=0 est=pendiente imp=9.98",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 9.98,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 9.98
+      },
+      "esperado": {
+        "pagosFinales": [
+          5.02,
+          15
+        ]
+      }
+    },
+    {
+      "id": "GM-285",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=0 est=pendiente imp=13",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 13,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 13
+      },
+      "esperado": {
+        "pagosFinales": [
+          5,
+          12
+        ]
+      }
+    },
+    {
+      "id": "GM-289",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=0 est=pagado imp=4",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 4,
+        "pendienteTotal": 26,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          11,
+          15
+        ]
+      }
+    },
+    {
+      "id": "GM-293",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=0 est=pagado imp=9.95",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 9.95,
+        "pendienteTotal": 20.05,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          5.05,
+          15
+        ]
+      }
+    },
+    {
+      "id": "GM-297",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=0 est=pagado imp=11.05",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 11.05,
+        "pendienteTotal": 18.95,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          5,
+          13.95
+        ]
+      }
+    },
+    {
+      "id": "GM-301",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=0 est=pagado imp=25",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 25,
+        "pendienteTotal": 5,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          0.01,
+          4.99
+        ]
+      }
+    },
+    {
+      "id": "GM-305",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=1 est=pendiente imp=4.95",
+      "entrada": {
+        "previousImporte": 5,
+        "newImporte": 4.95,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 14.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          15.05
+        ]
+      }
+    },
+    {
+      "id": "GM-310",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=1 est=pendiente imp=8",
+      "entrada": {
+        "previousImporte": 5,
+        "newImporte": 8,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 18
+      },
+      "esperado": {
+        "pagosFinales": [
+          12
+        ]
+      }
+    },
+    {
+      "id": "GM-315",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=1 est=pagado imp=2",
+      "entrada": {
+        "previousImporte": 5,
+        "newImporte": 2,
+        "pendienteTotal": 28,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 10
+      },
+      "esperado": {
+        "pagosFinales": [
+          18
+        ]
+      }
+    },
+    {
+      "id": "GM-320",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=1 est=pagado imp=5.05",
+      "entrada": {
+        "previousImporte": 5,
+        "newImporte": 5.05,
+        "pendienteTotal": 24.95,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 10
+      },
+      "esperado": {
+        "pagosFinales": [
+          14.95
+        ]
+      }
+    },
+    {
+      "id": "GM-324",
+      "descripcion": "p=[10,5,15] sug=10 pag=0 idx=1 est=pagado imp=11",
+      "entrada": {
+        "previousImporte": 5,
+        "newImporte": 11,
+        "pendienteTotal": 19,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 10
+      },
+      "esperado": {
+        "pagosFinales": [
+          9
+        ]
+      }
+    },
+    {
+      "id": "GM-329",
+      "descripcion": "p=[10,5,15] sug=10 pag=1 idx=0 est=pendiente imp=8.95",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 8.95,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 8.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          6.05,
+          15
+        ]
+      }
+    },
+    {
+      "id": "GM-333",
+      "descripcion": "p=[10,5,15] sug=10 pag=1 idx=0 est=pendiente imp=10.05",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 10.05,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 10.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          5,
+          14.95
+        ]
+      }
+    },
+    {
+      "id": "GM-337",
+      "descripcion": "p=[10,5,15] sug=10 pag=1 idx=0 est=pendiente imp=16",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 16,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 16
+      },
+      "esperado": {
+        "pagosFinales": [
+          4,
+          10
+        ]
+      }
+    },
+    {
+      "id": "GM-341",
+      "descripcion": "p=[10,5,15] sug=10 pag=1 idx=0 est=pagado imp=7",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 7,
+        "pendienteTotal": 23,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          8,
+          15
+        ]
+      }
+    },
+    {
+      "id": "GM-345",
+      "descripcion": "p=[10,5,15] sug=10 pag=1 idx=0 est=pagado imp=10.02",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 10.02,
+        "pendienteTotal": 19.98,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          5,
+          14.98
+        ]
+      }
+    },
+    {
+      "id": "GM-349",
+      "descripcion": "p=[10,5,15] sug=10 pag=1 idx=0 est=pagado imp=14",
+      "entrada": {
+        "previousImporte": 10,
+        "newImporte": 14,
+        "pendienteTotal": 16,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 5
+          },
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          5,
+          11
+        ]
+      }
+    },
+    {
+      "id": "GM-353",
+      "descripcion": "p=[10,5,15] sug=10 pag=1 idx=1 est=pendiente imp=2",
+      "entrada": {
+        "previousImporte": 5,
+        "newImporte": 2,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 12
+      },
+      "esperado": {
+        "pagosFinales": [
+          18
+        ]
+      }
+    },
+    {
+      "id": "GM-358",
+      "descripcion": "p=[10,5,15] sug=10 pag=1 idx=1 est=pendiente imp=5.05",
+      "entrada": {
+        "previousImporte": 5,
+        "newImporte": 5.05,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 15.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          14.95
+        ]
+      }
+    },
+    {
+      "id": "GM-362",
+      "descripcion": "p=[10,5,15] sug=10 pag=1 idx=1 est=pendiente imp=11",
+      "entrada": {
+        "previousImporte": 5,
+        "newImporte": 11,
+        "pendienteTotal": 30,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 21
+      },
+      "esperado": {
+        "pagosFinales": [
+          9
+        ]
+      }
+    },
+    {
+      "id": "GM-367",
+      "descripcion": "p=[10,5,15] sug=10 pag=1 idx=1 est=pagado imp=4.95",
+      "entrada": {
+        "previousImporte": 5,
+        "newImporte": 4.95,
+        "pendienteTotal": 25.05,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 10
+      },
+      "esperado": {
+        "pagosFinales": [
+          15.05
+        ]
+      }
+    },
+    {
+      "id": "GM-372",
+      "descripcion": "p=[10,5,15] sug=10 pag=1 idx=1 est=pagado imp=8",
+      "entrada": {
+        "previousImporte": 5,
+        "newImporte": 8,
+        "pendienteTotal": 22,
+        "pagoSugerido": 10,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 15
+          }
+        ],
+        "sumaOtrosPendientes": 10
+      },
+      "esperado": {
+        "pagosFinales": [
+          12
+        ]
+      }
+    },
+    {
+      "id": "GM-377",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          56,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-381",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          50.05,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-385",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=0 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 101.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          148.95
+        ]
+      }
+    },
+    {
+      "id": "GM-389",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          135
+        ]
+      }
+    },
+    {
+      "id": "GM-393",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 203,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          53,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-397",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=0 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 199.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          149.98
+        ]
+      }
+    },
+    {
+      "id": "GM-401",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 196,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          146
+        ]
+      }
+    },
+    {
+      "id": "GM-405",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=1 est=pendiente imp=44",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 44,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 144
+      },
+      "esperado": {
+        "pagosFinales": [
+          156
+        ]
+      }
+    },
+    {
+      "id": "GM-409",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=1 est=pendiente imp=49.95",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 49.95,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 149.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          150.05
+        ]
+      }
+    },
+    {
+      "id": "GM-414",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=1 est=pendiente imp=53",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 53,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 153
+      },
+      "esperado": {
+        "pagosFinales": [
+          147
+        ]
+      }
+    },
+    {
+      "id": "GM-418",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=1 est=pagado imp=35",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 35,
+        "pendienteTotal": 265,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          165
+        ]
+      }
+    },
+    {
+      "id": "GM-422",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=1 est=pagado imp=48.95",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 48.95,
+        "pendienteTotal": 251.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          151.05
+        ]
+      }
+    },
+    {
+      "id": "GM-427",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=1 est=pagado imp=51.05",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 51.05,
+        "pendienteTotal": 248.95,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          148.95
+        ]
+      }
+    },
+    {
+      "id": "GM-431",
+      "descripcion": "p=[100,50,150] sug=100 pag=0 idx=1 est=pagado imp=65",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 65,
+        "pendienteTotal": 235,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          135
+        ]
+      }
+    },
+    {
+      "id": "GM-435",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=0 est=pendiente imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 97
+      },
+      "esperado": {
+        "pagosFinales": [
+          53,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-439",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=0 est=pendiente imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100.02
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          149.98
+        ]
+      }
+    },
+    {
+      "id": "GM-443",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=0 est=pendiente imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 104
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          146
+        ]
+      }
+    },
+    {
+      "id": "GM-447",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=0 est=pagado imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 206,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          56,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-451",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=0 est=pagado imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 200.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          50.05,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-455",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=0 est=pagado imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 198.95,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          148.95
+        ]
+      }
+    },
+    {
+      "id": "GM-459",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=0 est=pagado imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 185,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          135
+        ]
+      }
+    },
+    {
+      "id": "GM-463",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=1 est=pendiente imp=47",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 47,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 147
+      },
+      "esperado": {
+        "pagosFinales": [
+          153
+        ]
+      }
+    },
+    {
+      "id": "GM-468",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=1 est=pendiente imp=50.05",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 50.05,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 150.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          149.95
+        ]
+      }
+    },
+    {
+      "id": "GM-472",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=1 est=pendiente imp=56",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 56,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 156
+      },
+      "esperado": {
+        "pagosFinales": [
+          144
+        ]
+      }
+    },
+    {
+      "id": "GM-476",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=1 est=pagado imp=46",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 46,
+        "pendienteTotal": 254,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          154
+        ]
+      }
+    },
+    {
+      "id": "GM-481",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=1 est=pagado imp=50.02",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 50.02,
+        "pendienteTotal": 249.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          149.98
+        ]
+      }
+    },
+    {
+      "id": "GM-485",
+      "descripcion": "p=[100,50,150] sug=100 pag=1 idx=1 est=pagado imp=54",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 54,
+        "pendienteTotal": 246,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          146
+        ]
+      }
+    },
+    {
+      "id": "GM-489",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          150,
+          56
+        ]
+      }
+    },
+    {
+      "id": "GM-493",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          150,
+          50.05
+        ]
+      }
+    },
+    {
+      "id": "GM-497",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=0 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 101.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          148.95,
+          50
+        ]
+      }
+    },
+    {
+      "id": "GM-501",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          135,
+          50
+        ]
+      }
+    },
+    {
+      "id": "GM-505",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 203,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          150,
+          53
+        ]
+      }
+    },
+    {
+      "id": "GM-509",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=0 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 199.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          149.98,
+          50
+        ]
+      }
+    },
+    {
+      "id": "GM-513",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 196,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          146,
+          50
+        ]
+      }
+    },
+    {
+      "id": "GM-517",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=1 est=pendiente imp=144",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 144,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 244
+      },
+      "esperado": {
+        "pagosFinales": [
+          56
+        ]
+      }
+    },
+    {
+      "id": "GM-521",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=1 est=pendiente imp=149.95",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 149.95,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 249.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          50.05
+        ]
+      }
+    },
+    {
+      "id": "GM-526",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=1 est=pendiente imp=153",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 153,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 253
+      },
+      "esperado": {
+        "pagosFinales": [
+          47
+        ]
+      }
+    },
+    {
+      "id": "GM-530",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=1 est=pagado imp=135",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 135,
+        "pendienteTotal": 165,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          65
+        ]
+      }
+    },
+    {
+      "id": "GM-534",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=1 est=pagado imp=148.95",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 148.95,
+        "pendienteTotal": 151.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          51.05
+        ]
+      }
+    },
+    {
+      "id": "GM-539",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=1 est=pagado imp=151.05",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 151.05,
+        "pendienteTotal": 148.95,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          48.95
+        ]
+      }
+    },
+    {
+      "id": "GM-543",
+      "descripcion": "p=[100,150,50] sug=100 pag=0 idx=1 est=pagado imp=165",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 165,
+        "pendienteTotal": 135,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          35
+        ]
+      }
+    },
+    {
+      "id": "GM-547",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=0 est=pendiente imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 97
+      },
+      "esperado": {
+        "pagosFinales": [
+          150,
+          53
+        ]
+      }
+    },
+    {
+      "id": "GM-551",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=0 est=pendiente imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 100.02
+      },
+      "esperado": {
+        "pagosFinales": [
+          149.98,
+          50
+        ]
+      }
+    },
+    {
+      "id": "GM-555",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=0 est=pendiente imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 104
+      },
+      "esperado": {
+        "pagosFinales": [
+          146,
+          50
+        ]
+      }
+    },
+    {
+      "id": "GM-559",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=0 est=pagado imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 206,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          150,
+          56
+        ]
+      }
+    },
+    {
+      "id": "GM-563",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=0 est=pagado imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 200.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          150,
+          50.05
+        ]
+      }
+    },
+    {
+      "id": "GM-567",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=0 est=pagado imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 198.95,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          148.95,
+          50
+        ]
+      }
+    },
+    {
+      "id": "GM-571",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=0 est=pagado imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 185,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          135,
+          50
+        ]
+      }
+    },
+    {
+      "id": "GM-575",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=1 est=pendiente imp=147",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 147,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 247
+      },
+      "esperado": {
+        "pagosFinales": [
+          53
+        ]
+      }
+    },
+    {
+      "id": "GM-580",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=1 est=pendiente imp=150.05",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 150.05,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 250.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          49.95
+        ]
+      }
+    },
+    {
+      "id": "GM-584",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=1 est=pendiente imp=156",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 156,
+        "pendienteTotal": 300,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 256
+      },
+      "esperado": {
+        "pagosFinales": [
+          44
+        ]
+      }
+    },
+    {
+      "id": "GM-588",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=1 est=pagado imp=146",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 146,
+        "pendienteTotal": 154,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          54
+        ]
+      }
+    },
+    {
+      "id": "GM-592",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=1 est=pagado imp=149.98",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 149.98,
+        "pendienteTotal": 150.02,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          50.02
+        ]
+      }
+    },
+    {
+      "id": "GM-597",
+      "descripcion": "p=[100,150,50] sug=100 pag=1 idx=1 est=pagado imp=154",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 154,
+        "pendienteTotal": 146,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 50
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          46
+        ]
+      }
+    },
+    {
+      "id": "GM-601",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          153,
+          153
+        ]
+      }
+    },
+    {
+      "id": "GM-605",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          150.01,
+          150.04
+        ]
+      }
+    },
+    {
+      "id": "GM-609",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=0 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 101.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          148.95,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-613",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          135,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-617",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 303,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          152,
+          151
+        ]
+      }
+    },
+    {
+      "id": "GM-621",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=0 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 299.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          149.98,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-625",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 296,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          146,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-629",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=1 est=pendiente imp=144",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 144,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 244
+      },
+      "esperado": {
+        "pagosFinales": [
+          156
+        ]
+      }
+    },
+    {
+      "id": "GM-633",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=1 est=pendiente imp=149.95",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 149.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 249.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          150.05
+        ]
+      }
+    },
+    {
+      "id": "GM-638",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=1 est=pendiente imp=153",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 153,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 253
+      },
+      "esperado": {
+        "pagosFinales": [
+          147
+        ]
+      }
+    },
+    {
+      "id": "GM-642",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=1 est=pagado imp=135",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 135,
+        "pendienteTotal": 265,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          165
+        ]
+      }
+    },
+    {
+      "id": "GM-646",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=1 est=pagado imp=148.95",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 148.95,
+        "pendienteTotal": 251.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          151.05
+        ]
+      }
+    },
+    {
+      "id": "GM-651",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=1 est=pagado imp=151.05",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 151.05,
+        "pendienteTotal": 248.95,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          148.95
+        ]
+      }
+    },
+    {
+      "id": "GM-655",
+      "descripcion": "p=[100,150,150] sug=100 pag=0 idx=1 est=pagado imp=165",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 165,
+        "pendienteTotal": 235,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          135
+        ]
+      }
+    },
+    {
+      "id": "GM-659",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=0 est=pendiente imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 97
+      },
+      "esperado": {
+        "pagosFinales": [
+          152,
+          151
+        ]
+      }
+    },
+    {
+      "id": "GM-663",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=0 est=pendiente imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100.02
+      },
+      "esperado": {
+        "pagosFinales": [
+          149.98,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-667",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=0 est=pendiente imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 104
+      },
+      "esperado": {
+        "pagosFinales": [
+          146,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-671",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=0 est=pagado imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 306,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          153,
+          153
+        ]
+      }
+    },
+    {
+      "id": "GM-675",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=0 est=pagado imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 300.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          150.01,
+          150.04
+        ]
+      }
+    },
+    {
+      "id": "GM-679",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=0 est=pagado imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 298.95,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          148.95,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-683",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=0 est=pagado imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 285,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 150
+          },
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          135,
+          150
+        ]
+      }
+    },
+    {
+      "id": "GM-687",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=1 est=pendiente imp=147",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 147,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 247
+      },
+      "esperado": {
+        "pagosFinales": [
+          153
+        ]
+      }
+    },
+    {
+      "id": "GM-692",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=1 est=pendiente imp=150.05",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 150.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 250.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          149.95
+        ]
+      }
+    },
+    {
+      "id": "GM-696",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=1 est=pendiente imp=156",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 156,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 256
+      },
+      "esperado": {
+        "pagosFinales": [
+          144
+        ]
+      }
+    },
+    {
+      "id": "GM-700",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=1 est=pagado imp=146",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 146,
+        "pendienteTotal": 254,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          154
+        ]
+      }
+    },
+    {
+      "id": "GM-705",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=1 est=pagado imp=150.02",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 150.02,
+        "pendienteTotal": 249.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          149.98
+        ]
+      }
+    },
+    {
+      "id": "GM-709",
+      "descripcion": "p=[100,150,150] sug=100 pag=1 idx=1 est=pagado imp=154",
+      "entrada": {
+        "previousImporte": 150,
+        "newImporte": 154,
+        "pendienteTotal": 246,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          146
+        ]
+      }
+    },
+    {
+      "id": "GM-713",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          103,
+          203
+        ]
+      }
+    },
+    {
+      "id": "GM-717",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.01,
+          200.04
+        ]
+      }
+    },
+    {
+      "id": "GM-721",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=0 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 101.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          100,
+          198.95
+        ]
+      }
+    },
+    {
+      "id": "GM-725",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          100,
+          185
+        ]
+      }
+    },
+    {
+      "id": "GM-729",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 303,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          201
+        ]
+      }
+    },
+    {
+      "id": "GM-733",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=0 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 299.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          100,
+          199.98
+        ]
+      }
+    },
+    {
+      "id": "GM-737",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 296,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          100,
+          196
+        ]
+      }
+    },
+    {
+      "id": "GM-741",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=1 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 194
+      },
+      "esperado": {
+        "pagosFinales": [
+          206
+        ]
+      }
+    },
+    {
+      "id": "GM-745",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=1 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 199.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          200.05
+        ]
+      }
+    },
+    {
+      "id": "GM-750",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=1 est=pendiente imp=103",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 103,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 203
+      },
+      "esperado": {
+        "pagosFinales": [
+          197
+        ]
+      }
+    },
+    {
+      "id": "GM-754",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=1 est=pagado imp=85",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 85,
+        "pendienteTotal": 315,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          215
+        ]
+      }
+    },
+    {
+      "id": "GM-758",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=1 est=pagado imp=98.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 98.95,
+        "pendienteTotal": 301.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          201.05
+        ]
+      }
+    },
+    {
+      "id": "GM-763",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=1 est=pagado imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 298.95,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          198.95
+        ]
+      }
+    },
+    {
+      "id": "GM-767",
+      "descripcion": "p=[100,100,200] sug=100 pag=0 idx=1 est=pagado imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 285,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          185
+        ]
+      }
+    },
+    {
+      "id": "GM-771",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=0 est=pendiente imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 97
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          201
+        ]
+      }
+    },
+    {
+      "id": "GM-775",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=0 est=pendiente imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 100.02
+      },
+      "esperado": {
+        "pagosFinales": [
+          100,
+          199.98
+        ]
+      }
+    },
+    {
+      "id": "GM-779",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=0 est=pendiente imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 104
+      },
+      "esperado": {
+        "pagosFinales": [
+          100,
+          196
+        ]
+      }
+    },
+    {
+      "id": "GM-783",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=0 est=pagado imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 306,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          103,
+          203
+        ]
+      }
+    },
+    {
+      "id": "GM-787",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=0 est=pagado imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 300.05,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.01,
+          200.04
+        ]
+      }
+    },
+    {
+      "id": "GM-791",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=0 est=pagado imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 298.95,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          100,
+          198.95
+        ]
+      }
+    },
+    {
+      "id": "GM-795",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=0 est=pagado imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 285,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          100,
+          185
+        ]
+      }
+    },
+    {
+      "id": "GM-799",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=1 est=pendiente imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 197
+      },
+      "esperado": {
+        "pagosFinales": [
+          203
+        ]
+      }
+    },
+    {
+      "id": "GM-804",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=1 est=pendiente imp=100.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 200.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          199.95
+        ]
+      }
+    },
+    {
+      "id": "GM-808",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=1 est=pendiente imp=106",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 106,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 206
+      },
+      "esperado": {
+        "pagosFinales": [
+          194
+        ]
+      }
+    },
+    {
+      "id": "GM-812",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=1 est=pagado imp=96",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 96,
+        "pendienteTotal": 304,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          204
+        ]
+      }
+    },
+    {
+      "id": "GM-817",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=1 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 299.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          199.98
+        ]
+      }
+    },
+    {
+      "id": "GM-821",
+      "descripcion": "p=[100,100,200] sug=100 pag=1 idx=1 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 296,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 200
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          196
+        ]
+      }
+    },
+    {
+      "id": "GM-825",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          102,
+          102
+        ]
+      }
+    },
+    {
+      "id": "GM-829",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.01,
+          100.01,
+          100.03
+        ]
+      }
+    },
+    {
+      "id": "GM-833",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=0 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 101.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          98.99,
+          99.99,
+          99.97
+        ]
+      }
+    },
+    {
+      "id": "GM-837",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          95,
+          95,
+          95
+        ]
+      }
+    },
+    {
+      "id": "GM-841",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 303,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          101,
+          101,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-845",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=0 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 299.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          99.99,
+          99.99,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-849",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 296,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          98,
+          99,
+          99
+        ]
+      }
+    },
+    {
+      "id": "GM-853",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=1 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 194
+      },
+      "esperado": {
+        "pagosFinales": [
+          103,
+          103
+        ]
+      }
+    },
+    {
+      "id": "GM-857",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=1 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 199.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.01,
+          100.04
+        ]
+      }
+    },
+    {
+      "id": "GM-861",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=1 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 201.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          98.99,
+          99.96
+        ]
+      }
+    },
+    {
+      "id": "GM-865",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=1 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 215
+      },
+      "esperado": {
+        "pagosFinales": [
+          92,
+          93
+        ]
+      }
+    },
+    {
+      "id": "GM-869",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=1 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 303,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-873",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=1 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 299.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          99.99,
+          99.99
+        ]
+      }
+    },
+    {
+      "id": "GM-877",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=0 idx=1 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 296,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          98,
+          98
+        ]
+      }
+    },
+    {
+      "id": "GM-881",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          102,
+          102
+        ]
+      }
+    },
+    {
+      "id": "GM-885",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.01,
+          100.01,
+          100.03
+        ]
+      }
+    },
+    {
+      "id": "GM-889",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=0 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 101.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          98.99,
+          99.99,
+          99.97
+        ]
+      }
+    },
+    {
+      "id": "GM-893",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          95,
+          95,
+          95
+        ]
+      }
+    },
+    {
+      "id": "GM-897",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 303,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          101,
+          101,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-901",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=0 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 299.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          99.99,
+          99.99,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-905",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 296,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          98,
+          99,
+          99
+        ]
+      }
+    },
+    {
+      "id": "GM-909",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=1 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 194
+      },
+      "esperado": {
+        "pagosFinales": [
+          103,
+          103
+        ]
+      }
+    },
+    {
+      "id": "GM-913",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=1 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 199.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.01,
+          100.04
+        ]
+      }
+    },
+    {
+      "id": "GM-917",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=1 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 201.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          98.99,
+          99.96
+        ]
+      }
+    },
+    {
+      "id": "GM-921",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=1 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 215
+      },
+      "esperado": {
+        "pagosFinales": [
+          92,
+          93
+        ]
+      }
+    },
+    {
+      "id": "GM-925",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=1 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 303,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-929",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=1 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 299.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          99.99,
+          99.99
+        ]
+      }
+    },
+    {
+      "id": "GM-933",
+      "descripcion": "p=[100,100,100,100] sug=100 pag=1 idx=1 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 296,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          98,
+          98
+        ]
+      }
+    },
+    {
+      "id": "GM-937",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          56,
+          150,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-941",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          50.05,
+          150,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-945",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=0 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 101.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          148.95,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-949",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          135,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-953",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 303,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          53,
+          150,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-957",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=0 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 299.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          149.98,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-961",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 296,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          146,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-965",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=1 est=pendiente imp=44",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 44,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 144
+      },
+      "esperado": {
+        "pagosFinales": [
+          153,
+          103
+        ]
+      }
+    },
+    {
+      "id": "GM-969",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=1 est=pendiente imp=49.95",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 49.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 149.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          150.01,
+          100.04
+        ]
+      }
+    },
+    {
+      "id": "GM-973",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=1 est=pendiente imp=51.05",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 51.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 151.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          148.95,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-977",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=1 est=pendiente imp=65",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 65,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 165
+      },
+      "esperado": {
+        "pagosFinales": [
+          135,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-981",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=1 est=pagado imp=47",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 47,
+        "pendienteTotal": 353,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          152,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-985",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=1 est=pagado imp=50.02",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 50.02,
+        "pendienteTotal": 349.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          149.98,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-989",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=0 idx=1 est=pagado imp=54",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 54,
+        "pendienteTotal": 346,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          146,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-993",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          56,
+          150,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-997",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          50.05,
+          150,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1001",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=0 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 101.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          148.95,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1005",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          135,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1009",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 303,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          53,
+          150,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1013",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=0 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 299.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          149.98,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1017",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 296,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 50
+          },
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          50,
+          146,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1021",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=1 est=pendiente imp=44",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 44,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 144
+      },
+      "esperado": {
+        "pagosFinales": [
+          153,
+          103
+        ]
+      }
+    },
+    {
+      "id": "GM-1025",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=1 est=pendiente imp=49.95",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 49.95,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 149.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          150.01,
+          100.04
+        ]
+      }
+    },
+    {
+      "id": "GM-1029",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=1 est=pendiente imp=51.05",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 51.05,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 151.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          148.95,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1033",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=1 est=pendiente imp=65",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 65,
+        "pendienteTotal": 400,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 165
+      },
+      "esperado": {
+        "pagosFinales": [
+          135,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1037",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=1 est=pagado imp=47",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 47,
+        "pendienteTotal": 353,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          152,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-1041",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=1 est=pagado imp=50.02",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 50.02,
+        "pendienteTotal": 349.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          149.98,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1045",
+      "descripcion": "p=[100,50,150,100] sug=100 pag=1 idx=1 est=pagado imp=54",
+      "entrada": {
+        "previousImporte": 50,
+        "newImporte": 54,
+        "pendienteTotal": 346,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 150
+          },
+          {
+            "id": 4,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          146,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1049",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          102,
+          101,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-1055",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=0 est=pendiente imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100.02
+      },
+      "esperado": {
+        "pagosFinales": [
+          99.99,
+          99.99,
+          100,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1061",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          96,
+          96,
+          96,
+          97
+        ]
+      }
+    },
+    {
+      "id": "GM-1065",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 403,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          101,
+          101,
+          101,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1073",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 396,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          99,
+          99,
+          99,
+          99
+        ]
+      }
+    },
+    {
+      "id": "GM-1077",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=1 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 194
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          102,
+          102
+        ]
+      }
+    },
+    {
+      "id": "GM-1081",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=1 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 199.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.01,
+          100.01,
+          100.03
+        ]
+      }
+    },
+    {
+      "id": "GM-1085",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=1 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 201.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          98.99,
+          99.99,
+          99.97
+        ]
+      }
+    },
+    {
+      "id": "GM-1089",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=1 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 215
+      },
+      "esperado": {
+        "pagosFinales": [
+          95,
+          95,
+          95
+        ]
+      }
+    },
+    {
+      "id": "GM-1093",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=1 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 403,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          101,
+          101,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-1097",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=1 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 399.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          99.99,
+          99.99,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1101",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=0 idx=1 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 396,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          98,
+          99,
+          99
+        ]
+      }
+    },
+    {
+      "id": "GM-1105",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          102,
+          101,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-1111",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=0 est=pendiente imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100.02
+      },
+      "esperado": {
+        "pagosFinales": [
+          99.99,
+          99.99,
+          100,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1117",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          96,
+          96,
+          96,
+          97
+        ]
+      }
+    },
+    {
+      "id": "GM-1121",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 403,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          101,
+          101,
+          101,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1129",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 396,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          99,
+          99,
+          99,
+          99
+        ]
+      }
+    },
+    {
+      "id": "GM-1133",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=1 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 194
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          102,
+          102
+        ]
+      }
+    },
+    {
+      "id": "GM-1137",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=1 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 199.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.01,
+          100.01,
+          100.03
+        ]
+      }
+    },
+    {
+      "id": "GM-1141",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=1 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 201.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          98.99,
+          99.99,
+          99.97
+        ]
+      }
+    },
+    {
+      "id": "GM-1145",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=1 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 500,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 215
+      },
+      "esperado": {
+        "pagosFinales": [
+          95,
+          95,
+          95
+        ]
+      }
+    },
+    {
+      "id": "GM-1149",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=1 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 403,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          101,
+          101,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-1153",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=1 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 399.98,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          99.99,
+          99.99,
+          100
+        ]
+      }
+    },
+    {
+      "id": "GM-1157",
+      "descripcion": "p=[100,100,100,100,100] sug=100 pag=1 idx=1 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 396,
+        "pagoSugerido": 100,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          },
+          {
+            "id": 4,
+            "importe": 100
+          },
+          {
+            "id": 5,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          98,
+          99,
+          99
+        ]
+      }
+    },
+    {
+      "id": "GM-1161",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=0 idx=0 est=pendiente imp=27.33",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 27.33,
+        "pendienteTotal": 100,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 33.33
+          },
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 27.33
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          33.33,
+          6.01
+        ]
+      }
+    },
+    {
+      "id": "GM-1165",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=0 idx=0 est=pendiente imp=33.28",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 33.28,
+        "pendienteTotal": 100,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 33.33
+          },
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 33.28
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          33.33,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": "GM-1175",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=0 idx=0 est=pagado imp=27.33",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 27.33,
+        "pendienteTotal": 72.67,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 33.33
+          },
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          33.33,
+          6.01
+        ]
+      }
+    },
+    {
+      "id": "GM-1179",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=0 idx=0 est=pagado imp=33.28",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 33.28,
+        "pendienteTotal": 66.72,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 33.33
+          },
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          33.33,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": "GM-1189",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=0 idx=1 est=pendiente imp=27.33",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 27.33,
+        "pendienteTotal": 100,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 60.66
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          6.01
+        ]
+      }
+    },
+    {
+      "id": "GM-1193",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=0 idx=1 est=pendiente imp=33.28",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 33.28,
+        "pendienteTotal": 100,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 66.61
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          0.06
+        ]
+      }
+    },
+    {
+      "id": "GM-1204",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=0 idx=1 est=pagado imp=29.33",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 29.33,
+        "pendienteTotal": 70.67,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 33.33
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          4.01
+        ]
+      }
+    },
+    {
+      "id": "GM-1208",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=0 idx=1 est=pagado imp=33.31",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 33.31,
+        "pendienteTotal": 66.69,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 33.33
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          0.03
+        ]
+      }
+    },
+    {
+      "id": "GM-1219",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=1 idx=0 est=pendiente imp=30.33",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 30.33,
+        "pendienteTotal": 100,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 33.33
+          },
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 30.33
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          33.33,
+          3.01
+        ]
+      }
+    },
+    {
+      "id": "GM-1223",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=1 idx=0 est=pendiente imp=33.35",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 33.35,
+        "pendienteTotal": 100,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 33.33
+          },
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 33.35
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.32,
+          33.32,
+          0.01
+        ]
+      }
+    },
+    {
+      "id": "GM-1233",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=1 idx=0 est=pagado imp=30.33",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 30.33,
+        "pendienteTotal": 69.67,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 33.33
+          },
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          33.33,
+          3.01
+        ]
+      }
+    },
+    {
+      "id": "GM-1237",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=1 idx=0 est=pagado imp=33.35",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 33.35,
+        "pendienteTotal": 66.65,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 33.33
+          },
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.32,
+          33.32,
+          0.01
+        ]
+      }
+    },
+    {
+      "id": "GM-1247",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=1 idx=1 est=pendiente imp=30.33",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 30.33,
+        "pendienteTotal": 100,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 63.66
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          3.01
+        ]
+      }
+    },
+    {
+      "id": "GM-1258",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=1 idx=1 est=pagado imp=18.33",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 18.33,
+        "pendienteTotal": 81.67,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 33.33
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          15.01
+        ]
+      }
+    },
+    {
+      "id": "GM-1262",
+      "descripcion": "p=[33.33,33.33,33.33,0.01] sug=33.33 pag=1 idx=1 est=pagado imp=32.28",
+      "entrada": {
+        "previousImporte": 33.33,
+        "newImporte": 32.28,
+        "pendienteTotal": 67.72,
+        "pagoSugerido": 33.33,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 33.33
+          },
+          {
+            "id": 4,
+            "importe": 0.01
+          }
+        ],
+        "sumaOtrosPendientes": 33.33
+      },
+      "esperado": {
+        "pagosFinales": [
+          33.33,
+          1.06
+        ]
+      }
+    },
+    {
+      "id": "GM-1273",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=0 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 300,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 94
+      },
+      "esperado": {
+        "pagosFinales": [
+          103,
+          103
+        ]
+      }
+    },
+    {
+      "id": "GM-1277",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=0 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 300,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 99.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.01,
+          100.04
+        ]
+      }
+    },
+    {
+      "id": "GM-1281",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=0 est=pendiente imp=101.05",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 101.05,
+        "pendienteTotal": 300,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 101.05
+      },
+      "esperado": {
+        "pagosFinales": [
+          98.99,
+          99.96
+        ]
+      }
+    },
+    {
+      "id": "GM-1285",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=0 est=pendiente imp=115",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 115,
+        "pendienteTotal": 300,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 115
+      },
+      "esperado": {
+        "pagosFinales": [
+          92,
+          93
+        ]
+      }
+    },
+    {
+      "id": "GM-1289",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=0 est=pagado imp=97",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 97,
+        "pendienteTotal": 203,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          102,
+          101
+        ]
+      }
+    },
+    {
+      "id": "GM-1293",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=0 est=pagado imp=100.02",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 100.02,
+        "pendienteTotal": 199.98,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          99.99,
+          99.99
+        ]
+      }
+    },
+    {
+      "id": "GM-1297",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=0 est=pagado imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 196,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 2,
+            "importe": 100
+          },
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 0
+      },
+      "esperado": {
+        "pagosFinales": [
+          98,
+          98
+        ]
+      }
+    },
+    {
+      "id": "GM-1301",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=1 est=pendiente imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 300,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 194
+      },
+      "esperado": {
+        "pagosFinales": [
+          106
+        ]
+      }
+    },
+    {
+      "id": "GM-1305",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=1 est=pendiente imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 300,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 199.95
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.05
+        ]
+      }
+    },
+    {
+      "id": "GM-1311",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=1 est=pendiente imp=104",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 104,
+        "pendienteTotal": 300,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 204
+      },
+      "esperado": {
+        "pagosFinales": [
+          96
+        ]
+      }
+    },
+    {
+      "id": "GM-1315",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=1 est=pagado imp=94",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 94,
+        "pendienteTotal": 206,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          106
+        ]
+      }
+    },
+    {
+      "id": "GM-1319",
+      "descripcion": "p=[100,100,100] sug=null pag=0 idx=1 est=pagado imp=99.95",
+      "entrada": {
+        "previousImporte": 100,
+        "newImporte": 99.95,
+        "pendienteTotal": 200.05,
+        "pagoSugerido": null,
+        "pendientesPosteriores": [
+          {
+            "id": 3,
+            "importe": 100
+          }
+        ],
+        "sumaOtrosPendientes": 100
+      },
+      "esperado": {
+        "pagosFinales": [
+          100.05
+        ]
+      }
+    }
+  ]
+}

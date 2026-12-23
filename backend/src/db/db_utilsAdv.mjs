@@ -21,6 +21,16 @@ import { fechaISO, siguienteFechaAnclada, sumarMesesAnclado } from '../utils/fec
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
 import { esFechaCalendarioISO, normalizarConceptoAnticipo, validarAnticipo, validarPago } from '../utils/validacionAnticipos.mjs';
+import {
+    aCentimos,
+    calcularAjustesTrasBorrado,
+    calcularCuotasPlan,
+    calcularRepartoEquitativo,
+    calcularRepartoPostEdicion,
+    deCentimos,
+    importeCambiaCentimos,
+    planCuadraCentimos
+} from '../utils/repartoAnticipos.mjs';
 
 // DC-38: el importe pendiente no se guarda; es el principal menos la suma de los pagos pagados. El estado completado se deduce de él.
 const SQL_PENDIENTE = "a.importe_original - COALESCE((SELECT SUM(p.importe) FROM anticipos_pagos p WHERE p.anticipo_id = a.id AND p.estado = 'pagado'), 0)";
@@ -65,15 +75,15 @@ async function bloquearAnticipo(connection, anticipoId) {
 }
 
 /**
- * Indica si el plan cuadra: la suma de los pagos pendientes es igual al importe pendiente del anticipo (DC-40).
+ * Indica si el plan cuadra: la suma de los pagos pendientes es igual al importe pendiente del anticipo (DC-40, DC-94).
  * Se usa antes de editar un pago: solo si el plan cuadraba tiene sentido repartir la diferencia entre los pendientes;
  * si ya había un hueco, repartirlo de forma automática haría que algún pago absorbiera un importe que nadie ha decidido.
- * Tolerancia de un céntimo para los redondeos.
+ * Comparación exacta en céntimos enteros (0 céntimos de tolerancia).
  */
 async function planCuadra(connection, anticipoId) {
-    const pendiente = Number(await leerPendiente(connection, anticipoId));
+    const pendiente = await leerPendiente(connection, anticipoId);
     const [filas] = await connection.execute("SELECT COALESCE(SUM(importe), 0) AS suma FROM anticipos_pagos WHERE anticipo_id = ? AND estado = 'pendiente'", [anticipoId]);
-    return Math.abs(pendiente - Number(filas[0].suma)) < 0.01;
+    return planCuadraCentimos(pendiente, filas[0].suma);
 }
 
 async function getAdvances() {
@@ -212,16 +222,14 @@ async function generarPlanDePagos(connection, anticipoId) {
         const [existingPagos] = await connection.execute('SELECT * FROM anticipos_pagos WHERE anticipo_id = ? ORDER BY fecha ASC', [anticipoId]);
 
 
-        // Filtrar los pagos pendientes
+        // Filtrar los pagos pendientes y calcular cuotas nuevas en céntimos enteros (F-36, F-80, DC-94)
         const pagosPendientes = existingPagos.filter((pago) => pago.estado === 'pendiente');
-
-        // Restar los pagos pendientes del importe pendiente del anticipo: lo que queda es lo que falta por planificar
-        let porPlanificar = Number(pendiente);
-        for (const pago of pagosPendientes) {
-            porPlanificar -= Number(pago.importe);
-        }
-
-        porPlanificar = Math.round(porPlanificar * 100) / 100; // F-36: sin residuos de coma flotante
+        const { porPlanificarC, sugeridoValido, superaLimite, cuotas } = calcularCuotasPlan(
+            pendiente,
+            pagosPendientes.map((pago) => pago.importe),
+            pago_sugerido,
+            1200
+        );
 
         // F-46/DC-41: la secuencia está anclada en el día de fecha_inicio. Si el día no existe
         // en un mes se usa el último día de ese mes, sin arrastrar desvíos ni depender de la zona horaria.
@@ -239,19 +247,16 @@ async function generarPlanDePagos(connection, anticipoId) {
         }
 
         // Crear nuevos pagos si es necesario
-        // El pago sugerido llega como cadena desde la base de datos (por ejemplo '0.00'): se convierte a número y se valida antes de crear ningún pago
-        pago_sugerido = Number(pago_sugerido);
-        if (porPlanificar > 0) {
-            if (!Number.isFinite(pago_sugerido) || pago_sugerido <= 0) {
+        if (porPlanificarC > 0) {
+            if (!sugeridoValido) {
                 throw errorHttp(400, 'El pago sugerido debe ser mayor que 0 para generar el plan de pagos');
             }
-            if (Math.ceil(porPlanificar / pago_sugerido) > 1200) {
+            if (superaLimite) {
                 throw errorHttp(400, 'El plan tendría más de 1200 pagos. Sube el pago sugerido o baja el importe.');
             }
         }
         let ultimaFechaPago = null;
-        while (porPlanificar > 0) {
-            const importePago = porPlanificar > pago_sugerido ? pago_sugerido : porPlanificar;
+        for (const importePago of cuotas) {
             await connection.execute('INSERT INTO anticipos_pagos (anticipo_id, importe, fecha, tipo, estado, cuenta_destino_id) VALUES (?, ?, ?, ?, ?, ?)', [
                 anticipoId,
                 importePago,
@@ -260,7 +265,6 @@ async function generarPlanDePagos(connection, anticipoId) {
                 'pendiente',
                 cuentaDestinoId
             ]);
-            porPlanificar = Math.round((porPlanificar - importePago) * 100) / 100; // F-36
             ultimaFechaPago = fechaPagoISO;
             fechaPagoISO = sumarMesesAnclado(fechaPagoISO, mesesPeriodo, diaAncla);
         }
@@ -454,7 +458,7 @@ async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = nul
                 // - pago que queda pendiente: siempre, como hasta ahora;
                 // - pago que queda pagado (DC-40): solo si el plan cuadraba antes de la edición. Si no cuadraba, el hueco que ya había
                 //   no se reparte a escondidas entre los pagos: se deja como estaba y se anota en el log.
-                const importeCambia = Math.abs(Number(previousImporte) - Number(importe)) >= 0.01;
+                const importeCambia = importeCambiaCentimos(previousImporte, importe);
                 if (importeCambia && (estado === 'pendiente' || (estado === 'pagado' && planCuadrabaAntes))) {
                     console.log('pushPago - Recalculando pagos pendientes para el anticipo ' + anticipoDelPago + ' debido a cambio en el importe.');
                     await recalculatePostEditPayments(connection, anticipoDelPago, previousImporte, importe, previousFecha, id);
@@ -509,15 +513,8 @@ async function recalculatePostEditPayments(connection, anticipo_id, previousImpo
             throw new Error('recalculatePostEditPayments necesita el identificador del pago editado (entero positivo)');
         }
 
-        // Convertir importes a números para asegurar operaciones numéricas correctas
-        const prevImporte = parseFloat(previousImporte);
-        const nuevoImporte = parseFloat(newImporte);
-        // Diferencia a redistribuir (positiva si hay que añadir a otros pagos, negativa si hay que restar)
-        let diferencia = prevImporte - nuevoImporte;
-
-
-        // Si no hay diferencia a redistribuir, terminamos
-        if (Math.abs(diferencia) < 0.01) {
+        // Guarda interna en céntimos enteros (D-3, DC-94): si no hay cambio de al menos 0,01 €, terminamos
+        if (!importeCambiaCentimos(previousImporte, newImporte)) {
             return;
         }
 
@@ -525,165 +522,50 @@ async function recalculatePostEditPayments(connection, anticipo_id, previousImpo
         const [anticipo] = await connection.execute(SQL_ANTICIPO + ' WHERE a.id = ?', [anticipo_id]);
         if (anticipo.length === 0) throw errorHttp(404, 'No se ha encontrado el anticipo.', 'ANTICIPO_NO_ENCONTRADO');
 
-        const importeTotal = parseFloat(anticipo[0].pendiente);
-        const pagoSugerido = parseFloat(anticipo[0].pago_sugerido);
-
-
         // Obtener pagos pendientes posteriores a la fecha del pago editado, sin el propio pago editado (F-62)
-        const [pendingPayments] = await connection.execute("SELECT id, importe, fecha FROM anticipos_pagos WHERE anticipo_id = ? AND id <> ? AND estado = 'pendiente' AND fecha > ? ORDER BY fecha ASC", [anticipo_id, idExcluido, previousFecha]);
+        const [pendingPayments] = await connection.execute(
+            "SELECT id, importe, fecha FROM anticipos_pagos WHERE anticipo_id = ? AND id <> ? AND estado = 'pendiente' AND fecha > ? ORDER BY fecha ASC, id ASC",
+            [anticipo_id, idExcluido, previousFecha]
+        );
 
         if (pendingPayments.length === 0) {
             return;
         }
 
+        // Sumar los pagos pendientes no elegibles (anteriores/iguales o el propio pago editado si sigue pendiente)
+        const [allPendingPayments] = await connection.execute("SELECT id, importe FROM anticipos_pagos WHERE anticipo_id = ? AND estado = 'pendiente'", [anticipo_id]);
+        const idsPosteriores = new Set(pendingPayments.map((p) => p.id));
+        const sumaOtrosCentimos = allPendingPayments
+            .filter((p) => !idsPosteriores.has(p.id))
+            .reduce((sum, p) => sum + aCentimos(p.importe), 0);
 
-        // Convertir todos los importes a números
-        const pagos = pendingPayments.map((p) => ({
-            id: p.id,
-            fecha: new Date(p.fecha),
-            importe: parseFloat(p.importe),
-            nuevoImporte: null // Inicializar nuevoImporte como null
-        }));
-
-        // CASO 1: Si hay que añadir a los pagos posteriores (diferencia > 0)
-        if (diferencia > 0) {
-
-            // Paso 1: Primero intentamos llevar los pagos por debajo del importe sugerido hasta el importe sugerido
-            let diferenciaRestante = diferencia;
-
-            // Ordenar los pagos por importe (de menor a mayor) para ajustar primero los más bajos
-            const pagosOrdenadosPorImporte = [...pagos].sort((a, b) => a.importe - b.importe);
-
-            for (const pago of pagosOrdenadosPorImporte) {
-                if (diferenciaRestante <= 0) break;
-
-                // Si el pago está por debajo del importe sugerido, aumentarlo hasta el sugerido
-                if (pago.importe < pagoSugerido) {
-                    const incrementoMaximo = Math.min(diferenciaRestante, pagoSugerido - pago.importe);
-                    pago.nuevoImporte = parseFloat((pago.importe + incrementoMaximo).toFixed(2));
-                    diferenciaRestante -= incrementoMaximo;
-
-                }
-            }
-
-            // Paso 2: Distribuir la diferencia restante entre TODOS los pagos posteriores equitativamente
-            if (diferenciaRestante > 0) {
-
-                // Calculamos cuánto corresponde a cada pago de la diferencia restante (en números enteros)
-                const numeroPagos = pagos.length;
-                const cantidadBase = Math.floor(diferenciaRestante);
-                const cantidadPorPago = Math.floor(cantidadBase / numeroPagos);
-                let resto = cantidadBase - cantidadPorPago * numeroPagos;
-                const centavosExtra = Math.round((diferenciaRestante - cantidadBase) * 100);
-
-
-                // Distribuir la cantidad base y el resto entre los pagos
-                for (let i = 0; i < pagos.length; i++) {
-                    const pago = pagos[i];
-                    let ajuste = cantidadPorPago;
-
-                    // Distribuir el resto (números enteros) - primeros pagos reciben 1 extra
-                    if (resto > 0) {
-                        ajuste += 1;
-                        resto--;
-                    }
-
-                    // Distribuir los centavos extra - primeros pagos reciben 0.01 extra
-                    if (i < centavosExtra) {
-                        ajuste += 0.01;
-                    }
-
-                    // Calcular el nuevo importe del pago
-                    const importeBase = pago.nuevoImporte !== null ? pago.nuevoImporte : pago.importe;
-                    const nuevoImporte = parseFloat((importeBase + ajuste).toFixed(2));
-
-                    pago.nuevoImporte = nuevoImporte;
-                }
-            }
-        }
-        // CASO 2: Si hay que reducir los pagos posteriores (diferencia < 0)
-        else {
-            // Código para el caso de aumento del pago (diferencia < 0)
-            // Este caso funciona correctamente según las pruebas, así que lo dejamos sin cambios
-            const diferenciaAbs = Math.abs(diferencia);
-
-            // Paso 1: Primero intentamos reducir los pagos por encima del importe sugerido hasta el importe sugerido
-            const pagosAltos = pagos.filter((p) => p.importe > pagoSugerido).sort((a, b) => b.importe - a.importe); // Del más alto al más bajo
-
-            let reduccionAplicada = 0;
-            for (const pago of pagosAltos) {
-                const reduccionMaxima = Math.min(diferenciaAbs - reduccionAplicada, pago.importe - pagoSugerido);
-                if (reduccionMaxima <= 0) continue;
-
-                pago.nuevoImporte = parseFloat((pago.importe - reduccionMaxima).toFixed(2));
-                reduccionAplicada += reduccionMaxima;
-
-
-                if (Math.abs(reduccionAplicada - diferenciaAbs) < 0.01) break;
-            }
-
-            // Paso 2: Si aún queda diferencia por reducir, reducir proporcionalmente los pagos restantes
-            const restantePorReducir = diferenciaAbs - reduccionAplicada;
-            if (restantePorReducir > 0.01) {
-
-                const pagosRestantes = pagos.filter((p) => p.nuevoImporte === null);
-                if (pagosRestantes.length > 0) {
-                    const cantidadBase = Math.floor(restantePorReducir);
-                    const reduccionPorPago = Math.floor(cantidadBase / pagosRestantes.length);
-                    let resto = cantidadBase - reduccionPorPago * pagosRestantes.length;
-                    const centavosExtra = Math.round((restantePorReducir - cantidadBase) * 100);
-
-                    for (let i = 0; i < pagosRestantes.length; i++) {
-                        const pago = pagosRestantes[i];
-                        let reduccion = reduccionPorPago;
-
-                        // Distribuir el resto (números enteros)
-                        if (resto > 0) {
-                            reduccion += 1;
-                            resto--;
-                        }
-
-                        // Distribuir los centavos extra
-                        if (i < centavosExtra) {
-                            reduccion += 0.01;
-                        }
-
-                        const nuevoImporte = Math.max(0.01, parseFloat((pago.importe - reduccion).toFixed(2)));
-
-                        pago.nuevoImporte = nuevoImporte;
-                    }
-                }
-            }
-        }
+        const resultado = calcularRepartoPostEdicion({
+            previousImporte,
+            newImporte,
+            pendienteTotal: anticipo[0].pendiente,
+            pagoSugerido: anticipo[0].pago_sugerido,
+            pendientesPosteriores: pendingPayments,
+            sumaOtrosPendientes: deCentimos(sumaOtrosCentimos)
+        });
 
         // Aplicar los nuevos importes a la base de datos
-        for (const pago of pagos) {
-            if (pago.nuevoImporte !== null) {
-                await connection.execute('UPDATE anticipos_pagos SET importe = ?, modificado_por = NULL WHERE id = ?', [pago.nuevoImporte, pago.id]);
-            }
+        for (const ajuste of resultado.ajustes) {
+            await connection.execute('UPDATE anticipos_pagos SET importe = ?, modificado_por = NULL WHERE id = ?', [ajuste.importe, ajuste.id]);
         }
 
-        // PASO FINAL: Verificar que la suma total de pagos pendientes coincida con el importe total del anticipo
-        const [allPendingPayments] = await connection.execute("SELECT id, importe FROM anticipos_pagos WHERE anticipo_id = ? AND estado = 'pendiente'", [anticipo_id]);
-
-        const totalActual = allPendingPayments.reduce((sum, p) => sum + parseFloat(p.importe), 0);
-
-        // Ajustar el último pago si hay alguna discrepancia. El pago editado se excluye también aquí (F-62): si su fecha
-        // nueva lo deja como el último pendiente, el residuo no puede devolverle otro importe del que pidió el usuario.
-        const diferenciaTotales = Math.round((importeTotal - totalActual) * 100) / 100;
-        if (Math.abs(diferenciaTotales) > 0.01) {
-
-            const [lastPayments] = await connection.execute("SELECT id, importe FROM anticipos_pagos WHERE anticipo_id = ? AND id <> ? AND estado = 'pendiente' ORDER BY fecha DESC LIMIT 1", [anticipo_id, idExcluido]);
-
-            if (lastPayments.length > 0) {
-                const lastPago = lastPayments[0];
-                const nuevoImporte = Math.max(0.01, parseFloat(lastPago.importe) + diferenciaTotales);
-
-                await connection.execute('UPDATE anticipos_pagos SET importe = ?, modificado_por = NULL WHERE id = ?', [nuevoImporte, lastPago.id]);
-            }
+        if (!resultado.conciliado) {
+            console.log(
+                'recalculatePostEditPayments - Plan no conciliable para el anticipo ' +
+                    anticipo_id +
+                    ': pendiente ' +
+                    deCentimos(resultado.pendienteTotalC).toFixed(2) +
+                    ', suma pendientes ' +
+                    deCentimos(resultado.totalFinalC).toFixed(2) +
+                    ', descuadre residual ' +
+                    deCentimos(resultado.descuadreCentimos).toFixed(2)
+            );
         }
 
-        // Verificación final
         console.log(`recalculatePostEditPayments - Recálculo completado para anticipo ${anticipo_id}`);
     } catch (error) {
         console.error('Error en recalculatePostEditPayments:', error.status ? error.message : error);
@@ -705,33 +587,48 @@ async function completarPlanTrasBorrado(connection, anticipoId) {
         if (anticipo.length === 0) {
             throw errorHttp(404, 'Anticipo con ID ' + anticipoId + ' no encontrado');
         }
-        const pendiente = Number(anticipo[0].pendiente);
-        const pagoSugerido = Number(anticipo[0].pago_sugerido);
-
-        // Importe que falta por colocar: el importe pendiente del anticipo menos lo que ya suman los pagos pendientes
         const [pendientes] = await connection.execute("SELECT id, importe FROM anticipos_pagos WHERE anticipo_id = ? AND estado = 'pendiente' ORDER BY importe ASC, fecha ASC", [anticipoId]);
-        const sumaPendientes = pendientes.reduce((total, p) => total + Number(p.importe), 0);
-        let restante = Math.round((pendiente - sumaPendientes) * 100) / 100;
-        console.log('completarPlanTrasBorrado - Anticipo ' + anticipoId + ': pendiente del anticipo ' + pendiente.toFixed(2) + ', pagos pendientes ' + sumaPendientes.toFixed(2) + ' en ' + pendientes.length + ' pagos, por colocar ' + restante.toFixed(2) + ', pago sugerido ' + pagoSugerido.toFixed(2));
+        const { pendienteC, pagoSugeridoC, sumaPendientesC, restanteInicialC, restanteFinalC, ajustes } = calcularAjustesTrasBorrado(
+            anticipo[0].pendiente,
+            anticipo[0].pago_sugerido,
+            pendientes
+        );
+        console.log(
+            'completarPlanTrasBorrado - Anticipo ' +
+                anticipoId +
+                ': pendiente del anticipo ' +
+                deCentimos(pendienteC).toFixed(2) +
+                ', pagos pendientes ' +
+                deCentimos(sumaPendientesC).toFixed(2) +
+                ' en ' +
+                pendientes.length +
+                ' pagos, por colocar ' +
+                deCentimos(restanteInicialC).toFixed(2) +
+                ', pago sugerido ' +
+                deCentimos(pagoSugeridoC).toFixed(2)
+        );
 
         // Paso 1: subir los pagos pendientes que estén por debajo del pago sugerido hasta ese tope
-        let pagosAjustados = 0;
-        for (const pago of pendientes) {
-            if (restante <= 0) break;
-            const actual = Number(pago.importe);
-            if (actual >= pagoSugerido) continue;
-            const incremento = Math.round(Math.min(restante, pagoSugerido - actual) * 100) / 100;
-            const nuevoImporte = Math.round((actual + incremento) * 100) / 100;
-            await connection.execute('UPDATE anticipos_pagos SET importe = ?, modificado_por = NULL WHERE id = ?', [nuevoImporte, pago.id]);
-            restante = Math.round((restante - incremento) * 100) / 100;
-            pagosAjustados++;
-            console.log('completarPlanTrasBorrado - Pago ID ' + pago.id + ' de ' + actual.toFixed(2) + ' a ' + nuevoImporte.toFixed(2) + ' (+' + incremento.toFixed(2) + ')');
+        for (const ajuste of ajustes) {
+            await connection.execute('UPDATE anticipos_pagos SET importe = ?, modificado_por = NULL WHERE id = ?', [ajuste.nuevoImporte, ajuste.id]);
+            console.log(
+                'completarPlanTrasBorrado - Pago ID ' +
+                    ajuste.id +
+                    ' de ' +
+                    deCentimos(ajuste.anteriorC).toFixed(2) +
+                    ' a ' +
+                    deCentimos(ajuste.nuevoC).toFixed(2) +
+                    ' (+' +
+                    deCentimos(ajuste.incrementoC).toFixed(2) +
+                    ')'
+            );
         }
+        const pagosAjustados = ajustes.length;
 
         // Paso 2: crear los pagos nuevos que hagan falta, de hasta el pago sugerido, a continuación del último pago
         let pagosCreados = 0;
-        if (restante > 0) {
-            console.log('completarPlanTrasBorrado - Quedan ' + restante.toFixed(2) + ' por colocar: se crean pagos nuevos de hasta ' + pagoSugerido.toFixed(2));
+        if (restanteFinalC > 0) {
+            console.log('completarPlanTrasBorrado - Quedan ' + deCentimos(restanteFinalC).toFixed(2) + ' por colocar: se crean pagos nuevos de hasta ' + deCentimos(pagoSugeridoC).toFixed(2));
             const [antes] = await connection.execute('SELECT COUNT(*) AS n FROM anticipos_pagos WHERE anticipo_id = ?', [anticipoId]);
             await generarPlanDePagos(connection, anticipoId);
             const [despues] = await connection.execute('SELECT COUNT(*) AS n FROM anticipos_pagos WHERE anticipo_id = ?', [anticipoId]);
@@ -913,26 +810,19 @@ async function recalculatePendingPayments(anticipoId, conexion = null) {
             }
 
             // Obtener los pagos pendientes del anticipo
-            const [pendingPayments] = await connection.execute("SELECT id, importe FROM anticipos_pagos WHERE anticipo_id = ? AND estado = 'pendiente' ORDER BY fecha ASC", [anticipoId]);
+            const [pendingPayments] = await connection.execute("SELECT id, importe FROM anticipos_pagos WHERE anticipo_id = ? AND estado = 'pendiente' ORDER BY fecha ASC, id ASC", [anticipoId]);
 
             if (pendingPayments.length === 0) {
                 console.log('recalculatePendingPayments - No hay pagos pendientes para el anticipo ' + anticipoId);
                 return;
             }
 
-            // Calcular el importe pendiente del anticipo
+            // Calcular el importe pendiente del anticipo y repartir en céntimos exactos (F-80, DC-94)
             const [anticipo] = await connection.execute(SQL_ANTICIPO + ' WHERE a.id = ?', [anticipoId]);
-            const importePendiente = Number(anticipo[0].pendiente);
+            const importes = calcularRepartoEquitativo(anticipo[0].pendiente, pendingPayments.length);
 
-            // Prorratear el importe pendiente entre los pagos pendientes
-            const nuevoImporte = parseFloat((importePendiente / pendingPayments.length).toFixed(2));
-            let ajuste = importePendiente - nuevoImporte * pendingPayments.length;
-
-            for (const pago of pendingPayments) {
-                const importeFinal = nuevoImporte + (ajuste > 0 ? 0.01 : ajuste < 0 ? -0.01 : 0);
-                ajuste -= ajuste > 0 ? 0.01 : ajuste < 0 ? -0.01 : 0;
-
-                await connection.execute('UPDATE anticipos_pagos SET importe = ?, modificado_por = NULL WHERE id = ?', [importeFinal, pago.id]);
+            for (let i = 0; i < pendingPayments.length; i++) {
+                await connection.execute('UPDATE anticipos_pagos SET importe = ?, modificado_por = NULL WHERE id = ?', [importes[i], pendingPayments[i].id]);
             }
 
             console.log('recalculatePendingPayments - Pagos pendientes recalculados para el anticipo ' + anticipoId);
