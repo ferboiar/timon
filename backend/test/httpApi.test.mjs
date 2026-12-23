@@ -1507,7 +1507,7 @@ test('POST /api/ahorros valida entradas inválidas con 400 en alta y edición y 
         const despues = (await peticion('GET', '/api/ahorros', { token: banco.tokens.usuario })).cuerpo ?? [];
         assert.equal(despues.length, antes.length, 'ninguna entrada inválida en alta debe crear filas');
 
-        // Límites válidos: 30 emojis, periodicidad en mayúsculas, fecha bisiesta real, importe_periodico negativo y activo string '0'
+        // Límites válidos: 30 emojis, periodicidad en mayúsculas, fecha bisiesta real, importe_periodico positivo y activo string '0'
         const altaEmoji = await peticion('POST', '/api/ahorros', {
             token: banco.tokens.usuario,
             cuerpo: {
@@ -1516,7 +1516,7 @@ test('POST /api/ahorros valida entradas inválidas con 400 en alta y edición y 
                 ahorrado: '-50.25',
                 fecha_objetivo: '2028-02-29',
                 periodicidad: 'MENSUAL',
-                importe_periodico: -10,
+                importe_periodico: 25.5,
                 activo: '0'
             }
         });
@@ -1549,6 +1549,162 @@ test('POST /api/ahorros valida entradas inválidas con 400 en alta y edición y 
         assert.equal(filaBase.concepto, conceptoBase, 'el ahorro editado no debe cambiar tras rechazos');
     } finally {
         const ids = [ahorroId, emojiId].filter(Boolean);
+        if (ids.length) {
+            await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: ids } });
+        }
+    }
+});
+
+test('POST /api/ahorros rechaza importe_periodico negativo en alta, edición y pushSaving directo y conserva el contrato (U-30)', async () => {
+    const sufijo = String(Date.now()).slice(-6);
+    const conceptoBase = 'http_u30_' + sufijo;
+    const ids = [];
+
+    try {
+        // Grupo (a) alta: negativos rechazados con 400 sin escribir filas
+        const [[antes]] = await banco.db.query('SELECT COUNT(*) AS n FROM ahorros');
+        for (const negativo of [-10, '-10', -0.001, '-0.01', '-99999999.99']) {
+            const resp = await peticion('POST', '/api/ahorros', {
+                token: banco.tokens.usuario,
+                cuerpo: { concepto: 'http_u30_neg_' + sufijo, ahorrado: 0, importe_periodico: negativo, activo: 1 }
+            });
+            assert.equal(resp.estado, 400, `alta con ${JSON.stringify(negativo)} debía dar 400`);
+            assert.equal(resp.cuerpo?.error, 'El ahorro sugerido no puede ser negativo.');
+        }
+        const [[despues]] = await banco.db.query('SELECT COUNT(*) AS n FROM ahorros');
+        assert.equal(Number(despues.n), Number(antes.n), 'ningún rechazo en alta debe crear filas');
+
+        // Grupos (e), (f), (g) en alta
+        for (const [etiqueta, valor, esperado] of [
+            ['menos-cero', -0, '0.00'],
+            ['str-menos-cero', '-0', '0.00'],
+            ['str-menos-cero-dec', '-0.00', '0.00'],
+            ['cero', 0, '0.00'],
+            ['null', null, null],
+            ['positivo', 5.5, '5.50'],
+            ['maximo', 99999999.99, '99999999.99']
+        ]) {
+            const c = `u30_${etiqueta}_${sufijo}`.slice(0, 30);
+            const resp = await peticion('POST', '/api/ahorros', {
+                token: banco.tokens.usuario,
+                cuerpo: { concepto: c, ahorrado: 0, importe_periodico: valor, activo: 1 }
+            });
+            assert.equal(resp.estado, 201, `alta ${etiqueta}: ${JSON.stringify(resp.cuerpo)}`);
+            const [[fila]] = await banco.db.query('SELECT id, importe_periodico FROM ahorros WHERE concepto = ?', [c]);
+            assert.ok(fila, c);
+            ids.push(fila.id);
+            assert.equal(fila.importe_periodico, esperado, etiqueta);
+        }
+
+        const cOmitido = `u30_omitido_${sufijo}`.slice(0, 30);
+        const respOmitido = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { concepto: cOmitido, ahorrado: 0, activo: 1 }
+        });
+        assert.equal(respOmitido.estado, 201);
+        const [[filaOmitido]] = await banco.db.query('SELECT id, importe_periodico FROM ahorros WHERE concepto = ?', [cOmitido]);
+        ids.push(filaOmitido.id);
+        assert.equal(filaOmitido.importe_periodico, null);
+
+        for (const [malo, msg] of [
+            ['', 'El ahorro sugerido no es válido.'],
+            ['abc', 'El ahorro sugerido no es válido.'],
+            [100000000, 'El ahorro sugerido supera el límite permitido.'],
+            [-100000000, 'El ahorro sugerido supera el límite permitido.']
+        ]) {
+            const resp = await peticion('POST', '/api/ahorros', {
+                token: banco.tokens.usuario,
+                cuerpo: { concepto: 'http_u30_lim_' + sufijo, ahorrado: 0, importe_periodico: malo, activo: 1 }
+            });
+            assert.equal(resp.estado, 400);
+            assert.equal(resp.cuerpo?.error, msg);
+        }
+
+        // Base para edición
+        const rBase = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { concepto: conceptoBase, ahorrado: 0, importe_periodico: 10, activo: 1 }
+        });
+        assert.equal(rBase.estado, 201);
+        const [[filaBase]] = await banco.db.query('SELECT id FROM ahorros WHERE concepto = ?', [conceptoBase]);
+        const ahorroId = filaBase.id;
+        ids.push(ahorroId);
+
+        // Grupo (a) edición
+        for (const negativo of [-10, '-0.01', -0.001]) {
+            const resp = await peticion('POST', '/api/ahorros', {
+                token: banco.tokens.usuario,
+                cuerpo: { id: ahorroId, concepto: conceptoBase, ahorrado: 0, importe_periodico: negativo, activo: 1 }
+            });
+            assert.equal(resp.estado, 400);
+            assert.equal(resp.cuerpo?.error, 'El ahorro sugerido no puede ser negativo.');
+        }
+        const [[trasNeg]] = await banco.db.query('SELECT importe_periodico FROM ahorros WHERE id = ?', [ahorroId]);
+        assert.equal(trasNeg.importe_periodico, '10.00', 'la edición rechazada no debe alterar importe_periodico');
+
+        for (const [valor, esperado] of [[0, '0.00'], ['-0.00', '0.00'], [null, null], [5.5, '5.50']]) {
+            const resp = await peticion('POST', '/api/ahorros', {
+                token: banco.tokens.usuario,
+                cuerpo: { id: ahorroId, concepto: conceptoBase, ahorrado: 0, importe_periodico: valor, activo: 1 }
+            });
+            assert.equal(resp.estado, 201);
+            const [[f]] = await banco.db.query('SELECT importe_periodico FROM ahorros WHERE id = ?', [ahorroId]);
+            assert.equal(f.importe_periodico, esperado);
+        }
+
+        // Grupos (b), (c), (d): precedencias
+        for (const [cuerpo, tok, estadoEsp, msgEsp] of [
+            [{ concepto: '', importe_periodico: -10, activo: 1 }, banco.tokens.usuario, 400, 'El concepto del ahorro es obligatorio.'],
+            [{ concepto: conceptoBase, fecha_objetivo: '2026-02-31', importe_periodico: -10, activo: 1 }, banco.tokens.usuario, 400, 'La fecha objetivo debe ser una fecha válida (YYYY-MM-DD).'],
+            [{ id: 'abc', concepto: conceptoBase, importe_periodico: -10, activo: 1 }, banco.tokens.usuario, 400, 'El parámetro id debe ser un número entero positivo'],
+            [{ concepto: conceptoBase, importe_periodico: -10, es_privado: 2, activo: 1 }, banco.tokens.usuario, 400, 'El campo es_privado debe ser 0 o 1'],
+            [{ concepto: conceptoBase, importe_periodico: -10, activo: 1 }, banco.tokens.reader, 403, 'No tienes permisos para realizar esta acción'],
+            [{ concepto: conceptoBase, importe_periodico: -10, activo: 2 }, banco.tokens.usuario, 400, 'El ahorro sugerido no puede ser negativo.'],
+            [{ concepto: conceptoBase, importe_periodico: -10, periodicidad: 'semanal', activo: 1 }, banco.tokens.usuario, 400, 'El ahorro sugerido no puede ser negativo.'],
+            [{ id: 999999, concepto: conceptoBase, importe_periodico: -10, activo: 1 }, banco.tokens.admin, 400, 'El ahorro sugerido no puede ser negativo.'],
+            [{ id: ahorroId, concepto: conceptoBase, importe_periodico: -10, activo: 1 }, banco.tokens.limited, 400, 'El ahorro sugerido no puede ser negativo.']
+        ]) {
+            const resp = await peticion('POST', '/api/ahorros', { token: tok, cuerpo });
+            assert.equal(resp.estado, estadoEsp, JSON.stringify(cuerpo));
+            assert.equal(resp.cuerpo?.error ?? resp.cuerpo?.message, msgEsp, JSON.stringify(cuerpo));
+        }
+
+        // Grupo (c): ahorro con movimiento + conflicto ahorrado + importe_periodico negativo -> 400
+        const rMov = await peticion('POST', '/api/ahorros/movimientos', {
+            token: banco.tokens.usuario,
+            cuerpo: { ahorro_id: ahorroId, importe: -15.5, fecha: ANIO + '-05-01', tipo: 'regular' }
+        });
+        assert.equal(rMov.estado, 201, 'grupo (h): movimiento negativo sigue aceptándose');
+
+        const rConflicto = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { id: ahorroId, concepto: conceptoBase, ahorrado: 999, importe_periodico: -10, activo: 1 }
+        });
+        assert.equal(rConflicto.estado, 400);
+        assert.equal(rConflicto.cuerpo?.error, 'El ahorro sugerido no puede ser negativo.');
+
+        // Grupo (h): ahorrado negativo sigue aceptándose en alta
+        const cAhorradoNeg = `u30_ahneg_${sufijo}`.slice(0, 30);
+        const rAhNeg = await peticion('POST', '/api/ahorros', {
+            token: banco.tokens.usuario,
+            cuerpo: { concepto: cAhorradoNeg, ahorrado: -50, importe_periodico: 0, activo: 1 }
+        });
+        assert.equal(rAhNeg.estado, 201);
+        const [[fAhNeg]] = await banco.db.query('SELECT id, ahorrado FROM ahorros WHERE concepto = ?', [cAhorradoNeg]);
+        ids.push(fAhNeg.id);
+        assert.equal(fAhNeg.ahorrado, '-50.00');
+
+        // Grupo (i): pushSaving directo rechaza con 400 antes de abrir conexión
+        const { pushSaving } = await import('../src/db/db_utilsSav.mjs');
+        const { ErrorDeNegocio } = await import('../src/utils/errorDeNegocio.mjs');
+        const cDir = `u30_dir_${sufijo}`.slice(0, 30);
+        await assert.rejects(
+            () => pushSaving(undefined, cDir, null, 0, null, null, -10, 1, 2, null, 2),
+            (err) => err instanceof ErrorDeNegocio && err.status === 400 && err.message === 'El ahorro sugerido no puede ser negativo.'
+        );
+        const [[filaDir]] = await banco.db.query('SELECT id FROM ahorros WHERE concepto = ?', [cDir]);
+        assert.equal(filaDir, undefined, 'pushSaving directo rechazado no debe insertar fila');
+    } finally {
         if (ids.length) {
             await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: ids } });
         }

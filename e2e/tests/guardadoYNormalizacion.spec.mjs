@@ -352,4 +352,58 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         await dialogo.getByRole('button', { name: 'Cancelar' }).click();
         await expect(dialogo).toBeHidden();
     });
+
+    test('el campo ahorro sugerido exige mínimo 0 y no envía valores negativos (U-30)', async ({ paginaSesion: page }) => {
+        estado.ahorro = await nombre('e2e_dc30_aho', LIMITES.ahorros);
+        registro.ahorro(estado.ahorro);
+        expect(estado.ahorro).toMatch(/^e2e_dc30_aho_\d{8}_\d{6}$/);
+
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+
+        const dialogo = page.getByRole('dialog', { name: 'Detalle del ahorro' });
+
+        await expect(dialogo).toBeVisible();
+
+        const importe = dialogo.locator('#importe_periodico input');
+
+        await expect(importe).toHaveAttribute('aria-valuemin', '0');
+
+        await dialogo.locator('#concepto').fill(estado.ahorro);
+        await importe.click();
+        await importe.press('Control+A');
+        await importe.press('Backspace');
+        await importe.pressSequentially('-25');
+        await importe.press('Tab');
+
+        const peticiones = [];
+        const observarGuardado = async (ruta) => {
+            const peticion = ruta.request();
+
+            if (peticion.method() === 'POST') peticiones.push(peticion.postDataJSON());
+
+            await ruta.continue();
+        };
+
+        await page.route(/\/api\/ahorros$/, observarGuardado);
+
+        try {
+            const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()));
+
+            await dialogo.getByRole('button', { name: 'Guardar' }).click();
+
+            expect((await guardado).status()).toBe(201);
+            await expect(dialogo).toBeHidden();
+            expect(peticiones).toHaveLength(1);
+            expect(peticiones[0].importe_periodico).toBeGreaterThanOrEqual(0);
+            expect(peticiones[0].importe_periodico).toBe(25);
+        } finally {
+            await page.unroute(/\/api\/ahorros$/, observarGuardado);
+        }
+
+        const ahorros = await listadoApi(page, estado.api, '/api/ahorros');
+        const guardadoApi = ahorros.find((a) => String(a.concepto).toLowerCase() === estado.ahorro);
+
+        expect(guardadoApi).toBeTruthy();
+        expect(Number(guardadoApi.importe_periodico)).toBe(25);
+    });
 });
