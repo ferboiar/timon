@@ -799,7 +799,7 @@ async function handleCreatePaymentPlan() {
                 <div>
                     <label for="descripcion" class="block font-bold mb-3">Descripción</label>
                     <Textarea id="descripcion" v-model="advance.descripcion" rows="3" cols="20" maxlength="255" fluid />
-                    <small v-if="advance.descripcion.length > 255" class="text-red-500">La descripción no puede tener más de 255 caracteres.</small>
+                    <small v-if="advance.descripcion?.length > 255" class="text-red-500">La descripción no puede tener más de 255 caracteres.</small>
                 </div>
                 <div class="flex gap-6">
                     <div class="flex-1">
