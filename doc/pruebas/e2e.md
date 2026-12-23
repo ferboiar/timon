@@ -80,15 +80,17 @@ Los dos usan datos e2e_ y limpieza en afterAll/afterEach. Se ejecutan con npm ru
   así que esperarla desde el proceso de la suite no es concluyente (O-16).
 - Lint (O-15, DC-71, DC-76): `npx eslint e2e --ext .mjs,.js,.cjs` (0 errores y 0 avisos) y `npx prettier --check "e2e/**/*.mjs"`. `npm run lint:e2e` es la comprobación de solo lectura; el autoformato vive en `npm run format:frontend`, que aplica `--fix` a `src` y `e2e`. `lint:frontend` ya no recorre el árbol ni reescribe ficheros.
 
-Comandos (desde `e2e/`, tras `npm ci`):
+Comandos (desde `e2e/`, tras `npm ci`; forma recomendada para la suite completa sobre la réplica `_test`, siguiendo el ciclo de `replica.mjs` documentado en `e2e/README.md`):
 
 ```bash
-npm run e2e                       # suite completa
-npm run e2e -- tests/auth.spec.mjs
-npm run e2e -- --grep categorias
+E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                       # suite completa sobre réplica (recomendado)
+E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- tests/auth.spec.mjs
+E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias
 npm run e2e:lista                 # catálogo: los 22 specs y sus fuentes (falla si falta alguno)
 npx playwright test --list        # los 76 tests declarados en 22 ficheros, sin ejecutarlos
 ```
+
+Sin variables de entorno, `npm run e2e` apunta a `conta_hogar` (`E2E_BASES_PERMITIDAS || 'conta_hogar'` en `e2e/scripts/entorno.mjs`): solo es válido bajo **DC-59**, exige tener sembrado el plantel fijo y excluye la pestaña Base de Datos.
 
 ## Datos de prueba
 
@@ -99,7 +101,7 @@ npx playwright test --list        # los 76 tests declarados en 22 ficheros, sin 
 - La comprobación de restos 0 sobre la réplica se ejecuta en solo lectura con `node e2e/scripts/replica.mjs restos` (O-25 / F6, con guarda `baseDeReplica`, inspeccionando tablas existentes en `information_schema.TABLES` y reutilizando `clasificarNombre` de `datos.mjs`).
 - La prueba de conexión usa `POST /api/db-config/test`, que abre una conexión y la cierra: no escribe `.db_connection` ni crea `.db_connection.backup`, y el spec comprueba que no se emite ningún guardado ni restauración.
 - Bases desechables: una base creada para una verificación puntual lleva el sufijo **`_test`** (`conta_hogar_dump_test`, `conta_hogar_test`, …) y se elimina al terminar la comprobación. Nunca se usa `conta_hogar` para una prueba destructiva (regla 30-tests). El nombre lo elige `E2E_TEST_DB_NAME` en `e2e/scripts/prepara-base-pruebas.mjs` (por defecto `conta_hogar_test`) y debe terminar en `_test`. El ciclo completo sobre la réplica (`crear`, `migrar <nnnn>`, `estado` y `eliminar`) se ejecuta con `e2e/scripts/replica.mjs` (O-25): la guarda de nombre se aplica antes de leer credenciales, `estado` es de solo lectura y `eliminar` verifica `SCHEMATA = 0`, borra el fichero de credenciales e informa de volcados y puertos. Por el contrario, las **10 bases conservadas de DC-90** en el backend (`TEST_DB_CONSERVAR=1`) permanecen en el servidor para reutilizarse y **no deben borrarse**, a diferencia de `conta_hogar_e2e_test`, que se elimina siempre al terminar cada pasada.
-- El volcado de `configuracionBd.spec.mjs` es una copia de los datos reales y no pasa por el disco: se queda en memoria y `e)` lo sube con `setInputFiles` (S-27). Los casos que guardan o restauran configuración (`b`, `e`, `g3` y `h3`) y el caso U-13 se omiten si la base en uso no termina en `_test` (`exigirBaseDePrueba`, S-27/S-29) y, si `GET /api/db-config` no devuelve la base, fallan en vez de omitirse; si la pantalla discrepa de la API, el caso se omite con el motivo visible; así que la línea base de omitidos es de 8 sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR` (que el lanzador publica automáticamente al arrancar los servidores, así que `g2` solo se omite si ya estaban vivos sin exportar la variable) ni `E2E_DB_CONFIG`.
+- El volcado de `configuracionBd.spec.mjs` es una copia de los datos reales y no pasa por el disco: se queda en memoria y `e)` lo sube con `setInputFiles` (S-27). Los casos que guardan o restauran configuración (`b`, `e`, `g3` y `h3`) y el caso U-13 se omiten si la base en uso no termina en `_test` (`exigirBaseDePrueba`, S-27/S-29) y, si `GET /api/db-config` no devuelve la base, fallan en vez de omitirse; si la pantalla discrepa de la API, el caso se omite con el motivo visible; así que la línea base de omitidos es de 8 sobre una base no `_test` sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR` (que el lanzador publica automáticamente al arrancar los servidores, así que `g2` solo se omite si ya estaban vivos sin exportar la variable) ni `E2E_DB_CONFIG`, y de **5** en la pasada completa sobre la réplica `_test` arrancada por el lanzador (`b`, `g3`, `h1`, `h2` y `h3` de `configuracionBd.spec.mjs`).
 
 ## Helpers comunes y política de timeouts (F7)
 
