@@ -3,7 +3,18 @@ import { AccService } from '@/service/AccService';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv, ibanSeguro } from '@/utils/csv';
 import { useToast } from 'primevue/usetoast';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+
+// Espejo de IMPORTE_MAXIMO_CUENTA en backend/src/utils/validacionCuentas.mjs (DECIMAL(12,2), F-74, U-33)
+const IMPORTE_MAXIMO_CUENTA = 9999999999.99;
+const SALDO_ARIA_PT = {
+    pcInputText: {
+        root: {
+            'aria-valuemin': String(-IMPORTE_MAXIMO_CUENTA),
+            'aria-valuemax': String(IMPORTE_MAXIMO_CUENTA)
+        }
+    }
+};
 
 const accounts = ref([]);
 const selectedAccounts = ref([]);
@@ -20,6 +31,44 @@ const account = ref({
 });
 
 const accountDialog = ref(false);
+const saldoInputRef = ref(null);
+const saldoActualEnEdicion = ref(0);
+
+watch(
+    () => account.value.saldo_actual,
+    (valor) => {
+        saldoActualEnEdicion.value = valor;
+    }
+);
+
+function onSaldoInput({ value }) {
+    saldoActualEnEdicion.value = value;
+}
+
+const saldoFueraDeRango = computed(() => {
+    const valor = saldoActualEnEdicion.value;
+    if (valor === null || valor === undefined || valor === '' || valor === '-') return false;
+    const numero = Number(valor);
+    return Number.isFinite(numero) && Math.abs(numero) > IMPORTE_MAXIMO_CUENTA;
+});
+
+// Evita pasar :invalid reactivo a InputNumber: al cambiar una prop durante la escritura, PrimeVue
+// re-renderiza InputText con :defaultValue="formattedValue" y pisa lo tecleado antes del blur.
+watch(
+    saldoFueraDeRango,
+    (invalido) => {
+        const inputEl = saldoInputRef.value?.$el?.querySelector('input');
+        if (!inputEl) return;
+        if (invalido) {
+            inputEl.setAttribute('aria-invalid', 'true');
+            inputEl.classList.add('p-invalid');
+        } else {
+            inputEl.removeAttribute('aria-invalid');
+            inputEl.classList.remove('p-invalid');
+        }
+    },
+    { flush: 'post' }
+);
 
 // DC-30: copia de la cuenta al abrir el diálogo de edición, para avisar si se guarda sin cambios
 const accountOriginal = ref(null);
@@ -92,6 +141,7 @@ function openNewAccount() {
         activa: 1
     };
     accountOriginal.value = null;
+    saldoActualEnEdicion.value = 0;
     accountDialog.value = true;
 }
 
@@ -132,6 +182,7 @@ function editAccount(acc) {
         activa: acc.activa
     };
     accountOriginal.value = snapshotAccount(account.value);
+    saldoActualEnEdicion.value = account.value.saldo_actual;
     accountDialog.value = true;
     console.log('editAccount(). Tipo de cuenta final:', account.value.tipo);
 }
@@ -154,7 +205,7 @@ async function deleteAccount() {
 }
 
 const isFormValid = computed(() => {
-    return account.value.nombre.trim() !== '' && account.value.tipo !== '';
+    return account.value.nombre.trim() !== '' && account.value.tipo !== '' && !saldoFueraDeRango.value;
 });
 
 // F-19: exportación con escape CSV y neutralización de fórmulas (src/utils/csv.js)
@@ -256,7 +307,8 @@ onMounted(() => {
                 </div>
                 <div class="flex-1">
                     <label for="saldo_actual" class="block font-bold mb-3">Saldo actual</label>
-                    <InputNumber id="saldo_actual" v-model="account.saldo_actual" mode="currency" currency="EUR" locale="es-ES" fluid />
+                    <InputNumber ref="saldoInputRef" id="saldo_actual" v-model="account.saldo_actual" mode="currency" currency="EUR" locale="es-ES" :pt="SALDO_ARIA_PT" fluid @input="onSaldoInput" />
+                    <small v-if="saldoFueraDeRango" class="text-red-500">El saldo actual debe estar entre -9.999.999.999,99 € y 9.999.999.999,99 €.</small>
                 </div>
             </div>
             <div>

@@ -44,7 +44,7 @@ Para ejecutar la **suite completa**, la forma recomendada es usar la **réplica 
 cd e2e
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia (recomendado)
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias   # argumentos para Playwright
-npx playwright test --list         # los 81 tests declarados en 22 ficheros, sin ejecutarlos
+npx playwright test --list         # los 84 tests declarados en 23 ficheros, sin ejecutarlos
 ```
 
 > [!WARNING]
@@ -118,7 +118,7 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 | `scripts/setup.mjs` / `scripts/teardown.mjs` | `globalSetup` y `globalTeardown` de Playwright (entorno y parada ordenada) |
 | `scripts/ultimo-verde.mjs` | Guarda y compara `.last-green.json` para el triage |
 | `scripts/mapa-fuentes.mjs` | Mapa spec → ficheros de Timón que justifican cada aserción |
-| `scripts/lista-specs.mjs` | `npm run e2e:lista`: catálogo de los 22 specs y sus fuentes; falla si falta alguno |
+| `scripts/lista-specs.mjs` | `npm run e2e:lista`: catálogo de los 23 specs y sus fuentes; falla si falta alguno |
 | `scripts/tiempo.mjs` | `conTiempo`: duración de los scripts propios, también cuando fallan |
 | `tests/fixtures.mjs` | Conexión CDP, contexto aislado de auth y contexto de sesión compartida |
 | `tests/helpers/timon.mjs` | `asegurarSesion`, login, navegación y CRUD de categorías |
@@ -137,6 +137,7 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 | `tests/anticiposFechaPropuesta.spec.mjs` | Anticipos: la fecha propuesta de un pago manual respeta la periodicidad (F-40); un anticipo trimestral con `fecha_inicio` 2027-01-31 y un pago del 2027-03-31 propone 2027-06-30 (anclaje en el día 31) en «Añadir un pago» y en «Añadirlo en un nuevo»; crea y borra un `e2e_f40_ant_…` |
 | `tests/recibosTrimestrales.spec.mjs` | Recibos: selección propia de trimestrales frente a bimestrales (F-30) y concepto en el diálogo (F-31); crea un `e2e_trimestral_…` y siempre un `e2e_bimestral_…` de apoyo, y los borra |
 | `tests/guardadoYNormalizacion.spec.mjs` | Guardar sin cambios y normalización (U-21), edición de ahorro con `descripcion` `NULL` (F-67), límite de 30 caracteres en `#concepto` y mínimo `0` en `#importe_periodico` (U-30) y edición de anticipo con `descripcion` `NULL` (F-79): sin petición al guardar sin tocar nada (DC-30) y con una al pasar a modo de fechas automático (F-45); concepto en mayúsculas guardado en minúsculas, con la API en minúsculas exactas y la pantalla comparada sin distinguir mayúsculas (F-44); edición en Ahorros y en Anticipos sin `pageerror` manteniendo DC-30 y conservando `descripcion: null` por API (F-67, F-79); atributo/recorte `maxlength="30"` en `#concepto`, `aria-valuemin="0"` en `#importe_periodico` sin envío de negativos y prueba independiente de que teclear `-25` no muestra el signo menos (U-30); datos `e2e_f45_rec_…`, `e2e_f44_rec_…`, `e2e_dc30_aho_…`, `e2e_f44_aho_…` y `e2e_f16_ant_…` |
+| `tests/importesEntrada.spec.mjs` | Entrada de importes en `Accounts.vue` (`#saldo_actual`, U-33): `aria-valuemin`/`aria-valuemax` simétricos (`±9999999999.99`), aviso inline, `aria-invalid="true"` y `Guardar` deshabilitado sin clampar al superar el límite positivo o negativo en alta y edición, y guardado `201` de negativos (`-25`) y límite inferior exacto (`-9999999999,99`); crea y borra `e2e_cuenta_…` |
 | `tests/recibosCargaYCapitalizacion.spec.mjs` | Recibos: fallos de carga y capitalización del concepto (U-27, U-29; DC-31, DC-72); un 500 en `GET /api/recibos` al abrir la vista avisa «Error» y deja las tarjetas vacías, un 500 solo de la petición del año anterior al cambiar de año avisa y no conserva las filas del año anterior, y el concepto se ve capitalizado en la tarjeta, en la tabla de inactivos y en el desplegable de cuentas sin cambiar el valor guardado; crea y borra `e2e_u27_rec_…` y una cuenta `e2e_u27_cta_…` |
 | `tests/verificacionesPendientesO10.spec.mjs` | Verificaciones pendientes (O-10): reintento tras un 500 sin mutar el formulario en Ahorros y Anticipos (F-16), 409 al borrar un recibo con cargos pagados (DC-18, DC-21) y ejecución real desde Ajustes con la guarda de base `*_test` (U-13, S-27/S-29); datos `e2e_f16_aho_…`, `e2e_f16_ant_…`, `e2e_pag_rec_…` y `e2e_gen_rec_…` |
 | `tests/autorizacion.spec.mjs` | Autorización de interfaz (S-06, DC-48): con `USER_A` (no administrador), `/tech-docs` y `/documentation` redirigen a `/auth/access` y `/manual` queda accesible; en `/settings`, `ADMIN` ve las pestañas `Usuarios` y `Base de Datos`, `LIMITED` no las ve, y en ambos casos el pie muestra el usuario autenticado; usa el plantel fijo sin crear ni borrar datos en BD (la matriz completa de roles, propiedad y privacidad está en `backend/test/httpApi.test.mjs`) |
