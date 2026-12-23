@@ -191,7 +191,8 @@ describe('F-42, F-43: validación antes de la base', () => {
     });
 
     test('ahorros y db_utilsSav invocan las validaciones de ahorros y movimientos (F-66)', () => {
-        for (const texto of [leerRuta('ahorros'), leer('backend/src/db/db_utilsSav.mjs')]) {
+        const dbSav = leer('backend/src/db/db_utilsSav.mjs');
+        for (const texto of [leerRuta('ahorros'), dbSav]) {
             const cuerpo = texto
                 .split('\n')
                 .filter((linea) => !/^\s*import\b/.test(linea))
@@ -199,6 +200,11 @@ describe('F-42, F-43: validación antes de la base', () => {
             assert.match(cuerpo, /\bvalidarAhorro\s*\(/);
             assert.match(cuerpo, /\bvalidarMovimientoAhorro\s*\(/);
         }
+        const idxPush = dbSav.indexOf('async function pushSaving');
+        const tramoPush = dbSav.slice(idxPush);
+        const idxVal = tramoPush.indexOf('validarAhorro(');
+        const idxConn = tramoPush.indexOf('getConnection(');
+        assert.ok(idxVal !== -1 && idxConn !== -1 && idxVal < idxConn, 'validarAhorro debe ejecutarse antes de getConnection en pushSaving');
     });
 
     test('O-44: validacionAhorros usa validacionTexto.mjs y no duplica la medida ni la normalización DC-31', () => {

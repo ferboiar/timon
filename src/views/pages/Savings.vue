@@ -571,7 +571,7 @@ onMounted(async () => {
                 </div>
                 <div class="flex-1">
                     <label for="importe_periodico" class="block font-bold mb-3">Ahorro sugerido</label>
-                    <InputNumber id="importe_periodico" v-model="saving.importe_periodico" mode="currency" currency="EUR" locale="es-ES" fluid />
+                    <InputNumber id="importe_periodico" v-model="saving.importe_periodico" mode="currency" currency="EUR" locale="es-ES" :min="0" fluid />
                 </div>
             </div>
             <div class="flex items-center gap-3">

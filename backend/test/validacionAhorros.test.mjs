@@ -39,7 +39,7 @@ describe('F-66: constantes y mensajes de longitud de ahorros', () => {
 });
 
 describe('F-66: validarAhorro', () => {
-    test('acepta valores válidos, límites exactos, emojis por puntos de código y negativos en importe_periodico', () => {
+    test('acepta valores válidos, límites exactos, emojis por puntos de código y negativos en ahorrado (importe_periodico >= 0, U-30)', () => {
         assert.doesNotThrow(() => validarAhorro({ concepto: 'Vacaciones' }));
         assert.doesNotThrow(() => validarAhorro({ concepto: '  ' + 'x'.repeat(30) + '  ', descripcion: 'd'.repeat(255) }));
         assert.doesNotThrow(() => validarAhorro({ concepto: '😀'.repeat(30), descripcion: '😀'.repeat(255) }));
@@ -50,7 +50,7 @@ describe('F-66: validarAhorro', () => {
                 ahorrado: -50,
                 fecha_objetivo: '2028-02-29',
                 periodicidad: 'MENSUAL',
-                importe_periodico: -10,
+                importe_periodico: 0,
                 activo: '0'
             })
         );
@@ -122,6 +122,47 @@ describe('F-66: validarAhorro', () => {
         }
         for (const periodicidad of ['', '   ', 123, {}]) {
             rechaza(() => validarAhorro({ concepto: 'Meta', periodicidad }), /periodicidad/i);
+        }
+    });
+});
+
+describe('U-30: regla importe_periodico >= 0', () => {
+    test('rechaza importe_periodico negativo (número o cadena decimal, incluido -0.001)', () => {
+        for (const negativo of [-10, '-10', -0.001, '-0.001', -0.01, '-0.01', -99999999.99, '-99999999.99', ' -10 ']) {
+            rechaza(() => validarAhorro({ concepto: 'Meta', importe_periodico: negativo }), 'El ahorro sugerido no puede ser negativo.');
+        }
+    });
+
+    test('acepta ceros, null, undefined y positivos en importe_periodico', () => {
+        for (const valido of [0, -0, '-0', '-0.00', '0.00', null, undefined, 0.01, 5.5, '25.50', 99999999.99, '99999999.99']) {
+            assert.doesNotThrow(() => validarAhorro({ concepto: 'Meta', importe_periodico: valido }));
+        }
+    });
+
+    test('conserva los mensajes previos de formato inválido y rango excedido', () => {
+        for (const malo of ['', ' ', 'abc', '-Infinity', '-1e3']) {
+            rechaza(() => validarAhorro({ concepto: 'Meta', importe_periodico: malo }), 'El ahorro sugerido no es válido.');
+        }
+        for (const desbordado of [100000000, -100000000, '-100000000.00']) {
+            rechaza(() => validarAhorro({ concepto: 'Meta', importe_periodico: desbordado }), 'El ahorro sugerido supera el límite permitido.');
+        }
+    });
+
+    test('conserva el orden de validación en validarAhorro frente a otros defectos', () => {
+        rechaza(() => validarAhorro({ concepto: '', importe_periodico: -10 }), 'El concepto del ahorro es obligatorio.');
+        rechaza(() => validarAhorro({ concepto: 'Meta', descripcion: 'd'.repeat(256), importe_periodico: -10 }), 'La descripción no puede superar los 255 caracteres.');
+        rechaza(() => validarAhorro({ concepto: 'Meta', ahorrado: 'abc', importe_periodico: -10 }), 'El importe ahorrado no es válido');
+        rechaza(() => validarAhorro({ concepto: 'Meta', fecha_objetivo: '2026-02-31', importe_periodico: -10 }), 'La fecha objetivo debe ser una fecha válida (YYYY-MM-DD).');
+        rechaza(() => validarAhorro({ concepto: 'Meta', periodicidad: '', importe_periodico: -10 }), 'La periodicidad no es válida.');
+        rechaza(() => validarAhorro({ concepto: 'Meta', importe_periodico: -10, activo: 2 }), 'El ahorro sugerido no puede ser negativo.');
+    });
+
+    test('ahorrado y validarMovimientoAhorro siguen aceptando negativos', () => {
+        for (const neg of [-50, '-99999999.99', -0.001]) {
+            assert.doesNotThrow(() => validarAhorro({ concepto: 'Meta', ahorrado: neg }));
+        }
+        for (const neg of [-10, '-0.01', '-99999999.99']) {
+            assert.doesNotThrow(() => validarMovimientoAhorro({ importe: neg, fecha: '2026-05-01', tipo: 'regular' }));
         }
     });
 });

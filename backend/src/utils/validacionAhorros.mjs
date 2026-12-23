@@ -1,5 +1,5 @@
 /**
- * Validación de ahorros y movimientos (F-66, F-69, O-44, DC-91).
+ * Validación de ahorros y movimientos (F-66, F-69, O-44, DC-91, U-30).
  *
  * Los límites proceden del esquema vigente (`0001_baseline.sql`):
  * - `ahorros.concepto`: VARCHAR(30) NOT NULL
@@ -38,7 +38,7 @@ function esFechaCalendarioISO(valor) {
     return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
 }
 
-function validarDecimal10_2(valor, { obligatorio, mensajeInvalido, mensajeRango }) {
+function validarDecimal10_2(valor, { obligatorio, mensajeInvalido, mensajeRango, permitirNegativo = true, mensajeNegativo }) {
     if (valor === undefined || valor === null) {
         if (obligatorio) throw new ErrorDeNegocio(mensajeInvalido, 400);
         return;
@@ -55,6 +55,7 @@ function validarDecimal10_2(valor, { obligatorio, mensajeInvalido, mensajeRango 
     }
     if (!Number.isFinite(numero)) throw new ErrorDeNegocio(mensajeInvalido, 400);
     if (Math.abs(numero) > IMPORTE_MAXIMO_AHORRO) throw new ErrorDeNegocio(mensajeRango, 400);
+    if (!permitirNegativo && numero < 0) throw new ErrorDeNegocio(mensajeNegativo, 400);
 }
 
 function validarDescripcion(descripcion) {
@@ -127,7 +128,9 @@ export function validarAhorro({ concepto, descripcion, ahorrado, fecha_objetivo,
     validarDecimal10_2(importe_periodico, {
         obligatorio: false,
         mensajeInvalido: 'El ahorro sugerido no es válido.',
-        mensajeRango: 'El ahorro sugerido supera el límite permitido.'
+        mensajeRango: 'El ahorro sugerido supera el límite permitido.',
+        permitirNegativo: false,
+        mensajeNegativo: 'El ahorro sugerido no puede ser negativo.'
     });
     validarActivo(activo);
 }
