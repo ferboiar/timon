@@ -10,7 +10,7 @@ Gestiona ahorros y movimientos individuales: crear, editar, borrar, expandir mov
 
 `savings`, `selectedSavings` y `saving` contienen la lista, selección y formulario. `movimientos` relaciona IDs de ahorro con sus movimientos; `movimiento` contiene el formulario individual. Los diálogos son `savingDialog`, `deleteSavingDialog`, `deleteSelectedSavingsDialog` y `savingMovimientoDialog`.
 
-`isFormValid` exige concepto no vacío. `isMovimientoFormValid` exige fecha y tipo, no un importe positivo. Las descripciones de ambos formularios están limitadas a 255 caracteres en pantalla. `savingHasMovimientos` impide editar Ahorrado cuando el ahorro tiene movimientos precargados; el backend vuelve a comprobar la restricción (DC-10).
+`isFormValid` exige concepto no vacío; `<InputText id="concepto">` limita la entrada a `:maxlength="30"` en UTF-16 (`U-30`, ver `#302`). `isMovimientoFormValid` exige fecha y tipo, no un importe positivo. Las descripciones de ambos formularios están limitadas a 255 caracteres en pantalla (`saving.descripcion?.length > 255` tolera `null` sin normalizar a `''` en `editSaving`, conservando `NULL` en BD mediante `COALESCE` al editar otros campos, `F-67`). `savingHasMovimientos` impide editar Ahorrado cuando el ahorro tiene movimientos precargados; el backend vuelve a comprobar la restricción (DC-10).
 
 ## Carga y operaciones
 

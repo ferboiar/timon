@@ -269,4 +269,87 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
 
         expect(textoPantalla).toContain(estado.ahorro);
     });
+
+    test('editar un ahorro con descripcion NULL abre el diálogo sin error y conserva NULL tras guardar (F-67)', async ({ paginaSesion: page }) => {
+        estado.ahorro = await nombre('e2e_dc30_aho', LIMITES.ahorros);
+        registro.ahorro(estado.ahorro);
+        expect(estado.ahorro).toMatch(/^e2e_dc30_aho_\d{8}_\d{6}$/);
+
+        const alta = await peticionApi(page, estado.api, {
+            metodo: 'POST',
+            ruta: '/api/ahorros',
+            cuerpo: { concepto: estado.ahorro, ahorrado: 10, activo: 1 }
+        });
+
+        expect(alta.status).toBe(201);
+
+        const iniciales = await listadoApi(page, estado.api, '/api/ahorros');
+        const creado = iniciales.find((a) => String(a.concepto).toLowerCase() === estado.ahorro);
+
+        expect(creado).toBeTruthy();
+        expect(creado.descripcion).toBeNull();
+
+        await recargarAhorros(page);
+
+        const filaAhorro = fila(page, estado.ahorro);
+
+        await expect(filaAhorro).toBeVisible();
+
+        const erroresPagina = [];
+        const enError = (err) => erroresPagina.push(err.message);
+
+        page.on('pageerror', enError);
+
+        try {
+            const dialogo = await abrirFila(filaAhorro, { page, titulo: 'Detalle del ahorro' });
+
+            expect(erroresPagina, 'no debe haber TypeError al abrir el diálogo').toEqual([]);
+            await expect(dialogo).toBeVisible();
+            await expect(dialogo.locator('#descripcion')).toHaveValue('');
+
+            // DC-30: guardar sin cambios no envía petición
+            await dialogo.getByRole('button', { name: 'Guardar' }).click();
+            await expect(page.getByText('No se ha cambiado nada.')).toBeVisible();
+            await expect(dialogo).toBeHidden();
+
+            // Editar otro campo (activo) debe guardar 201 y conservar descripcion NULL en BD
+            const dialogoEditar = await abrirFila(filaAhorro, { page, titulo: 'Detalle del ahorro' });
+
+            await dialogoEditar.locator('#activo').click();
+
+            const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/ahorros$/.test(r.url()));
+
+            await dialogoEditar.getByRole('button', { name: 'Guardar' }).click();
+            expect((await guardado).status()).toBe(201);
+            await expect(dialogoEditar).toBeHidden();
+            expect(erroresPagina).toEqual([]);
+
+            const actualizados = await listadoApi(page, estado.api, '/api/ahorros');
+            const actualizado = actualizados.find((a) => a.id === creado.id);
+
+            expect(actualizado).toBeTruthy();
+            expect(actualizado.descripcion).toBeNull();
+            expect(actualizado.activo).toBe(0);
+        } finally {
+            page.off('pageerror', enError);
+        }
+    });
+
+    test('el campo concepto limita la entrada a 30 caracteres (U-30)', async ({ paginaSesion: page }) => {
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+
+        const dialogo = page.getByRole('dialog', { name: 'Detalle del ahorro' });
+
+        await expect(dialogo).toBeVisible();
+
+        const concepto = dialogo.locator('#concepto');
+
+        await expect(concepto).toHaveAttribute('maxlength', '30');
+        await concepto.click();
+        await concepto.pressSequentially('a'.repeat(35));
+        await expect(concepto).toHaveValue('a'.repeat(30));
+
+        await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(dialogo).toBeHidden();
+    });
 });
