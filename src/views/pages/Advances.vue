@@ -252,8 +252,8 @@ const pagos = ref({});
 const planCuadrado = computed(() => {
     const anticipo = advances.value.find((a) => a.id === pago.value.anticipo_id);
     if (!anticipo) return false;
-    const sumaPendientes = (pagos.value[pago.value.anticipo_id] || []).filter((p) => p.estado === 'pendiente').reduce((total, p) => total + parseFloat(p.importe || 0), 0);
-    return Math.abs(sumaPendientes - Number(anticipo.pendiente)) < 0.01;
+    const sumaPendientesCentimos = (pagos.value[pago.value.anticipo_id] || []).filter((p) => p.estado === 'pendiente').reduce((total, p) => total + Math.round(Number(p.importe || 0) * 100), 0);
+    return sumaPendientesCentimos === Math.round(Number(anticipo.pendiente) * 100);
 });
 
 const fetchPagos = async (anticipoId) => {

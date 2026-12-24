@@ -57,7 +57,7 @@ Las columnas `DATE` (`fecha_inicio`, `fecha_fin_prevista` y la `fecha` de cada p
 
 ### Alta de anticipos y plan de pagos
 
-Al crear un anticipo, el propietario (`propietario_id`) se toma del usuario autenticado (`req.user.id`). El servidor guarda el `concepto` sin espacios sobrantes y en minúsculas, al crear y al editar (DC-31, F-44). El plan de pagos solo se genera si hay periodicidad y un pago sugerido mayor que 0. Si el plan superaría los 1.200 pagos, la petición falla con 400 y no se guarda nada: el anticipo y su plan se escriben en una sola transacción (F-27, DC-39).
+Al crear un anticipo, el propietario (`propietario_id`) se toma del usuario autenticado (`req.user.id`). El servidor guarda el `concepto` sin espacios sobrantes y en minúsculas, al crear y al editar (DC-31, F-44). El plan de pagos solo se genera si hay periodicidad y un pago sugerido mayor que 0. Si el plan superaría los 1.200 pagos (comprobación exacta en céntimos enteros: `porPlanificarC > 1200 * pagoSugeridoC`, DC-94/F-80; `2412,00 € / 2,01 €` con 1.200 cuotas exactas se acepta y `2412,01 € / 2,01 €` responde `400`), la petición falla con 400 y no se guarda nada: el anticipo y su plan se escriben en una sola transacción (F-27, DC-39).
 
 ### Validación de texto (F-69, DC-91)
 
@@ -151,7 +151,7 @@ Las rutas y la capa de datos dejan su actividad en el log del backend (DC-09):
 - `db_utilsAdv.mjs:414` — `pushPago - Rechazado: el pago <id> pertenece al anticipo <id>, no al <id>`.
 - `db_utilsAdv.mjs:450` — `pushPago - Pago <id> del anticipo <id>: estado A -> B, importe A -> B, fecha A -> B, autor …`.
 - `db_utilsAdv.mjs:459,462` — recálculo de pendientes tras editar el importe y aviso de plan descuadrado.
-- `db_utilsAdv.mjs:687` — `recalculatePostEditPayments - Recálculo completado para anticipo <id>`.
+- `db_utilsAdv.mjs:687` — `recalculatePostEditPayments - Plan no conciliable para el anticipo <id>: pendiente …, suma pendientes …, descuadre residual …` (cuando $k > 0$ y $T < k$ céntimos, F-80, DC-94) y `recalculatePostEditPayments - Recálculo completado para anticipo <id>`.
 - `db_utilsAdv.mjs:715,728,734,741` — `completarPlanTrasBorrado - …` (pendiente, pagos ajustados y pagos nuevos).
 - `db_utilsAdv.mjs:785,802,804` — `handlePaymentDeletion - Eliminando el pago ID: … (anticipo …, importe …, estado …, redistribuir: …)` y el resultado del reparto.
 - `db_utilsAdv.mjs:864,891` — `sustituirPago - Pago <id> del anticipo <id>: importe …, estado …, autor …` y `sustituirPago - Pago <id> sustituido por el pago <id> en el anticipo <id> (filas borradas: N), autor …`.

@@ -30,6 +30,7 @@ let cerrarPool;
 let pushAdvance;
 let pushPago;
 let recalculatePaymentPlan;
+let recalculatePendingPayments;
 let handlePaymentDeletion;
 
 /** Fecha como texto YYYY-MM-DD (la conexión de la prueba pide los DATE como texto). */
@@ -121,7 +122,7 @@ before(async () => {
     Object.assign(process.env, basePruebas.entorno);
 
     ({ closePool: cerrarPool } = await import('../src/db/db_connection.mjs'));
-    ({ pushAdvance, pushPago, recalculatePaymentPlan, handlePaymentDeletion } = await import('../src/db/db_utilsAdv.mjs'));
+    ({ pushAdvance, pushPago, recalculatePaymentPlan, recalculatePendingPayments, handlePaymentDeletion } = await import('../src/db/db_utilsAdv.mjs'));
 });
 
 after(async () => {
@@ -242,7 +243,7 @@ test('subir un pago pendiente reduce antes las cuotas que superan el sugerido', 
 // Límites del reparto: enteros y céntimos, mínimo de 0,01 y ajuste final
 // ---------------------------------------------------------------------------------------------------------------
 
-test('el reparto de céntimos deja un residuo de 0,01 que el ajuste final no corrige', async () => {
+test('el reparto de céntimos coloca el residuo exacto de 0,01 en el último pendiente (F-80, actualiza F-58)', async () => {
     const { anticipoId, pagoIds } = await sembrarAnticipo({
         concepto: 'f58 residuo centimo',
         importeOriginal: 34,
@@ -251,20 +252,16 @@ test('el reparto de céntimos deja un residuo de 0,01 que el ajuste final no cor
     });
     await assertCuadra(anticipoId, 'plan de partida cuadrado');
 
-    // Diferencia de 1,03 €: el reparto da 1,00 y un céntimo a la primera posterior y un céntimo a la segunda, o sea
-    // 1,02 de los 1,03; sobra exactamente un céntimo.
+    // Diferencia de 1,03 €: el reparto da 1,00 y un céntimo a cada posterior (1,02) y el ajuste final exacto (F-80,
+    // DC-94) coloca el céntimo restante en el último pendiente (D-1a), conciliando a 34,00 €.
+    // (En F-58 se afirmaba 33,99 € como comportamiento observado antes de corregir F-80.)
     await editarPago({ anticipoId, pagoId: pagoIds[0], importe: 8.97, fecha: '2026-02-01' });
 
-    // Comportamiento observado (F-58, sin cambiar el algoritmo): el ajuste final solo actúa si la discrepancia supera
-    // un céntimo (`Math.abs(diferenciaTotales) > 0.01`), así que el céntimo que falta se queda sin colocar y la suma de
-    // los pendientes queda en 33,99 frente a un importe pendiente de 34,00. Está documentado en doc/db/db_utilsAdv.md
-    // («no es una garantía incondicional de conciliación»).
-    assert.deepEqual(importes(await leerPagos(anticipoId)), [8.97, 13.01, 12.01]);
-    assert.equal(await sumaPendientes(anticipoId), 33.99);
-    assert.equal(await importePendiente(anticipoId), 34);
+    assert.deepEqual(importes(await leerPagos(anticipoId)), [8.97, 13.01, 12.02]);
+    await assertCuadra(anticipoId, 'residuo exacto de 0,01 conciliado');
 });
 
-test('la reducción topa en 0,01 por cuota y deja el plan descuadrado', async () => {
+test('la reducción topa en 0,01 por cuota y deja el plan descuadrado (frontera matemática D-2a, F-58)', async () => {
     const { anticipoId, pagoIds } = await sembrarAnticipo({
         concepto: 'f58 minimo centimo',
         importeOriginal: 10,
@@ -273,12 +270,10 @@ test('la reducción topa en 0,01 por cuota y deja el plan descuadrado', async ()
     });
     await assertCuadra(anticipoId, 'plan de partida cuadrado');
 
-    // La diferencia de -16,00 € supera de largo los 6,00 € que suman las dos cuotas posteriores.
+    // La diferencia de -16,00 € supera de largo los 6,00 € que suman las dos cuotas posteriores: es matemáticamente
+    // imposible conciliar con mínimo de 0,01 € por cuota (T = -10,00 € < k = 2 céntimos). Se conserva idéntico (D-2a).
     await editarPago({ anticipoId, pagoId: pagoIds[0], importe: 20, fecha: '2026-02-01' });
 
-    // Comportamiento observado: cada cuota posterior baja hasta el mínimo de 0,01 (`Math.max(0.01, …)`) y el ajuste
-    // final, que también respeta ese mínimo, no puede devolver el plan a 10,00. Queda en 20,02. Es el límite que ya
-    // documenta doc/db/db_utilsAdv.md: el mínimo de 0,01 impide conciliar cuando la reducción no cabe en el plan.
     assert.deepEqual(importes(await leerPagos(anticipoId)), [20, 0.01, 0.01]);
     assert.equal(await sumaPendientes(anticipoId), 20.02);
     assert.equal(await importePendiente(anticipoId), 10);
@@ -387,4 +382,144 @@ test('borrar con redistribuir no reduce un plan que ya cubre el pendiente', asyn
     assert.equal(resultado.pagosAjustados, 0);
     assert.equal(resultado.pagosCreados, 0);
     assert.deepEqual(importes(await leerPagos(anticipoId)), [12, 12]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// F-80 (#344, DC-94): aritmética exacta en céntimos en reparto, H1, H2, saturación, 1200 cuotas y pending
+// ---------------------------------------------------------------------------------------------------------------
+
+test('F-80 (#344): bajar y subir en 0,03 € sobre 3 × 100,00 € concilia exactamente a 300,00 €', async () => {
+    const baja = await sembrarAnticipo({
+        concepto: 'f80 344 baja',
+        importeOriginal: 300,
+        pagoSugerido: 100,
+        pagos: [[100, '2027-01-01'], [100, '2027-02-01'], [100, '2027-03-01']]
+    });
+    await editarPago({ anticipoId: baja.anticipoId, pagoId: baja.pagoIds[0], importe: 99.97, fecha: '2027-01-01' });
+    assert.deepEqual(importes(await leerPagos(baja.anticipoId)), [99.97, 100.01, 100.02]);
+    await assertCuadra(baja.anticipoId, 'F-80 baja a 99,97');
+
+    const sube = await sembrarAnticipo({
+        concepto: 'f80 344 sube',
+        importeOriginal: 300,
+        pagoSugerido: 100,
+        pagos: [[100, '2027-01-01'], [100, '2027-02-01'], [100, '2027-03-01']]
+    });
+    await editarPago({ anticipoId: sube.anticipoId, pagoId: sube.pagoIds[0], importe: 100.03, fecha: '2027-01-01' });
+    assert.deepEqual(importes(await leerPagos(sube.anticipoId)), [100.03, 99.99, 99.98]);
+    await assertCuadra(sube.anticipoId, 'F-80 sube a 100,03');
+});
+
+test('F-80 (H1, D-3): editar un pago pendiente en exactamente ±0,01 € redistribuye y cuadra', async () => {
+    for (const [prev, nuevo] of [
+        [10.0, 10.01],
+        [100.01, 100.02],
+        [0.02, 0.03],
+        [50.0, 49.99]
+    ]) {
+        const orig = centimos(prev * 3);
+        const { anticipoId, pagoIds } = await sembrarAnticipo({
+            concepto: `f80 h1 ${prev} ${nuevo}`.slice(0, 30),
+            importeOriginal: orig,
+            pagoSugerido: prev,
+            pagos: [[prev, '2027-01-01'], [prev, '2027-02-01'], [prev, '2027-03-01']]
+        });
+        await editarPago({ anticipoId, pagoId: pagoIds[0], importe: nuevo, fecha: '2027-01-01' });
+        await assertCuadra(anticipoId, `H1 ${prev} -> ${nuevo}`);
+    }
+});
+
+test('F-80 (H2, D-4): planCuadra exige 0 céntimos; un hueco real de 0,01 € no reparte al pasar a pagado', async () => {
+    for (const [orig, sug, pagos] of [
+        [30.02, 10, [[10, '2027-01-01'], [10, '2027-02-01'], [10.01, '2027-03-01']]],
+        [300.02, 100, [[100, '2027-01-01'], [100, '2027-02-01'], [100.01, '2027-03-01']]]
+    ]) {
+        const { anticipoId, pagoIds } = await sembrarAnticipo({
+            concepto: `f80 h2 ${orig}`,
+            importeOriginal: orig,
+            pagoSugerido: sug,
+            pagos
+        });
+        await editarPago({ anticipoId, pagoId: pagoIds[0], importe: pagos[0][0] + 2, fecha: '2027-01-01', estado: 'pagado' });
+        const posteriores = (await leerPagos(anticipoId)).slice(1).map((p) => centimos(p.importe));
+        assert.deepEqual(posteriores, [pagos[1][0], pagos[2][0]], `hueco 0,01 en ${orig} no debe repartir`);
+    }
+});
+
+test('F-80: saturación multi-cuota en Paso Final negativo concilia cuando la suma cabe con mínimo 0,01 €', async () => {
+    const c1 = await sembrarAnticipo({
+        concepto: 'f80 sat 10 10 2',
+        importeOriginal: 22,
+        pagoSugerido: 10,
+        pagos: [[10, '2027-01-01'], [10, '2027-02-01'], [2, '2027-03-01']]
+    });
+    await editarPago({ anticipoId: c1.anticipoId, pagoId: c1.pagoIds[0], importe: 16, fecha: '2027-01-01' });
+    assert.deepEqual(importes(await leerPagos(c1.anticipoId)), [16, 5.99, 0.01]);
+    await assertCuadra(c1.anticipoId, 'saturación multi-cuota [10,10,2]->16');
+
+    const c2 = await sembrarAnticipo({
+        concepto: 'f80 sat 10 15 15',
+        importeOriginal: 40,
+        pagoSugerido: 10,
+        pagos: [[10, '2027-01-01'], [15, '2027-02-01'], [15, '2027-03-01']]
+    });
+    await editarPago({ anticipoId: c2.anticipoId, pagoId: c2.pagoIds[0], importe: 35, fecha: '2027-01-01' });
+    assert.deepEqual(importes(await leerPagos(c2.anticipoId)), [35, 4.99, 0.01]);
+    await assertCuadra(c2.anticipoId, 'saturación multi-cuota [10,15,15]->35');
+});
+
+test('F-80 (D-2a): imposible T < k con cuota intermedia alta reduce todas las posteriores disponibles a 0,01 €', async () => {
+    const { anticipoId, pagoIds } = await sembrarAnticipo({
+        concepto: 'f80 imposible intermedia',
+        importeOriginal: 0.52,
+        pagoSugerido: 1,
+        pagos: [[0.01, '2027-01-01'], [0.5, '2027-02-01'], [0.01, '2027-03-01']]
+    });
+    await editarPago({ anticipoId, pagoId: pagoIds[0], importe: 0.51, fecha: '2027-01-01' });
+    assert.deepEqual(importes(await leerPagos(anticipoId)), [0.51, 0.01, 0.01]);
+});
+
+test('F-80 (D-2): editar el último o único pago pendiente (k = 0) conserva el importe sin error', async () => {
+    const { anticipoId, pagoIds } = await sembrarAnticipo({
+        concepto: 'f80 k0 unico',
+        importeOriginal: 10,
+        pagoSugerido: 10,
+        pagos: [[10, '2027-01-01']]
+    });
+    await editarPago({ anticipoId, pagoId: pagoIds[0], importe: 8, fecha: '2027-01-01' });
+    assert.deepEqual(importes(await leerPagos(anticipoId)), [8]);
+});
+
+test('F-80 (DC-94): límite exacto de 1200 pagos en generarPlanDePagos (2412/2,01 acepta; 2412,01/2,01 rechaza)', async () => {
+    const idOk = await anticipoConPlan({ concepto: 'f80 1200 exacto', importeOriginal: 2412, pagoSugerido: 2.01 });
+    const pagosOk = await leerPagos(idOk);
+    assert.equal(pagosOk.length, 1200);
+    await assertCuadra(idOk, '1200 cuotas exactas');
+
+    await assert.rejects(
+        () => anticipoConPlan({ concepto: 'f80 1201 rechazo', importeOriginal: 2412.01, pagoSugerido: 2.01 }),
+        (err) => err && err.status === 400 && /1200 pagos/.test(err.message)
+    );
+});
+
+test('F-80 (#344): recalculatePendingPayments reparte en céntimos exactos (1000/7 y 100/3)', async () => {
+    const c7 = await sembrarAnticipo({
+        concepto: 'f80 pending 1000 7',
+        importeOriginal: 1000,
+        pagoSugerido: 100,
+        pagos: Array.from({ length: 7 }, (_, i) => [100, `2027-0${i + 1}-01`])
+    });
+    await recalculatePendingPayments(c7.anticipoId);
+    assert.deepEqual(importes(await leerPagos(c7.anticipoId)), [142.86, 142.86, 142.86, 142.86, 142.86, 142.85, 142.85]);
+    await assertCuadra(c7.anticipoId, 'recalculatePendingPayments 1000/7');
+
+    const c3 = await sembrarAnticipo({
+        concepto: 'f80 pending 100 3',
+        importeOriginal: 100,
+        pagoSugerido: 33.34,
+        pagos: [[33.34, '2027-01-01'], [33.34, '2027-02-01'], [33.32, '2027-03-01']]
+    });
+    await recalculatePendingPayments(c3.anticipoId);
+    assert.deepEqual(importes(await leerPagos(c3.anticipoId)), [33.34, 33.33, 33.33]);
+    await assertCuadra(c3.anticipoId, 'recalculatePendingPayments 100/3');
 });
