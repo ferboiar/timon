@@ -115,7 +115,7 @@ La prueba fija `process.env.DB_*` y `DB_CONFIG_PATH` sobre un fichero temporal: 
 
 ## Invariantes del plan de pagos (F-58)
 
-`invariantesAnticipos.test.mjs` (base `conta_hogar_f58_test`) usa las funciones reales `pushAdvance`, `recalculatePaymentPlan`, `pushPago` y `handlePaymentDeletion` para comprobar que la suma de los pagos pendientes iguala el importe pendiente al generar el plan y al editar o borrar pagos, cómo se reparten enteros y céntimos, el escalón hasta el pago sugerido y el ajuste final sobre el último pendiente. Los dos límites del algoritmo —un residuo de exactamente un céntimo no se corrige y el mínimo de 0,01 por cuota impide conciliar cuando la reducción no cabe— se afirman como comportamiento observado y están documentados en `doc/db/db_utilsAdv.md`. No repite el caso de fecha e importe nuevos de F-62.
+`invariantesAnticipos.test.mjs` (base `conta_hogar_f58_test`) usa las funciones reales `pushAdvance`, `recalculatePaymentPlan`, `pushPago` y `handlePaymentDeletion` para comprobar que la suma de los pagos pendientes iguala el importe pendiente al generar el plan y al editar o borrar pagos, cómo se reparten enteros y céntimos, el escalón hasta el pago sugerido y el ajuste final sobre el último pendiente. Desde F-80 (DC-94) un residuo de exactamente un céntimo también concilia; el único límite que queda, el mínimo de 0,01 por cuota cuando la reducción no cabe o no hay pendientes posteriores, se afirma como frontera matemática y está documentado en `doc/db/db_utilsAdv.md`. No repite el caso de fecha e importe nuevos de F-62.
 
 ## Reparto al editar un pago (F-62)
 

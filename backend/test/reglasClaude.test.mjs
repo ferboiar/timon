@@ -118,8 +118,12 @@ test('permissions de .claude/settings.json permite las 8 lecturas de Engram y ni
     }
 });
 
-test('el hook .claude/hooks/guardas.mjs es ejecutable y bloquea los comandos prohibidos', () => {
-    assert.ok((fs.statSync(RUTA_HOOK).mode & 0o111) !== 0, 'guardas.mjs debe tener permiso de ejecución');
+test('el hook .claude/hooks/guardas.mjs está registrado en settings.json y bloquea los comandos prohibidos', () => {
+    const settings = JSON.parse(fs.readFileSync(RUTA_SETTINGS, 'utf8'));
+
+    // Se invoca con node: no necesita el bit de ejecución, que git no registra con core.fileMode=false (S-15).
+    assert.match(settings.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command ?? '', /^node\s.*\/\.claude\/hooks\/guardas\.mjs"?$/);
+    assert.ok(fs.existsSync(RUTA_HOOK), 'falta .claude/hooks/guardas.mjs');
 
     const ejecutarHook = (entrada, crudo = false) =>
         spawnSync(process.execPath, [RUTA_HOOK], {
