@@ -9,9 +9,9 @@
 // - La edición de un pago pendiente (`pushPago` → `recalculatePostEditPayments`) reparte la diferencia entre los
 //   pendientes posteriores: sube primero las cuotas por debajo del sugerido, reparte enteros y céntimos, y hace el
 //   ajuste final sobre el último pendiente, nunca sobre el pago editado (F-62).
-// - La reducción topa en 0,01 € por cuota y el ajuste final exige una discrepancia mayor que un céntimo. Cuando no se
-//   cumple, el plan no concilia: la prueba afirma el comportamiento observado y lo explica, porque está documentado en
-//   `doc/db/db_utilsAdv.md` («no es una garantía incondicional de conciliación»). F-58 no cambia el algoritmo.
+// - El ajuste final concilia al céntimo siempre que es posible (F-80, DC-94). La reducción topa en 0,01 € por cuota: si
+//   no cabe, o no hay pendientes posteriores, el plan no concilia y la prueba lo afirma como frontera matemática,
+//   documentada en `doc/db/db_utilsAdv.md`.
 // - Una edición que deja el pago pagado reparte solo si el plan cuadraba antes (DC-40).
 // - `handlePaymentDeletion` con `redistribuir = true` completa el plan tras el borrado (DC-12).
 //
