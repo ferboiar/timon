@@ -27,7 +27,16 @@ test('solo documentación: pruebas de documentación y ninguna de BD', () => {
     const r = seleccionarPruebas(['doc/mantenimiento/README.md'], indice);
 
     assert.equal(r.backendCompleto, false);
-    assert.deepEqual(r.backend, ['backend/test/coherenciaDocumental.test.mjs', 'backend/test/reglasCline.test.mjs']);
+    assert.deepEqual(r.backend, ['backend/test/coherenciaDocumental.test.mjs', 'backend/test/reglasClaude.test.mjs', 'backend/test/reglasCline.test.mjs']);
+    assert.deepEqual(r.e2e, []);
+});
+
+test('configuración de Claude Code: propone reglasClaude sin BD y sintaxis del hook', () => {
+    const r = seleccionarPruebas(['.claude/settings.json', '.claude/hooks/guardas.mjs'], indice);
+
+    assert.equal(r.backendCompleto, false);
+    assert.ok(r.backend.includes('backend/test/reglasClaude.test.mjs'));
+    assert.deepEqual(r.sintaxis, ['.claude/hooks/guardas.mjs']);
     assert.deepEqual(r.e2e, []);
 });
 

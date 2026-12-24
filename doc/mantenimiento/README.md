@@ -27,6 +27,61 @@ Herramientas mecánicas del flujo; no hacen commit, push ni PR. La lógica pura 
 
 `--ejecuta` sin `--incluye-entorno` omite la E2E y las pruebas con base: esa ejecución no es verde y el script lo avisa.
 
+## Agentes de IA y fuente única de reglas
+
+Las reglas del proyecto viven en `.cline/rules/` y `.clinerules/05-ponytail.md`, y los procedimientos en `.cline/skills/`. Ningún agente duplica su texto (DC-95).
+
+### Qué lee cada agente
+
+| Agente | Reglas | Skills | Exclusiones / entorno |
+|---|---|---|---|
+| **Cline** | `.cline/rules/*.md` y `.clinerules/05-ponytail.md` | `.cline/skills/*/SKILL.md` | `.clineignore`; Engram MCP `--tools=agent --project timon` |
+| **Antigravity** | `.agents/rules/*.md` (envoltorios hacia `.cline/rules/` y `.clinerules/`) | `.agents/skills.json` (`entries` → `.cline/skills`) | `.antigravityignore` (enlace a `.clineignore`); Engram MCP `--tools=agent --project timon` |
+| **Claude Code** (extensión VS Code, sin CLI en `PATH`) | `CLAUDE.md` con `@`-imports a las 7 reglas y adaptación de herramientas/autorización | `.claude/skills/<skill>` (enlaces simbólicos a `../../.cline/skills/<skill>`) | `.claude/settings.json` + `.claude/hooks/guardas.mjs`; locales ignorados `.claude/settings.local.json` y `CLAUDE.local.md` |
+
+### Registro de Engram en Claude Code (entorno local)
+
+Fuera del repositorio, Engram queda registrado con alcance `local` y los mismos argumentos que Cline y Antigravity (sin plugin ni Memory Protocol):
+
+```bash
+<ruta de la extensión>/resources/native-binary/claude mcp add --transport stdio --scope local engram -- /home/node/engram/engram mcp --tools=agent --project timon
+```
+
+Los plugins `superpowers` y `frontend-design` están desactivados tanto en `.claude/settings.json` como en `.claude/settings.local.json` (ignorado por Git).
+
+### Cómo regenerar el listado de herramientas MCP de Engram
+
+Cuando cambie la versión de `/home/node/engram/engram`, ejecuta la sonda `tools/list` sobre el servidor MCP con el perfil `agent`:
+
+```bash
+node -e '
+const { spawnSync } = require("node:child_process");
+const reqs = [
+  { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "sonda", version: "1.0" } } },
+  { jsonrpc: "2.0", method: "notifications/initialized" },
+  { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }
+].map((m) => JSON.stringify(m)).join("\n") + "\n";
+const r = spawnSync("/home/node/engram/engram", ["mcp", "--tools=agent", "--project", "timon"], { input: reqs, encoding: "utf8", timeout: 5000 });
+for (const l of (r.stdout || "").split("\n").filter(Boolean)) {
+  const msg = JSON.parse(l);
+  if (msg.id === 2) console.log(msg.result.tools.map((t) => t.name).sort().join("\n"));
+}
+'
+```
+
+En Engram `3.7.2` devuelve 23 herramientas: 8 de lectura (`mem_context`, `mem_current_project`, `mem_doctor`, `mem_get_observation`, `mem_list_projects`, `mem_search`, `mem_search_prompts`, `mem_suggest_topic_key`) y 15 de escritura (`mem_capture_passive`, `mem_compare`, `mem_consolidate`, `mem_judge`, `mem_judge_many`, `mem_pin`, `mem_review`, `mem_save`, `mem_save_prompt`, `mem_session_end`, `mem_session_finalize`, `mem_session_start`, `mem_session_summary`, `mem_unpin`, `mem_update`). Si la sonda añade o renombra herramientas, revisa cuáles escriben y actualiza `permissions.allow`/`ask` en `.claude/settings.json` y las listas `ENGRAM_LECTURA`/`ENGRAM_ESCRITURA` en `backend/test/reglasClaude.test.mjs`.
+
+### Barreras de seguridad y proceso
+
+| Barrera | Qué hace | Cómo comprobarla | Qué no cubre |
+|---|---|---|---|
+| **Reglas (`DC-64`, `DC-89`) + autorización por prompt** | **Control principal:** prohíbe publicar, fusionar, borrar ramas o escribir en Engram sin autorización literal en el prompt | Revisión de `CLAUDE.md`, `.cline/rules/` y `backend/test/reglasClaude.test.mjs` | Un fallo de cumplimiento del modelo si el usuario aprueba por interfaz sin leer |
+| **Permisos `allow`/`ask`/`deny` (`.claude/settings.json`)** | Permite 8 lecturas de Engram y comandos de prueba/lint; pide confirmación (`ask`) en `git commit`/`push`/`branch -d/-D`, `gh` y 15 escrituras de Engram; niega (`deny`) `Read(**/.env)`, `Read(**/.env.*)`, `Read(**/.db_connection*)` y `Edit(**/.db_connection*)` | `node --test backend/test/reglasClaude.test.mjs`; prueba manual de `ask` en `Bash` | **Salvedad medida:** `ask` sobre `Bash` pidió confirmación, pero `ask` sobre una herramienta MCP de solo lectura (que también estaba en `allow`, causa sin determinar) no la pidió; `ask` en MCP es ayuda adicional no garantizada |
+| **Hook `PreToolUse` de `Bash` (`.claude/hooks/guardas.mjs`)** | Bloquea con `exit 2` (fail-closed si el JSON es inválido) `git add -A`/`--all`/`.`, `git reset --hard`, `git clean`, `git push --force`/`--force-with-lease`/`-f`, `git-crypt lock` y lectores habituales sobre `.db_connection` | `node --test backend/test/reglasClaude.test.mjs` y pruebas directas por `stdin` sin abrir `.db_connection` | Lectura de credenciales por scripts (`node -e`, `python`, redirecciones o comandos fuera de la expresión regular) y acceso en solo lectura a producción (`conta_hogar`) |
+| **Plugins y conectores apagados** | Desactiva `superpowers`, `frontend-design` (`enabledPlugins: false`) y conectores de `claude.ai` (`disableClaudeAiConnectors: true`) | `node --test backend/test/reglasClaude.test.mjs` y comprobación manual en Claude Code | Plugins o conectores activados manualmente en `.claude/settings.local.json` |
+| **Memoria automática apagada** | `autoMemoryEnabled: false` evita notas persistentes implícitas fuera de Git | `node --test backend/test/reglasClaude.test.mjs` | Memoria local manual del usuario en `CLAUDE.local.md` |
+| **Exclusión de ficheros** | — | — | Claude Code carece hoy de equivalente a `.clineignore` para excluir `doc/mantenimiento/archivo/` e `informes_iteraciones/` (O-50) |
+
 > Apunte personal, fotografía a 2026-11-19, no se mantiene; la fuente de verdad son las reglas 00/01 y las skills.
 
 ## Informe: cómo se trabaja en Timón después de DC-69

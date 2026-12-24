@@ -110,13 +110,14 @@ export function seleccionarPruebas(cambiados, indice) {
         } else if (/^(scripts|dev)\//.test(f)) {
             que(tests, nombreBase(f)).forEach((t) => r.backend.add(t));
             if (f.startsWith('dev/utils/')) r.backend.add('dev/utils/ayudas.test.mjs');
-        } else if (esMd(f) || f.startsWith('.cline/') || f === '.clineignore') {
+        } else if (esMd(f) || f.startsWith('.cline/') || f.startsWith('.clinerules/') || f.startsWith('.claude/') || f.startsWith('.agents/') || f === '.clineignore') {
             r.docs = true;
         }
     }
 
     if (r.docs || r.backend.size || r.backendCompleto) {
         r.backend.add('backend/test/reglasCline.test.mjs');
+        r.backend.add('backend/test/reglasClaude.test.mjs');
         r.backend.add('backend/test/coherenciaDocumental.test.mjs');
     }
 
