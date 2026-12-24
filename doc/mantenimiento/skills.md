@@ -11,4 +11,5 @@ Procedimientos que Cline carga solo cuando se usan: los metadatos siempre y el c
 | `migraciones-bd` | Al diseñar, probar o aplicar una migración | SQL con guardas, pruebas de transición y despliegue en `conta_hogar` solo con autorización expresa |
 
 Los umbrales de tamaño son los de DC-65: un procedimiento nuevo se crea como skill y no engordando
-las reglas.
+las reglas. Antigravity las carga mediante `.agents/skills.json` y Claude Code mediante enlaces
+simbólicos en `.claude/skills/`.

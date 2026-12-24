@@ -17,3 +17,7 @@ backup.sql
 # Runtime de la suite E2E: puede contener el fichero de sesiones con tokens
 timon-e2e/
 .timon-e2e/
+
+# Claude Code: configuración local y personal
+.claude/settings.local.json
+CLAUDE.local.md

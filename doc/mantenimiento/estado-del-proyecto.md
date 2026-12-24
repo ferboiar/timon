@@ -74,6 +74,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-92 | Selección de pruebas focalizada por impacto: solo lo que toca `iter:pruebas`; suite backend completa solo con `NUCLEO_BACKEND` o petición del prompt; E2E completa solo con `NUCLEO_FRONTEND` o petición del prompt; el PR justifica cada prueba; repeticiones, mutaciones, trazas y simulaciones las fija el prompt. Sustituye al «cuando proceda» de `30-tests`. |
 | DC-93 | Entrada de importes monetarios con `ImporteInput` (`InputText` + `src/utils/importeFormato.js`, `es-ES`): cable canónico numérico (`≤ 2` decimales); gramática `D6` con validación al confirmar (`blur`/`Enter`/guardado), corrección inmediata en `input` tras error y bloqueo de `Guardar`; límites simétricos no-clamp espejados del servidor con guarda estática; prohibido `<InputNumber mode="currency">` fuera del componente (`O7`). Presentación de tablas duplicada hasta `O-48`. |
 | DC-94 | Aritmética en céntimos enteros en Anticipos (`backend/src/utils/repartoAnticipos.mjs`, `db_utilsAdv.mjs` y `planCuadrado` en `Advances.vue`): cambio mínimo `0,01 €`, `planCuadra` exacto a `0` céntimos (`DC-40`), último pendiente posterior absorbe residuo (`pago_sugerido` objetivo blando), mínimo `0,01 €` por cuota en irreconciliables con traza `DC-09` y límite de `1200` cuotas por producto entero (`F-80`). |
+| DC-95 | Fuente única de reglas y skills para Cline, Antigravity (`.agents/`) y Claude Code (`CLAUDE.md`, `.claude/skills/`, `.claude/settings.json`, `.claude/hooks/guardas.mjs`); control principal por `DC-64`/`DC-89` + prompt (`ask` sobre MCP es ayuda adicional no garantizada), Engram local `--tools=agent --project timon` y test de deriva `reglasClaude.test.mjs` en `iter:pruebas`. |
 
 
 
@@ -84,6 +85,9 @@ Texto completo en el registro §2; aquí solo el resumen.
 - Backend: Express con módulos `.mjs`; `routes`, `db`, `middleware`, `utils`. JWT y bcrypt.
 - BD: MariaDB 11.8; `conta_hogar` en `mariadb01`. El esquema se define solo en migraciones (DC-13).
 - Pruebas: `backend/test/README.md` y `e2e/README.md`; destructivas solo contra bases `_test`.
+- Agentes de IA: fuente única en `.cline/rules/`, `.clinerules/` y `.cline/skills/`; envoltorios
+  de Antigravity en `.agents/`; configuración de Claude Code en `CLAUDE.md` y `.claude/`. Detalle,
+  registro de Engram y barreras en [README.md](./README.md).
 - Dónde mirar por módulo:
   - Recibos: `doc/components/ListBills.md`, `doc/services/BillService.md`, `doc/routes/recibos.md`,
     `doc/db/db_utilsBill.md`.
