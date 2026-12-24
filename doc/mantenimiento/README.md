@@ -44,7 +44,7 @@ Las reglas del proyecto viven en `.cline/rules/` y `.clinerules/05-ponytail.md`,
 Fuera del repositorio, Engram queda registrado con alcance `local` y los mismos argumentos que Cline y Antigravity (sin plugin ni Memory Protocol):
 
 ```bash
-<ruta de la extensión>/resources/native-binary/claude mcp add --transport stdio --scope local engram -- /home/node/engram/engram mcp --tools=agent --project timon
+~/.vscode-server/extensions/anthropic.claude-code-*/resources/native-binary/claude mcp add --transport stdio --scope local engram -- /home/node/engram/engram mcp --tools=agent --project timon
 ```
 
 Los plugins `superpowers` y `frontend-design` están desactivados tanto en `.claude/settings.json` como en `.claude/settings.local.json` (ignorado por Git).
