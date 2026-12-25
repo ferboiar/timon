@@ -20,7 +20,8 @@ import { enTransaccion, getConnection } from './db_connection.mjs';
 import { fechaISO, siguienteFechaAnclada, sumarMesesAnclado } from '../utils/fechasAnticipos.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
-import { esFechaCalendarioISO, normalizarConceptoAnticipo, validarAnticipo, validarPago } from '../utils/validacionAnticipos.mjs';
+import { normalizarConceptoAnticipo, validarAnticipo, validarPago } from '../utils/validacionAnticipos.mjs';
+import { esFechaCalendarioISO } from '../utils/validacionFechaDecimal.mjs';
 import {
     aCentimos,
     calcularAjustesTrasBorrado,

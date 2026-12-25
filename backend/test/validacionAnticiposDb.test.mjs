@@ -166,6 +166,7 @@ test('F-72: la fecha inexistente da 400 antes de la transacción y del 404, sin 
     const antes = await contar();
 
     await assert.rejects(() => sustituirPago(999999, datos()), { status: 400, message: MSG_FECHA });
+    await assert.rejects(() => sustituirPago(pago, datos({ fecha: '0999-12-31' })), { status: 400, message: MSG_FECHA });
     await assert.rejects(() => sustituirPago(pago, datos({ importe: 0 })), { status: 400, message: 'El importe del pago nuevo debe ser un número mayor que 0' });
     await assert.rejects(() => sustituirPago(pago, datos({ tipo: 'otro' })), { status: 400, message: MSG_FECHA });
     await assert.rejects(() => sustituirPago(pago, datos({ descripcion: 'a'.repeat(256) })), { status: 400, message: 'La descripción del pago no puede superar los 255 caracteres.' });
@@ -184,8 +185,8 @@ test('F-72: la fecha inexistente da 400 antes de la transacción y del 404, sin 
     assert.equal(await leerPago(pago), undefined, 'el pago antiguo se borra');
     const [[n1]] = await db.execute("SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha FROM anticipos_pagos WHERE id = ?", [r1.pagoNuevoId]);
     assert.equal(n1.fecha, '2024-02-29');
-    const r2 = await sustituirPago(r1.pagoNuevoId, datos({ fecha: '0001-01-01' }));
+    const r2 = await sustituirPago(r1.pagoNuevoId, datos({ fecha: '1000-01-01' }));
     const [[n2]] = await db.execute("SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha FROM anticipos_pagos WHERE id = ?", [r2.pagoNuevoId]);
-    assert.equal(n2.fecha, '0001-01-01');
+    assert.equal(n2.fecha, '1000-01-01');
     assert.deepEqual(await contar(), antes, 'la sustitución válida conserva una fila');
 });

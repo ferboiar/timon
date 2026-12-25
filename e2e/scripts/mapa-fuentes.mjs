@@ -137,7 +137,8 @@ export const MAPA_FUENTES = {
         'src/service/BillService.js',
         'backend/src/routes/cuentas.mjs',
         'backend/src/utils/validacionCuentas.mjs',
-        'backend/src/utils/validacionAhorros.mjs'
+        'backend/src/utils/validacionAhorros.mjs',
+        'backend/src/utils/validacionFechaDecimal.mjs'
     ],
     'tests/guardadoYNormalizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
@@ -155,7 +156,8 @@ export const MAPA_FUENTES = {
         'backend/src/db/db_utilsSav.mjs',
         'backend/src/db/db_utilsAdv.mjs',
         'backend/src/utils/validacionAhorros.mjs',
-        'backend/src/utils/validacionAnticipos.mjs'
+        'backend/src/utils/validacionAnticipos.mjs',
+        'backend/src/utils/validacionFechaDecimal.mjs'
     ],
     'tests/recibosCargaYCapitalizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
@@ -191,7 +193,8 @@ export const MAPA_FUENTES = {
         'backend/src/db/db_utilsAdv.mjs',
         'backend/src/db/db_utilsConn.mjs',
         'backend/src/utils/generacionAnual.mjs',
-        'backend/src/utils/validacionAhorros.mjs'
+        'backend/src/utils/validacionAhorros.mjs',
+        'backend/src/utils/validacionFechaDecimal.mjs'
     ],
     'tests/autorizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
@@ -222,7 +225,8 @@ export const MAPA_FUENTES = {
         'backend/src/routes/anticipos.mjs',
         'backend/src/routes/ahorros.mjs',
         'backend/src/db/db_utils.mjs',
-        'backend/src/utils/validacionAhorros.mjs'
+        'backend/src/utils/validacionAhorros.mjs',
+        'backend/src/utils/validacionFechaDecimal.mjs'
     ],
     'tests/autorizacionSubrecursos.spec.mjs': [
         'src/views/pages/ListBills.vue',
@@ -237,6 +241,7 @@ export const MAPA_FUENTES = {
         'backend/src/routes/anticipos.mjs',
         'backend/src/routes/ahorros.mjs',
         'backend/src/utils/validacionAhorros.mjs',
+        'backend/src/utils/validacionFechaDecimal.mjs',
         'backend/src/routes/cuentas.mjs',
         'backend/src/routes/categorias.mjs',
         'backend/src/routes/recibos.mjs',

@@ -96,18 +96,20 @@ El pago nuevo siempre queda en estado `pendiente`. Respuesta 201: `message`, `pa
 
 #### Validación de la fecha (F-72, DC-91)
 
-`sustituirPago` valida `fecha` con `esFechaCalendarioISO` (`backend/src/utils/validacionAnticipos.mjs`): fecha de calendario real `YYYY-MM-DD` de 0000 a 9999, con bisiesto gregoriano y año 0000 no bisiesto (lo que acepta MariaDB con el `sql_mode` medido). La comprobación va dentro del `try` y antes de `enTransaccion`, después de la descripción y el importe y antes del tipo y la cuenta destino, con la traza `Error en sustituirPago:` (DC-09). Mensaje: «La fecha del pago nuevo debe ser una fecha válida con el formato AAAA-MM-DD». Un rechazo no abre transacción ni escribe filas.
+`sustituirPago` valida `fecha` con `esFechaCalendarioISO` (`backend/src/utils/validacionFechaDecimal.mjs`, O-40): fecha de calendario real `YYYY-MM-DD` de 1000 a 9999, el rango único de DC-96, con bisiesto gregoriano. La comprobación va dentro del `try` y antes de `enTransaccion`, después de la descripción y el importe y antes del tipo y la cuenta destino, con la traza `Error en sustituirPago:` (DC-09). Mensaje: «La fecha del pago nuevo debe ser una fecha válida con el formato AAAA-MM-DD». Un rechazo no abre transacción ni escribe filas.
 
 **Contrato de F-72** (medido antes y después sobre `conta_hogar_http_test`, 2026-12-22):
 
 - (a) fechas de calendario inexistentes que `Date.parse` aceptaba (`2026-02-31`, `2026-02-29`, `2100-02-29`, `2026-04-31`, `2026-06-31`, `2026-02-30`, `1900-02-29`): `500` → `400` con el mensaje de la fecha, sin transacción, sin escrituras y con el pago original intacto.
 - (b) con otra invalidación posterior (tipo o cuenta destino): antes salía el mensaje posterior o `500`; ahora sale primero el `400` de la fecha (mismo `400` cuando ya lo era; `500` → `400` para cuenta `999999` o `'abc'`).
 - (c) con una comprobación anterior (descripción, importe, `401`/`403` de `autorizar`, `403` de propiedad, `400` de `id` o `404` de pago inexistente): sin cambios.
-- (d) fechas válidas y formatos actuales: sin cambios; siguen `201` y guardadas igual (incluidos `2024-02-29`, `2000-02-29`, `2026-12-31` y los años reales `0000-01-01`, `0001-01-01`, `0099-12-31`, `0100-01-01`, `9999-12-31`), y siguen `400` las fechas cero (`0000-00-00`, `2026-00-10`, `2026-02-00`), los formatos no `YYYY-MM-DD` y los tipos no texto.
+- (d) fechas válidas y formatos actuales: sin cambios; siguen `201` y guardadas igual (incluidos `2024-02-29`, `2000-02-29`, `2026-12-31` y `9999-12-31`; los años 0000 a 0999 seguían en `201` hasta DC-96), y siguen `400` las fechas cero (`0000-00-00`, `2026-00-10`, `2026-02-00`), los formatos no `YYYY-MM-DD` y los tipos no texto.
 - (e) llamadas directas a `sustituirPago`: fecha inexistente con pago `999999` pasa de `404` a `400` de fecha (defensa en profundidad, como los textos de F-69).
 - (f) estados `pagado` y `cancelado`: `sustituirPago` no comprueba el estado; con fecha inexistente pasa de `500` a `400` y con fecha válida sigue `201`.
 
-Siguen en `F-76` ([#314](https://github.com/ferboiar/timon/issues/314)) la `fecha` de `pushPago`, `fecha_inicio` y `fecha_fin_prevista` de `pushAdvance` y el resto de campos. El validador de Ahorros mantiene su rango propio (F-78, [#328](https://github.com/ferboiar/timon/issues/328); rango único en O-40, [#303](https://github.com/ferboiar/timon/issues/303)).
+Siguen en `F-76` ([#314](https://github.com/ferboiar/timon/issues/314)) la `fecha` de `pushPago`, `fecha_inicio` y `fecha_fin_prevista` de `pushAdvance` y el resto de campos.
+
+**Cambio de DC-96** (F-78, [#328](https://github.com/ferboiar/timon/issues/328)): las fechas de `0000-01-01` a `0999-12-31` pasan de `201` a `400` con el mensaje de la fecha. Si además el tipo o la cuenta no son válidos, el `400` se mantiene, pero sale el mensaje de la fecha. En llamadas directas con un pago inexistente, `404` pasa a `400`. El `401`, el `403` y el `404` de la ruta no cambian.
 
 ### Recalcular el plan (POST /api/anticipos/recalculate-payment-plan)
 

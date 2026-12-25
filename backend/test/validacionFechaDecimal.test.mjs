@@ -1,0 +1,236 @@
+// O-40, F-78, F-72, DC-96: primitivas compartidas de fecha y decimal, sin base de datos.
+// El diferencial compara con copias literales de las funciones anteriores a O-40 (commit 3cf7443): no las actualices.
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import { ErrorDeNegocio } from '../src/utils/errorDeNegocio.mjs';
+import { validarAhorro, validarMovimientoAhorro } from '../src/utils/validacionAhorros.mjs';
+import { validarCuenta } from '../src/utils/validacionCuentas.mjs';
+import { esFechaCalendarioISO, validarDecimal } from '../src/utils/validacionFechaDecimal.mjs';
+
+// --- Copias literales anteriores a O-40 ---
+const PATRON_DECIMAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
+const PATRON_FECHA_ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DIAS_POR_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const IMPORTE_MAXIMO_AHORRO = 99999999.99;
+const IMPORTE_MAXIMO_CUENTA = 9999999999.99;
+
+function fechaAhorrosAnterior(valor) {
+    if (typeof valor !== 'string') return false;
+    const coincidencia = PATRON_FECHA_ISO.exec(valor);
+    if (!coincidencia) return false;
+    const anio = Number(coincidencia[1]);
+    const mes = Number(coincidencia[2]);
+    const dia = Number(coincidencia[3]);
+    if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;
+    const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+    return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
+}
+
+function fechaAnticiposAnterior(valor) {
+    if (typeof valor !== 'string') return false;
+    const coincidencia = PATRON_FECHA_ISO.exec(valor);
+    if (!coincidencia) return false;
+    const anio = Number(coincidencia[1]);
+    const mes = Number(coincidencia[2]);
+    const dia = Number(coincidencia[3]);
+    if (mes < 1 || mes > 12 || dia < 1) return false;
+    const bisiesto = anio !== 0 && ((anio % 4 === 0 && anio % 100 !== 0) || anio % 400 === 0);
+    const diaMaximo = mes === 2 ? (bisiesto ? 29 : 28) : DIAS_POR_MES[mes - 1];
+    return dia <= diaMaximo;
+}
+
+function validarDecimal10_2(valor, { obligatorio, mensajeInvalido, mensajeRango, permitirNegativo = true, mensajeNegativo }) {
+    if (valor === undefined || valor === null) {
+        if (obligatorio) throw new ErrorDeNegocio(mensajeInvalido, 400);
+        return;
+    }
+    let numero;
+    if (typeof valor === 'number') {
+        numero = valor;
+    } else if (typeof valor === 'string') {
+        const texto = valor.trim();
+        if (!PATRON_DECIMAL.test(texto)) throw new ErrorDeNegocio(mensajeInvalido, 400);
+        numero = Number(texto);
+    } else {
+        throw new ErrorDeNegocio(mensajeInvalido, 400);
+    }
+    if (!Number.isFinite(numero)) throw new ErrorDeNegocio(mensajeInvalido, 400);
+    if (Math.abs(numero) > IMPORTE_MAXIMO_AHORRO) throw new ErrorDeNegocio(mensajeRango, 400);
+    if (!permitirNegativo && numero < 0) throw new ErrorDeNegocio(mensajeNegativo, 400);
+}
+
+function validarSaldoActual(saldo_actual) {
+    if (saldo_actual === undefined || saldo_actual === null) return;
+    let numero;
+    if (typeof saldo_actual === 'number') {
+        numero = saldo_actual;
+    } else if (typeof saldo_actual === 'string') {
+        const texto = saldo_actual.trim();
+        if (!PATRON_DECIMAL.test(texto)) throw new ErrorDeNegocio('El saldo actual no es válido', 400);
+        numero = Number(texto);
+    } else {
+        throw new ErrorDeNegocio('El saldo actual no es válido', 400);
+    }
+    if (!Number.isFinite(numero)) throw new ErrorDeNegocio('El saldo actual no es válido', 400);
+    if (Math.abs(numero) > IMPORTE_MAXIMO_CUENTA) throw new ErrorDeNegocio('El saldo actual supera el límite permitido.', 400);
+}
+// --- Fin de las copias literales ---
+
+/** Resultado observable de un validador: 'acepta' o nombre, código y mensaje del error. */
+function resultado(accion) {
+    try {
+        accion();
+        return 'acepta';
+    } catch (error) {
+        return `${error.name}|${error.status}|${error.codigo}|${error.message}`;
+    }
+}
+
+const dos = (n) => String(n).padStart(2, '0');
+/** Meses 00-13 y días 00-32. */
+const MESES_Y_DIAS = Array.from({ length: 14 * 33 }, (_, i) => '-' + dos(Math.floor(i / 33)) + '-' + dos(i % 33));
+const fechasDelAnio = (anio) => MESES_Y_DIAS.map((resto) => String(anio).padStart(4, '0') + resto);
+
+const FECHAS_MAL_FORMADAS = ['', '   ', '2026-2-1', '2026-02-1', '2026/02/01', '20260201', ' 2026-02-01', '2026-02-01 ', '2026-02-01T00:00:00Z', '2026-02-01T10:00', 'Feb 1 2026', '2026-02-01\n', '\n2026-02-01', '+2026-02-01', '-2026-02-01', '2026-02-01x', '10000-01-01', '999-12-31', '24-02-29', '２０２６-02-01'];
+const NO_CADENAS = [undefined, null, 0, 1, 20260201, NaN, true, false, {}, [], ['2026-02-01'], new Date(0), 5n, new String('2026-02-01')];
+
+describe('esFechaCalendarioISO (F-72, F-78, DC-96)', () => {
+    test('acepta fechas reales de 1000 a 9999, con bisiestos gregorianos', () => {
+        for (const fecha of ['1000-01-01', '1000-02-28', '1200-02-29', '1900-03-01', '2000-02-29', '2024-02-29', '2026-02-28', '2026-12-31', '9999-12-31']) {
+            assert.equal(esFechaCalendarioISO(fecha), true, fecha);
+        }
+    });
+
+    test('rechaza años fuera de 1000-9999, fechas inexistentes y fechas cero', () => {
+        for (const fecha of ['0000-00-00', '0000-01-01', '0001-01-01', '0099-12-31', '0100-01-01', '0400-02-29', '0999-12-31', '1000-02-29', '1900-02-29', '2100-02-29', '2026-02-29', '2026-02-30', '2026-02-31', '2026-04-31', '2026-06-31', '2026-00-10', '2026-02-00', '2026-13-01']) {
+            assert.equal(esFechaCalendarioISO(fecha), false, fecha);
+        }
+    });
+
+    test('rechaza formatos no exactos y valores que no son texto', () => {
+        for (const valor of [...FECHAS_MAL_FORMADAS, ...NO_CADENAS]) assert.equal(esFechaCalendarioISO(valor), false, String(valor));
+    });
+});
+
+describe('diferencial de fechas frente a las copias anteriores', () => {
+    test('años 0000-9999, meses 00-13 y días 00-32: solo cambian las fechas anteriores a 1000', () => {
+        let ahorros = 0;
+        let anticipos = 0;
+        const inesperadas = [];
+        for (let anio = 0; anio <= 9999; anio += 1) {
+            for (const fecha of fechasDelAnio(anio)) {
+                const nueva = esFechaCalendarioISO(fecha);
+                const anteriorAhorros = fechaAhorrosAnterior(fecha);
+                const anteriorAnticipos = fechaAnticiposAnterior(fecha);
+                if (nueva !== anteriorAhorros) {
+                    ahorros += 1;
+                    if (nueva || anio < 100 || anio > 999) inesperadas.push('ahorros ' + fecha);
+                }
+                if (nueva !== anteriorAnticipos) {
+                    anticipos += 1;
+                    if (nueva || anio > 999) inesperadas.push('anticipos ' + fecha);
+                }
+            }
+        }
+        assert.deepEqual(inesperadas.slice(0, 10), []);
+        assert.equal(ahorros, 328718, 'fechas 0100-0999 que Ahorros aceptaba');
+        assert.equal(anticipos, 365242, 'fechas 0000-0999 que Anticipos aceptaba');
+    });
+
+    test('entradas mal formadas y no cadena: sin diferencias', () => {
+        for (const valor of [...FECHAS_MAL_FORMADAS, ...NO_CADENAS]) {
+            assert.equal(esFechaCalendarioISO(valor), fechaAhorrosAnterior(valor), String(valor));
+            assert.equal(esFechaCalendarioISO(valor), fechaAnticiposAnterior(valor), String(valor));
+        }
+    });
+
+    test('Ahorros conserva código y mensaje: el rechazo por año usa el de fecha no válida', () => {
+        const OBJETIVO = 'ErrorDeNegocio|400|null|La fecha objetivo debe ser una fecha válida (YYYY-MM-DD).';
+        const MOVIMIENTO = 'ErrorDeNegocio|400|null|La fecha del movimiento debe ser una fecha válida (YYYY-MM-DD).';
+        const objetivo = (fecha) => resultado(() => validarAhorro({ concepto: 'x', fecha_objetivo: fecha }));
+        const movimiento = (fecha) => resultado(() => validarMovimientoAhorro({ importe: 1, fecha, tipo: 'regular' }));
+        for (const anio of [0, 99, 100, 400, 999, 1000, 1900, 2000, 2024, 2026, 9999]) {
+            for (const fecha of fechasDelAnio(anio)) {
+                const valida = anio >= 1000 && fechaAhorrosAnterior(fecha);
+                assert.equal(objetivo(fecha), valida ? 'acepta' : OBJETIVO, fecha);
+                assert.equal(movimiento(fecha), valida ? 'acepta' : MOVIMIENTO, fecha);
+            }
+        }
+        for (const valor of [...FECHAS_MAL_FORMADAS, ...NO_CADENAS]) {
+            assert.equal(objetivo(valor), valor === undefined || valor === null ? 'acepta' : OBJETIVO, String(valor));
+            assert.equal(movimiento(valor), valor ? MOVIMIENTO : 'ErrorDeNegocio|400|null|Faltan campos obligatorios: fecha y tipo', String(valor));
+        }
+    });
+});
+
+const NUMEROS = [0, 0.001, 0.005, 0.01, 0.5, 5, 12.345, 1e3, 1e-7, 1e21, 99999999.98, 99999999.99, 99999999.991, 100000000, 9999999999.98, 9999999999.99, 9999999999.995, 10000000000, Number.MAX_VALUE, Number.MIN_VALUE, Infinity];
+const TEXTOS = ['', '0', '00', '007', '0.00', '0.001', '.5', '5.', '.', '5', '12.345', '1.2.3', '1,5', '1 000', '1_000', '1e3', '1E-3', '0x10', 'abc', 'NaN', 'Infinity', '99999999.98', '99999999.99', '99999999.991', '100000000.00', '100000000', '9999999999.98', '9999999999.99', '9999999999.991', '10000000000.00', '10000000000', '9'.repeat(400), '５'];
+const ESPACIOS = ['', ' ', '\t', '\n', '\u00A0'];
+const CORPUS_DECIMAL = [
+    ...NUMEROS.flatMap((n) => [n, -n]),
+    NaN,
+    ...['', '+', '-', '--', '+-', '- '].flatMap((signo) => TEXTOS.flatMap((texto) => ESPACIOS.flatMap((antes) => ESPACIOS.map((despues) => antes + signo + texto + despues)))),
+    undefined, null, true, false, {}, [], [5], ['5'], 5n, Symbol('5'), new Number(5), new String('5'), new Date(0), () => 5
+];
+
+describe('validarDecimal (O-40)', () => {
+    const TEXTOS_DE_ERROR = { mensajeInvalido: 'formato', mensajeRango: 'rango', mensajeSigno: 'signo' };
+    const error = (mensaje) => 'ErrorDeNegocio|400|null|' + mensaje;
+    const probar = (valor, opciones) => resultado(() => validarDecimal(valor, { maximo: 100, ...TEXTOS_DE_ERROR, ...opciones }));
+
+    test('ausencia: opcional por defecto y rechazada con el mensaje de formato si es obligatorio', () => {
+        for (const valor of [undefined, null]) {
+            assert.equal(probar(valor), 'acepta');
+            assert.equal(probar(valor, { obligatorio: true }), error('formato'));
+        }
+    });
+
+    test('signo: libre, noNegativo (>= 0) y positivo (> 0)', () => {
+        for (const [signo, negativo, cero] of [['libre', 'acepta', 'acepta'], ['noNegativo', error('signo'), 'acepta'], ['positivo', error('signo'), error('signo')]]) {
+            for (const valor of [-0.01, '-0.01', -100, '-0.001']) assert.equal(probar(valor, { signo }), negativo, signo + ' ' + valor);
+            for (const valor of [0, -0, '0', '-0', '-0.00']) assert.equal(probar(valor, { signo }), cero, signo + ' ' + valor);
+            for (const valor of [0.001, '0.01', 100]) assert.equal(probar(valor, { signo }), 'acepta', signo + ' ' + valor);
+        }
+        assert.equal(probar(-1), 'acepta', 'libre por defecto');
+    });
+
+    test('orden: formato, finitud y rango preceden al signo; el máximo es inclusivo', () => {
+        for (const signo of ['noNegativo', 'positivo']) {
+            assert.equal(probar('-abc', { signo }), error('formato'));
+            assert.equal(probar(-Infinity, { signo }), error('formato'));
+            assert.equal(probar('-100.01', { signo }), error('rango'));
+        }
+        assert.equal(probar(100), 'acepta');
+        assert.equal(probar(-100), 'acepta');
+        assert.equal(probar(100.01), error('rango'));
+    });
+});
+
+describe('diferencial de decimales con las opciones de cada consumidor', () => {
+    const consumidores = [
+        ['ahorrado',
+            (v) => validarAhorro({ concepto: 'x', ahorrado: v }),
+            (v) => validarDecimal10_2(v, { obligatorio: false, mensajeInvalido: 'El importe ahorrado no es válido', mensajeRango: 'El importe ahorrado supera el límite permitido.' })],
+        ['importe_periodico',
+            (v) => validarAhorro({ concepto: 'x', importe_periodico: v }),
+            (v) => validarDecimal10_2(v, { obligatorio: false, mensajeInvalido: 'El ahorro sugerido no es válido.', mensajeRango: 'El ahorro sugerido supera el límite permitido.', permitirNegativo: false, mensajeNegativo: 'El ahorro sugerido no puede ser negativo.' })],
+        ['importe del movimiento',
+            (v) => validarMovimientoAhorro({ importe: v, fecha: '2026-01-01', tipo: 'regular' }),
+            (v) => validarDecimal10_2(v, { obligatorio: true, mensajeInvalido: 'El importe del movimiento no es válido', mensajeRango: 'El importe del movimiento supera el límite permitido.' })],
+        ['saldo_actual',
+            (v) => validarCuenta({ nombre: 'x', tipo: 'corriente', saldo_actual: v }),
+            (v) => validarSaldoActual(v)]
+    ];
+    for (const [nombre, actual, anterior] of consumidores) {
+        test(`${nombre}: mismo resultado, código y mensaje en todo el corpus`, () => {
+            const vistos = new Set();
+            for (const valor of CORPUS_DECIMAL) {
+                const esperado = resultado(() => anterior(valor));
+                vistos.add(esperado);
+                assert.equal(resultado(() => actual(valor)), esperado, `${typeof valor} ${JSON.stringify(String(valor))}`);
+            }
+            assert.equal(vistos.size, nombre === 'importe_periodico' ? 4 : 3, 'el corpus alcanza todos los resultados');
+        });
+    }
+});

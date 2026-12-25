@@ -1789,6 +1789,36 @@ test('POST /api/ahorros/movimientos valida entradas inválidas con 400 en alta y
     }
 });
 
+test('ahorros y movimientos rechazan años anteriores a 1000 y guardan 1000-01-01 (F-78, DC-96)', async () => {
+    const concepto = 'http_f78_' + String(Date.now()).slice(-6);
+    const token = banco.tokens.usuario;
+    let ahorroId = null;
+    try {
+        ahorroId = await crearAhorro(token, concepto);
+        const guardar = (fecha_objetivo) => peticion('POST', '/api/ahorros', { token, cuerpo: { id: ahorroId, concepto, ahorrado: 0, fecha_objetivo, activo: 1 } });
+        const mover = (fecha) => peticion('POST', '/api/ahorros/movimientos', { token, cuerpo: { ahorro_id: ahorroId, importe: 5, fecha, tipo: 'regular' } });
+        const leer = async () => (await banco.db.query("SELECT DATE_FORMAT(a.fecha_objetivo, '%Y-%m-%d') AS objetivo, DATE_FORMAT(m.fecha, '%Y-%m-%d') AS movimiento FROM ahorros a LEFT JOIN ahorros_movimientos m ON m.ahorro_id = a.id WHERE a.id = ?", [ahorroId]))[0];
+
+        for (const fecha of ['0099-12-31', '0100-01-01', '0999-12-31']) {
+            const ahorro = await guardar(fecha);
+            assert.equal(ahorro.estado, 400, fecha);
+            assert.equal(ahorro.cuerpo?.error, 'La fecha objetivo debe ser una fecha válida (YYYY-MM-DD).', fecha);
+            const movimiento = await mover(fecha);
+            assert.equal(movimiento.estado, 400, fecha);
+            assert.equal(movimiento.cuerpo?.error, 'La fecha del movimiento debe ser una fecha válida (YYYY-MM-DD).', fecha);
+        }
+        assert.deepEqual((await leer()).map((f) => ({ ...f })), [{ objetivo: null, movimiento: null }], 'los rechazos no escriben');
+
+        const ahorro = await guardar('1000-01-01');
+        assert.equal(ahorro.estado, 201, JSON.stringify(ahorro.cuerpo));
+        const movimiento = await mover('1000-01-01');
+        assert.equal(movimiento.estado, 201, JSON.stringify(movimiento.cuerpo));
+        assert.deepEqual((await leer()).map((f) => ({ ...f })), [{ objetivo: '1000-01-01', movimiento: '1000-01-01' }]);
+    } finally {
+        if (ahorroId) await peticion('DELETE', '/api/ahorros', { token: banco.tokens.admin, cuerpo: { savings: [ahorroId] } });
+    }
+});
+
 test('DELETE /api/ahorros/movimientos/:id devuelve 409 y revierte si el ajuste desborda ahorrado (F-66)', async () => {
     const sufijo = String(Date.now()).slice(-6);
     const concepto = 'http_f66_del_' + sufijo;
@@ -3171,8 +3201,8 @@ test('POST /api/anticipos/pagos/:id/sustituir rechaza fechas inexistentes con 40
         assert.equal(altaPago.estado, 201, JSON.stringify(altaPago.cuerpo));
         let pagoId = ((await peticion('GET', '/api/anticipos/' + anticipo.id + '/pagos', { token: banco.tokens.admin })).cuerpo ?? [])[0].id;
 
-        // (a) inexistentes que hoy pasan Date.parse: 400, sin transacción y sin escribir
-        for (const fecha of ['2026-02-31', '2026-02-29', '2100-02-29', '2026-04-31', '2026-06-31', '2026-02-30', '1900-02-29']) {
+        // (a) inexistentes que pasaban Date.parse y años anteriores a 1000 (DC-96): 400, sin transacción y sin escribir
+        for (const fecha of ['2026-02-31', '2026-02-29', '2100-02-29', '2026-04-31', '2026-06-31', '2026-02-30', '1900-02-29', '0999-12-31']) {
             const antes = await contar();
             const pagoAntes = await leer(pagoId);
             const { resultado: res, lineas } = await sustituirCapturando(pagoId, { ...base, fecha });
@@ -3208,7 +3238,7 @@ test('POST /api/anticipos/pagos/:id/sustituir rechaza fechas inexistentes con 40
             assert.equal(res.estado, estado, JSON.stringify({ etiqueta, res }));
             assert.equal(res.cuerpo?.error ?? res.cuerpo?.message, mensaje, etiqueta);
         }
-        for (const fecha of ['2024-02-29', '2026-12-31', '0001-01-01']) {
+        for (const fecha of ['2024-02-29', '2026-12-31', '1000-01-01']) {
             const antes = await contar();
             const res = await sustituir(pagoId, { ...base, fecha });
             assert.equal(res.estado, 201, JSON.stringify({ fecha, res }));

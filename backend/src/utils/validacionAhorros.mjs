@@ -13,8 +13,11 @@
  * recorte y minúsculas, DC-31 / F-68) compartido con la capa de persistencia. Los sustitutos
  * UTF-16 sueltos se rechazan con `esTextoBienFormado` (DC-91): `mysql2`/MariaDB los
  * convertirían en `U+FFFD` y se persistiría otro texto.
+ *
+ * Las fechas y los importes usan las primitivas de `validacionFechaDecimal.mjs` (O-40, DC-96).
  */
 import { ErrorDeNegocio } from './errorDeNegocio.mjs';
+import { esFechaCalendarioISO, validarDecimal } from './validacionFechaDecimal.mjs';
 import { esTextoBienFormado, longitudCaracteres, normalizarTextoIdentificativo } from './validacionTexto.mjs';
 
 export const LONGITUD_MAXIMA_CONCEPTO_AHORRO = 30;
@@ -22,41 +25,6 @@ export const LONGITUD_MAXIMA_DESCRIPCION_AHORRO = 255;
 export const IMPORTE_MAXIMO_AHORRO = 99999999.99;
 export const TIPOS_MOVIMIENTO_AHORRO = ['regular', 'extraordinario'];
 export const MENSAJE_SALDO_DESBORDADO = 'La operación hace que el saldo ahorrado supere el límite permitido.';
-
-const PATRON_DECIMAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
-const PATRON_FECHA_ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-function esFechaCalendarioISO(valor) {
-    if (typeof valor !== 'string') return false;
-    const coincidencia = PATRON_FECHA_ISO.exec(valor);
-    if (!coincidencia) return false;
-    const anio = Number(coincidencia[1]);
-    const mes = Number(coincidencia[2]);
-    const dia = Number(coincidencia[3]);
-    if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;
-    const fecha = new Date(Date.UTC(anio, mes - 1, dia));
-    return fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
-}
-
-function validarDecimal10_2(valor, { obligatorio, mensajeInvalido, mensajeRango, permitirNegativo = true, mensajeNegativo }) {
-    if (valor === undefined || valor === null) {
-        if (obligatorio) throw new ErrorDeNegocio(mensajeInvalido, 400);
-        return;
-    }
-    let numero;
-    if (typeof valor === 'number') {
-        numero = valor;
-    } else if (typeof valor === 'string') {
-        const texto = valor.trim();
-        if (!PATRON_DECIMAL.test(texto)) throw new ErrorDeNegocio(mensajeInvalido, 400);
-        numero = Number(texto);
-    } else {
-        throw new ErrorDeNegocio(mensajeInvalido, 400);
-    }
-    if (!Number.isFinite(numero)) throw new ErrorDeNegocio(mensajeInvalido, 400);
-    if (Math.abs(numero) > IMPORTE_MAXIMO_AHORRO) throw new ErrorDeNegocio(mensajeRango, 400);
-    if (!permitirNegativo && numero < 0) throw new ErrorDeNegocio(mensajeNegativo, 400);
-}
 
 function validarDescripcion(descripcion) {
     if (descripcion === undefined || descripcion === null) return;
@@ -116,8 +84,8 @@ export function validarPeriodicidad(periodicidad, permitidas = null) {
 export function validarAhorro({ concepto, descripcion, ahorrado, fecha_objetivo, periodicidad, importe_periodico, activo } = {}) {
     validarConcepto(concepto);
     validarDescripcion(descripcion);
-    validarDecimal10_2(ahorrado, {
-        obligatorio: false,
+    validarDecimal(ahorrado, {
+        maximo: IMPORTE_MAXIMO_AHORRO,
         mensajeInvalido: 'El importe ahorrado no es válido',
         mensajeRango: 'El importe ahorrado supera el límite permitido.'
     });
@@ -125,12 +93,12 @@ export function validarAhorro({ concepto, descripcion, ahorrado, fecha_objetivo,
         throw new ErrorDeNegocio('La fecha objetivo debe ser una fecha válida (YYYY-MM-DD).', 400);
     }
     validarPeriodicidad(periodicidad);
-    validarDecimal10_2(importe_periodico, {
-        obligatorio: false,
+    validarDecimal(importe_periodico, {
+        maximo: IMPORTE_MAXIMO_AHORRO,
+        signo: 'noNegativo',
         mensajeInvalido: 'El ahorro sugerido no es válido.',
         mensajeRango: 'El ahorro sugerido supera el límite permitido.',
-        permitirNegativo: false,
-        mensajeNegativo: 'El ahorro sugerido no puede ser negativo.'
+        mensajeSigno: 'El ahorro sugerido no puede ser negativo.'
     });
     validarActivo(activo);
 }
@@ -140,7 +108,8 @@ export function validarMovimientoAhorro({ importe, fecha, tipo, descripcion } = 
     if (!fecha || !tipo) {
         throw new ErrorDeNegocio('Faltan campos obligatorios: fecha y tipo', 400);
     }
-    validarDecimal10_2(importe, {
+    validarDecimal(importe, {
+        maximo: IMPORTE_MAXIMO_AHORRO,
         obligatorio: true,
         mensajeInvalido: 'El importe del movimiento no es válido',
         mensajeRango: 'El importe del movimiento supera el límite permitido.'
