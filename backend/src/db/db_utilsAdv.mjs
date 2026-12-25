@@ -20,8 +20,7 @@ import { enTransaccion, getConnection } from './db_connection.mjs';
 import { fechaISO, siguienteFechaAnclada, sumarMesesAnclado } from '../utils/fechasAnticipos.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
-import { normalizarConceptoAnticipo, validarAnticipo, validarPago } from '../utils/validacionAnticipos.mjs';
-import { esFechaCalendarioISO } from '../utils/validacionFechaDecimal.mjs';
+import { normalizarConceptoAnticipo, validarAnticipo, validarPago, validarPeriodicidadAnticipo, validarSustitucionPago } from '../utils/validacionAnticipos.mjs';
 import {
     aCentimos,
     calcularAjustesTrasBorrado,
@@ -114,27 +113,21 @@ async function pushAdvance(id, concepto, importe_original, pago_sugerido, fecha_
     usuarioId = usuarioId ?? null;
 
     try {
-        // F-69, DC-91: validación de texto al inicio de la función, dentro del try (misma traza que los demás 400)
-        // y antes de enTransaccion (sin abrir conexión ni transacción)
-        validarAnticipo({ concepto, descripcion });
+        // F-69, F-76, DC-91: validación al inicio de la función, dentro del try (misma traza que los demás 400)
+        // y antes de enTransaccion; la periodicidad se compara con el ENUM vivo
+        validarAnticipo({ concepto, descripcion, importe_original, pago_sugerido, fecha_inicio, fecha_fin_prevista, estado, cuenta_origen_id });
+        periodicidad = periodicidad ?? null;
+        if (periodicidad !== null) validarPeriodicidadAnticipo(periodicidad, await getPeriodicidades());
 
-        // Asegurarse de que los valores undefined sean tratados como null
-        concepto = concepto ?? null;
-        importe_original = importe_original ?? null;
-        pago_sugerido = pago_sugerido ?? null;
-        fecha_inicio = fecha_inicio ?? null;
+        // DC-97: se guarda el número validado, no el texto recibido; los opcionales omitidos se guardan como null
+        importe_original = Number(importe_original);
+        pago_sugerido = pago_sugerido === undefined || pago_sugerido === null ? null : Number(pago_sugerido);
+        cuenta_origen_id = Number(cuenta_origen_id);
         fecha_fin_prevista = fecha_fin_prevista ?? null;
         descripcion = descripcion ?? null;
-        estado = estado ?? null;
-        cuenta_origen_id = cuenta_origen_id ?? null;
-        periodicidad = periodicidad ?? null;
-
-        // DC-38: el importe es el principal del anticipo: número mayor o igual que 0
-        if (importe_original === null || importe_original === '' || !Number.isFinite(Number(importe_original)) || Number(importe_original) < 0) {
-            throw errorHttp(400, 'El importe del anticipo debe ser un número mayor o igual que 0');
-        }
 
         // DC-38: completado se deduce del importe pendiente y no se guarda
+        estado = estado.toLowerCase();
         if (estado === 'completado') estado = 'activo';
 
         // DC-31/F-44: el concepto se guarda en minúsculas; la pantalla lo capitaliza al mostrarlo
@@ -401,8 +394,13 @@ async function getPagos(anticipoId) {
 async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = null, estado = 'pendiente', cuenta_destino_id, usuarioId = null) {
     usuarioId = usuarioId ?? null;
     try {
-        // F-69, DC-91: validación de texto al inicio de la función, dentro del try y antes de enTransaccion
-        validarPago({ descripcion });
+        // F-69, F-76, DC-91: validación al inicio de la función, dentro del try y antes de enTransaccion
+        validarPago({ descripcion, importe, fecha, tipo, estado, cuenta_destino_id });
+        // DC-97: se guarda el número validado; tipo y estado en minúsculas, porque las reglas de DC-38 y del plan los comparan así
+        importe = Number(importe);
+        cuenta_destino_id = Number(cuenta_destino_id);
+        tipo = tipo.toLowerCase();
+        estado = estado.toLowerCase();
 
         return await enTransaccion(null, async (connection) => {
             if (id) {
@@ -726,24 +724,8 @@ async function sustituirPago(pagoId, datos, usuarioId = null) {
     try {
         const { importe, fecha, tipo = 'regular', descripcion = null, cuenta_destino_id } = datos ?? {};
 
-        // F-69, DC-91: validación de texto al inicio de la función, dentro del try y antes de enTransaccion
-        validarPago({ descripcion });
-
-        // Validación de los datos del pago nuevo antes de abrir la transacción
-        const importeNuevo = Number(importe);
-        if (importe === null || importe === undefined || importe === '' || !Number.isFinite(importeNuevo) || importeNuevo <= 0) {
-            throw errorHttp(400, 'El importe del pago nuevo debe ser un número mayor que 0');
-        }
-        // F-72: fecha de calendario real YYYY-MM-DD; se mantiene el orden importe -> fecha -> tipo -> cuenta
-        if (!esFechaCalendarioISO(fecha)) {
-            throw errorHttp(400, 'La fecha del pago nuevo debe ser una fecha válida con el formato AAAA-MM-DD');
-        }
-        if (tipo !== 'regular' && tipo !== 'extraordinario') {
-            throw errorHttp(400, 'El tipo del pago nuevo debe ser regular o extraordinario');
-        }
-        if (!cuenta_destino_id) {
-            throw errorHttp(400, 'La cuenta destino del pago nuevo es obligatoria');
-        }
+        // F-69, F-72, F-76, DC-91: validación al inicio de la función, dentro del try y antes de enTransaccion
+        validarSustitucionPago({ descripcion, importe, fecha, tipo, cuenta_destino_id });
 
         return await enTransaccion(null, async (connection) => {
             // Se localiza el anticipo del pago antiguo y se bloquea antes de crear o borrar nada
@@ -767,12 +749,12 @@ async function sustituirPago(pagoId, datos, usuarioId = null) {
             try {
                 [resultadoAlta] = await connection.execute('INSERT INTO anticipos_pagos (anticipo_id, importe, fecha, tipo, descripcion, estado, cuenta_destino_id, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
                     anticipo_id,
-                    importeNuevo,
+                    Number(importe),
                     fecha,
                     tipo,
                     descripcion,
                     'pendiente',
-                    cuenta_destino_id,
+                    Number(cuenta_destino_id),
                     usuarioId
                 ]);
             } catch (error) {

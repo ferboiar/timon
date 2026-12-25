@@ -3,7 +3,7 @@
 // `--test-concurrency` (por defecto `os.availableParallelism() - 1`) es mayor que 1; con 1 van en
 // serie, y dos bancos con la misma base chocarían en el primer caso. Arnés: `scripts/bancoHttp.mjs`.
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
 
 import { USUARIOS, abrirBancoHttp } from '../../scripts/bancoHttp.mjs';
 
@@ -3123,23 +3123,24 @@ test('POST /api/anticipos y /api/anticipos/pagos validan concepto y descripcione
             assert.equal(despues, antes, etq + ': el alta inválida no debe dejar filas');
         }
 
-        // 7. Orden conservado: los 404, 403 y 400 de la ruta siguen antes que el 400 de texto
+        // 7. F-76, DC-91 (3): el 400 de campo precede al 404, al 403 de propiedad y a PADRE_INCORRECTO; el 403 de rol va antes
+        const MSG_CONCEPTO = 'El concepto del anticipo no puede superar los 30 caracteres.';
+        const MSG_DESCRIPCION = 'La descripción del pago no puede superar los 255 caracteres.';
         const idInexistente = await peticion('POST', '/api/anticipos', {
             token: banco.tokens.admin,
             cuerpo: { id: 999999, concepto: 'İ'.repeat(16), importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo' }
         });
-        assert.equal(idInexistente.estado, 404, JSON.stringify(idInexistente));
+        assert.deepEqual([idInexistente.estado, idInexistente.cuerpo?.error], [400, MSG_CONCEPTO]);
         const ajeno = await peticion('POST', '/api/anticipos', {
             token: banco.tokens.limited,
             cuerpo: { id: anticipo.id, concepto: 'İ'.repeat(16), importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo' }
         });
-        assert.equal(ajeno.estado, 403, JSON.stringify(ajeno));
+        assert.deepEqual([ajeno.estado, ajeno.cuerpo?.error], [400, MSG_CONCEPTO]);
         const privacidad = await peticion('POST', '/api/anticipos', {
             token: banco.tokens.usuario,
             cuerpo: { id: anticipo.id, concepto: 'İ'.repeat(16), importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', es_privado: 1 }
         });
-        assert.equal(privacidad.estado, 403, JSON.stringify(privacidad));
-        assert.equal(privacidad.cuerpo?.codigo, 'PRIVACIDAD_NO_PERMITIDA');
+        assert.deepEqual([privacidad.estado, privacidad.cuerpo?.error], [400, MSG_CONCEPTO]);
         const lector = await peticion('POST', '/api/anticipos', {
             token: banco.tokens.reader,
             cuerpo: { concepto: '', importe_original: 100, fecha_inicio: ANIO + '-01-01', cuenta_origen_id: cuenta_id, estado: 'activo' }
@@ -3147,7 +3148,7 @@ test('POST /api/anticipos y /api/anticipos/pagos validan concepto y descripcione
         assert.equal(lector.estado, 403, JSON.stringify(lector));
 
         const pagoInexistente = await peticion('POST', '/api/anticipos/pagos', { token: banco.tokens.admin, cuerpo: { id: 999999, ...pagoBase({ descripcion: 'a'.repeat(256) }) } });
-        assert.equal(pagoInexistente.estado, 404, JSON.stringify(pagoInexistente));
+        assert.deepEqual([pagoInexistente.estado, pagoInexistente.cuerpo?.error], [400, MSG_DESCRIPCION]);
 
         const segundo = await peticion('POST', '/api/anticipos', {
             token: banco.tokens.admin,
@@ -3161,14 +3162,13 @@ test('POST /api/anticipos y /api/anticipos/pagos validan concepto y descripcione
             token: banco.tokens.admin,
             cuerpo: { id: sustituyeValido.cuerpo.pagoNuevoId, anticipo_id: segundoId, importe: 10, fecha: ANIO + '-01-02', tipo: 'regular', estado: 'pendiente', cuenta_destino_id: cuenta_id, descripcion: 'a'.repeat(256) }
         });
-        assert.equal(padreIncorrecto.estado, 400, JSON.stringify(padreIncorrecto));
-        assert.equal(padreIncorrecto.cuerpo?.error, 'El pago no pertenece al anticipo indicado.');
+        assert.deepEqual([padreIncorrecto.estado, padreIncorrecto.cuerpo?.error], [400, MSG_DESCRIPCION]);
 
         const sustituirInexistente = await peticion('POST', '/api/anticipos/pagos/999999/sustituir', {
             token: banco.tokens.admin,
             cuerpo: { importe: 10, fecha: ANIO + '-01-03', tipo: 'regular', cuenta_destino_id: cuenta_id, descripcion: 'a'.repeat(256) }
         });
-        assert.equal(sustituirInexistente.estado, 404, JSON.stringify(sustituirInexistente));
+        assert.deepEqual([sustituirInexistente.estado, sustituirInexistente.cuerpo?.error], [400, MSG_DESCRIPCION]);
     } finally {
         if (ids.length) {
             await peticion('DELETE', '/api/anticipos', { token: banco.tokens.admin, cuerpo: { advances: ids } });
@@ -3211,7 +3211,7 @@ test('POST /api/anticipos/pagos/:id/sustituir rechaza fechas inexistentes con 40
             assert.equal(await contar(), antes, fecha + ': no debe escribir');
             assert.deepEqual(await leer(pagoId), pagoAntes, fecha + ': pago original intacto');
             assert.equal(lineas.some((l) => l.includes('enTransaccion')), false, fecha + ': sin enTransaccion');
-            assert.ok(lineas.includes('ERR Error en sustituirPago: ' + MSG), fecha + ': traza DC-09');
+            assert.ok(lineas.includes('L anticipos - sustitución de pago rechazada: ' + MSG), fecha + ': traza DC-09');
         }
 
         // (b) con otra invalidación posterior (tipo o cuenta), la fecha sale primero y sin transacción
@@ -3227,8 +3227,11 @@ test('POST /api/anticipos/pagos/:id/sustituir rechaza fechas inexistentes con 40
         for (const [etiqueta, peticionMala, estado, mensaje] of [
             ['importe_0', () => sustituir(pagoId, { ...base, importe: 0, fecha: '2026-02-31' }), 400, 'El importe del pago nuevo debe ser un número mayor que 0'],
             ['desc_256', () => sustituir(pagoId, { ...base, descripcion: 'a'.repeat(256), fecha: '2026-02-31' }), 400, 'La descripción del pago no puede superar los 255 caracteres.'],
-            ['inexistente', () => sustituir(999999, { ...base, fecha: '2026-02-31' }), 404, 'No se ha encontrado el registro.'],
-            ['limited_ajeno', () => sustituir(pagoId, { ...base, fecha: '2026-02-31' }, banco.tokens.limited), 403, 'No tienes permisos para modificar este registro.'],
+            // F-76, DC-91 (3): la fecha inválida precede al 404 y al 403 de propiedad; con datos válidos se conservan
+            ['inexistente', () => sustituir(999999, { ...base, fecha: '2026-02-31' }), 400, MSG],
+            ['limited_ajeno', () => sustituir(pagoId, { ...base, fecha: '2026-02-31' }, banco.tokens.limited), 400, MSG],
+            ['inexistente_valida', () => sustituir(999999, { ...base, fecha: '2026-03-01' }), 404, 'No se ha encontrado el registro.'],
+            ['limited_ajeno_valida', () => sustituir(pagoId, { ...base, fecha: '2026-03-01' }, banco.tokens.limited), 403, 'No tienes permisos para modificar este registro.'],
             ['reader', () => sustituir(pagoId, { ...base, fecha: '2026-02-31' }, banco.tokens.reader), 403, 'No tienes permisos para realizar esta acción'],
             ['sin_sesion', () => peticion('POST', '/api/anticipos/pagos/' + pagoId + '/sustituir', { cuerpo: { ...base, fecha: '2026-02-31' } }), 401, 'Se requiere token de autenticación'],
             ['id_abc', () => peticion('POST', '/api/anticipos/pagos/abc/sustituir', { token: banco.tokens.admin, cuerpo: { ...base, fecha: '2026-02-31' } }), 400, 'El parámetro id debe ser un número entero positivo'],
@@ -3252,4 +3255,164 @@ test('POST /api/anticipos/pagos/:id/sustituir rechaza fechas inexistentes con 40
     } finally {
         if (ids.length) await peticion('DELETE', '/api/anticipos', { token: banco.tokens.admin, cuerpo: { advances: ids } });
     }
+});
+
+// F-76 (#314), DC-97: validación completa de Anticipos y Pagos. Los rechazos se midieron antes del cambio en
+// `conta_hogar_http_test` (2026-12-25): eran 500 o 201 salvo los que ya daban 400.
+describe('F-76: validación completa de Anticipos y Pagos por HTTP', () => {
+    const FORMATO = ' debe ser una fecha válida con el formato AAAA-MM-DD';
+    let cuenta;
+    let anticipoId;
+    let pagoId;
+    const anticipoBase = (extra = {}) => ({ concepto: 'http_f76_base', importe_original: 100, pago_sugerido: 0, fecha_inicio: '2026-01-01', fecha_fin_prevista: null, estado: 'activo', cuenta_origen_id: cuenta, periodicidad: null, ...extra });
+    const pagoBase = (extra = {}) => ({ anticipo_id: anticipoId, importe: 10, fecha: '2026-02-01', tipo: 'regular', estado: 'pendiente', cuenta_destino_id: cuenta, ...extra });
+    const enviar = (ruta, cuerpo, token = banco.tokens.admin) => peticion('POST', '/api/anticipos' + ruta, { token, cuerpo });
+    const maximo = async (tabla) => Number((await banco.db.query('SELECT COALESCE(MAX(id), 0) AS m FROM ' + tabla))[0][0].m);
+    const foto = async () => JSON.stringify([(await banco.db.query('SELECT * FROM anticipos ORDER BY id'))[0], (await banco.db.query('SELECT * FROM anticipos_pagos ORDER BY id'))[0]]);
+    const leerAnticipo = async (id) => (await banco.db.query('SELECT importe_original, pago_sugerido, estado, periodicidad FROM anticipos WHERE id = ?', [id]))[0][0];
+    const leerPagos = async (id) => (await banco.db.query('SELECT id, importe, tipo, estado FROM anticipos_pagos WHERE anticipo_id = ? ORDER BY id', [id]))[0];
+    const crear = async (ruta, cuerpo) => {
+        const alta = await enviar(ruta, cuerpo);
+        assert.equal(alta.estado, 201, JSON.stringify({ cuerpo, alta }));
+        return maximo(ruta === '' ? 'anticipos' : 'anticipos_pagos');
+    };
+
+    before(async () => {
+        cuenta = (await datosDeRecibo()).cuenta_id;
+        anticipoId = await crear('', anticipoBase());
+        pagoId = await crear('/pagos', pagoBase());
+    });
+
+    after(async () => {
+        const [filas] = await banco.db.query("SELECT id FROM anticipos WHERE concepto LIKE 'http\\_f76\\_%'");
+        if (filas.length) await peticion('DELETE', '/api/anticipos', { token: banco.tokens.admin, cuerpo: { advances: filas.map((f) => f.id) } });
+    });
+
+    const importes = (nombre, mensaje) => [
+        ['abc', mensaje], ['', mensaje], [-5, mensaje], ['\u00a05', mensaje], [true, mensaje], [[5], mensaje], ['1e3', mensaje],
+        [1e12, nombre + ' supera el límite permitido.'], [100000000, nombre + ' supera el límite permitido.'],
+        [12.345, nombre + ' admite como máximo 2 decimales.'], ['0.001', nombre + ' admite como máximo 2 decimales.']
+    ];
+    const fechas = (nombre) => ['2026-02-31', 'no-fecha', '', '2026-1-2', '0999-12-31'].map((v) => [v, nombre + FORMATO]);
+    const cuentas = (campo, falta, inexistente) => [
+        [999999, inexistente], [99999999999, inexistente], ['', falta], [null, falta], [undefined, falta],
+        ['abc', 'El parámetro ' + campo + ' debe ser un número entero positivo'], [1.5, 'El parámetro ' + campo + ' debe ser un número entero positivo']
+    ];
+    const INICIAL = 'El importe del anticipo debe ser un número mayor o igual que 0';
+    const IMPORTE = 'El importe del pago debe ser un número mayor que 0';
+    const NUEVO = 'El importe del pago nuevo debe ser un número mayor que 0';
+    const ESTADO_A = 'El estado del anticipo debe ser uno de: activo, pausado, cancelado, completado.';
+    const ESTADO_P = 'El estado del pago debe ser uno de: pendiente, pagado, cancelado.';
+    const TIPO = 'El tipo del pago debe ser regular o extraordinario.';
+    const PERIODICIDAD = 'La periodicidad debe ser una de: mensual, bimestral, trimestral, anual.';
+    const ANTICIPO = {
+        importe_original: [...importes('El importe del anticipo', INICIAL), [null, INICIAL], [undefined, INICIAL]],
+        pago_sugerido: importes('El pago sugerido', 'El pago sugerido debe ser un número mayor o igual que 0'),
+        fecha_inicio: [...fechas('La fecha de inicio'), [null, 'La fecha de inicio' + FORMATO], [undefined, 'La fecha de inicio' + FORMATO]],
+        fecha_fin_prevista: fechas('La fecha fin prevista'),
+        estado: ['invalido', '', null, 1].map((v) => [v, ESTADO_A]),
+        cuenta_origen_id: cuentas('cuenta_origen_id', 'La cuenta de origen es obligatoria', 'La cuenta indicada no existe'),
+        periodicidad: ['semanal', '', 1].map((v) => [v, PERIODICIDAD])
+    };
+    const PAGO = {
+        importe: [...importes('El importe del pago', IMPORTE), [0, IMPORTE], [null, IMPORTE], [undefined, IMPORTE]],
+        fecha: [...fechas('La fecha del pago'), [null, 'La fecha del pago' + FORMATO], [undefined, 'La fecha del pago' + FORMATO]],
+        tipo: ['otro', '', null, undefined, 1].map((v) => [v, TIPO]),
+        estado: ['otro', '', null, 1].map((v) => [v, ESTADO_P]),
+        cuenta_destino_id: cuentas('cuenta_destino_id', 'La cuenta destino es obligatoria', 'La cuenta indicada no existe')
+    };
+    const SUSTITUCION = {
+        importe: [...importes('El importe del pago nuevo', NUEVO), [0, NUEVO], [null, NUEVO]],
+        tipo: ['otro', 'REGULAR', null].map((v) => [v, 'El tipo del pago nuevo debe ser regular o extraordinario']),
+        cuenta_destino_id: cuentas('cuenta_destino_id', 'La cuenta destino del pago nuevo es obligatoria', 'La cuenta destino indicada no existe')
+    };
+
+    for (const [operacion, tabla, preparar] of [
+        ['alta de anticipo', ANTICIPO, (extra) => ['', anticipoBase(extra)]],
+        ['edición de anticipo', ANTICIPO, (extra) => ['', { id: anticipoId, ...anticipoBase(extra) }]],
+        ['alta de pago', PAGO, (extra) => ['/pagos', pagoBase(extra)]],
+        ['edición de pago', PAGO, (extra) => ['/pagos', { id: pagoId, ...pagoBase(extra) }]],
+        ['sustitución de pago', SUSTITUCION, (extra) => ['/pagos/' + pagoId + '/sustituir', pagoBase(extra)]]
+    ]) {
+        test(operacion + ': cada valor inválido responde 400 con su mensaje, sin escribir', async () => {
+            const antes = await foto();
+            for (const [campo, casos] of Object.entries(tabla)) for (const [valor, mensaje] of casos) {
+                const { resultado, lineas } = await conCapturaDeConsola(() => enviar(...preparar({ [campo]: valor })));
+                const etiqueta = operacion + ' ' + campo + '=' + JSON.stringify(valor);
+                assert.deepEqual([resultado.estado, resultado.cuerpo?.error], [400, mensaje], etiqueta);
+                if (valor !== 999999) assert.equal(lineas.some((l) => l.includes('enTransaccion')), false, etiqueta + ': sin transacción');
+                assert.ok(lineas.some((l) => l.includes(mensaje) || l.includes('ER_NO_REFERENCED_ROW_2')), etiqueta + ': traza DC-09 ' + JSON.stringify(lineas));
+            }
+            assert.equal(await foto(), antes, 'ninguna fila cambia');
+        });
+    }
+
+    test('los valores válidos se guardan igual que antes y los ENUM se normalizan (DC-38, DC-97)', async () => {
+        for (const [extra, esperado] of [
+            [{ importe_original: 0 }, { importe_original: '0.00' }],
+            [{ importe_original: '12.340', pago_sugerido: ' 25 ' }, { importe_original: '12.34', pago_sugerido: '25.00' }],
+            [{ importe_original: 99999999.99, pago_sugerido: 99999999.99 }, { importe_original: '99999999.99', pago_sugerido: '99999999.99' }],
+            [{ pago_sugerido: null }, { pago_sugerido: null }],
+            [{ pago_sugerido: undefined }, { pago_sugerido: null }],
+            [{ estado: undefined }, { estado: 'activo' }],
+            [{ estado: 'completado' }, { estado: 'activo' }],
+            [{ estado: 'COMPLETADO' }, { estado: 'activo' }],
+            [{ estado: 'PAUSADO' }, { estado: 'pausado' }],
+            [{ periodicidad: 'MENSUAL' }, { periodicidad: 'mensual' }],
+            [{ fecha_inicio: '2026-06-01', fecha_fin_prevista: '2026-01-01' }, {}]
+        ]) {
+            const fila = await leerAnticipo(await crear('', anticipoBase({ concepto: 'http_f76_valido', ...extra })));
+            for (const [campo, valor] of Object.entries(esperado)) assert.equal(fila[campo], valor, JSON.stringify(extra) + ' ' + campo);
+        }
+        const id = await crear('', anticipoBase({ concepto: 'http_f76_pagos', pago_sugerido: 20, periodicidad: 'anual' }));
+        await banco.db.query('DELETE FROM anticipos_pagos WHERE anticipo_id = ?', [id]);
+        await crear('/pagos', pagoBase({ anticipo_id: id, importe: '10.50', tipo: 'EXTRAORDINARIO', estado: undefined, cuenta_destino_id: String(cuenta) }));
+        const pagos = await leerPagos(id);
+        assert.deepEqual([pagos[0].importe, pagos[0].tipo, pagos[0].estado], ['10.50', 'extraordinario', 'pendiente']);
+        assert.equal(pagos.reduce((s, p) => s + Math.round(Number(p.importe) * 100), 0), 10000, 'EXTRAORDINARIO completa el plan como extraordinario');
+    });
+
+    test('un pago pagado no se cancela tampoco con el estado en mayúsculas (DC-38)', async () => {
+        const id = await crear('', anticipoBase({ concepto: 'http_f76_dc38' }));
+        const pagado = await crear('/pagos', pagoBase({ anticipo_id: id, estado: 'PAGADO' }));
+        for (const estado of ['cancelado', 'CANCELADO', 'Cancelado']) {
+            const r = await enviar('/pagos', { id: pagado, ...pagoBase({ anticipo_id: id, estado }) });
+            assert.deepEqual([r.estado, r.cuerpo?.error], [400, 'Un pago pagado no puede cancelarse: vuelve a pendiente si hay que rectificarlo'], estado);
+        }
+        assert.equal((await leerPagos(id))[0].estado, 'pagado');
+    });
+
+    test('orden: el rol va antes; el 400 de campo precede al 404, al 403 de propiedad y a PADRE_INCORRECTO', async () => {
+        const otro = await crear('', anticipoBase({ concepto: 'http_f76_otro' }));
+        const L = banco.tokens.limited;
+        for (const [nombre, ruta, cuerpo, token, conValido] of [
+            ['anticipo inexistente', '', { id: 999999, ...anticipoBase() }, undefined, [404, 'REGISTRO_NO_ENCONTRADO']],
+            ['anticipo ajeno', '', { id: anticipoId, ...anticipoBase() }, L, [403, 'SIN_PERMISO']],
+            ['pago inexistente', '/pagos', { id: 999999, ...pagoBase() }, undefined, [404, 'REGISTRO_NO_ENCONTRADO']],
+            ['pago ajeno', '/pagos', { id: pagoId, ...pagoBase() }, L, [403, 'SIN_PERMISO']],
+            ['padre incorrecto', '/pagos', { id: pagoId, ...pagoBase({ anticipo_id: otro }) }, undefined, [400, 'PADRE_INCORRECTO']],
+            ['sustituir inexistente', '/pagos/999999/sustituir', pagoBase(), undefined, [404, 'REGISTRO_NO_ENCONTRADO']],
+            ['sustituir ajeno', '/pagos/' + pagoId + '/sustituir', pagoBase(), L, [403, 'SIN_PERMISO']]
+        ]) {
+            const valido = await enviar(ruta, cuerpo, token);
+            assert.deepEqual([valido.estado, valido.cuerpo?.codigo ?? null], conValido, nombre + ' con datos válidos: ' + JSON.stringify(valido));
+            const campo = ruta === '' ? 'importe_original' : 'importe';
+            const invalido = await enviar(ruta, { ...cuerpo, [campo]: 'abc' }, token);
+            assert.deepEqual([invalido.estado, invalido.cuerpo?.codigo ?? null], [400, null], nombre + ' con dato inválido');
+            assert.match(invalido.cuerpo.error, /^El importe del /, nombre);
+        }
+        assert.equal((await enviar('', anticipoBase({ importe_original: 'abc' }), banco.tokens.reader)).estado, 403);
+    });
+
+    test('las constantes coinciden con el esquema: ENUM y DECIMAL(10,2)', async () => {
+        const val = await import('../src/utils/validacionAnticipos.mjs');
+        const [columnas] = await banco.db.query("SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) AS c, COLUMN_TYPE AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('anticipos', 'anticipos_pagos')");
+        const tipo = Object.fromEntries(columnas.map((x) => [x.c, x.t]));
+        const comoEnum = (valores) => 'enum(' + valores.map((v) => "'" + v + "'").join(',') + ')';
+        assert.equal(tipo['anticipos.estado'], comoEnum(val.ESTADOS_ANTICIPO));
+        assert.equal(tipo['anticipos_pagos.estado'], comoEnum(val.ESTADOS_PAGO));
+        assert.equal(tipo['anticipos_pagos.tipo'], comoEnum(val.TIPOS_PAGO));
+        for (const c of ['anticipos.importe_original', 'anticipos.pago_sugerido', 'anticipos_pagos.importe']) assert.equal(tipo[c], 'decimal(10,2)', c);
+        assert.equal(val.IMPORTE_MAXIMO_ANTICIPO, 99999999.99);
+    });
 });

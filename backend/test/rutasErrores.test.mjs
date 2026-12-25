@@ -330,7 +330,7 @@ describe('F-42, F-43: validación antes de la base', () => {
         for (const [nombre, validador] of [
             ['pushAdvance', 'validarAnticipo('],
             ['pushPago', 'validarPago('],
-            ['sustituirPago', 'validarPago(']
+            ['sustituirPago', 'validarSustitucionPago(']
         ]) {
             const inicio = texto.indexOf('async function ' + nombre + '(');
             const fin = texto.indexOf('\nasync function ', inicio + 10);
@@ -341,22 +341,29 @@ describe('F-42, F-43: validación antes de la base', () => {
             assert.ok(idxTry !== -1 && idxVal !== -1 && idxTx !== -1, nombre + ': faltan try, validación o enTransaccion');
             assert.ok(idxTry < idxVal && idxVal < idxTx, nombre + ': la validación debe ir dentro del try y antes de enTransaccion');
             assert.equal(tramo.slice(idxTx).includes('validarAnticipo('), false, nombre + ': validarAnticipo no puede ir después de enTransaccion');
-            assert.equal(tramo.slice(idxTx).includes('validarPago('), false, nombre + ': validarPago no puede ir después de enTransaccion');
+            assert.equal(/validar(?:Sustitucion)?Pago\(|validarPeriodicidadAnticipo\(/.test(tramo.slice(idxTx)), false, nombre + ': los validadores no pueden ir después de enTransaccion');
         }
     });
 
-    test('F-72: sustituirPago valida la fecha con esFechaCalendarioISO dentro del try y antes de enTransaccion, sin Date.parse', () => {
+    test('anticipos.mjs valida todos los campos en la ruta antes de consultar el registro (F-76, DC-91)', () => {
+        const texto = leerRuta('anticipos');
+        for (const [ruta, validador, registro] of [
+            ["router.post('/',", 'validarAnticipo,', 'registroDeAnticipo('],
+            ["router.post('/pagos',", 'validarPago,', 'registroDePago('],
+            ["router.post('/pagos/:id/sustituir',", 'validarSustitucionPago,', 'registroDePago(']
+        ]) {
+            const tramo = texto.slice(texto.indexOf(ruta), texto.indexOf('responderError(', texto.indexOf(ruta)));
+            const orden = ['autorizar(', validador, registro].map((x) => tramo.indexOf(x));
+            assert.ok(orden[0] !== -1 && orden[0] < orden[1] && orden[1] < orden[2], ruta + ' orden: autorizar -> validador -> registro');
+        }
+    });
+
+    test('F-72: la sustitución valida la fecha con esFechaCalendarioISO, sin Date.parse', () => {
         const texto = leer('backend/src/db/db_utilsAdv.mjs');
         assert.equal(texto.includes('Date.parse'), false, 'db_utilsAdv no debe usar Date.parse para la fecha');
-        const inicio = texto.indexOf('async function sustituirPago(');
-        const fin = texto.indexOf('\nasync function ', inicio + 10);
-        const tramo = texto.slice(inicio, fin === -1 ? undefined : fin);
-        const idxTry = tramo.indexOf('try {');
-        const idxVal = tramo.indexOf('esFechaCalendarioISO(');
-        const idxTx = tramo.indexOf('enTransaccion(');
-        assert.ok(idxTry !== -1 && idxVal !== -1 && idxTx !== -1, 'faltan try, validación o enTransaccion');
-        assert.ok(idxTry < idxVal && idxVal < idxTx, 'la validación de fecha debe ir dentro del try y antes de enTransaccion');
-        assert.equal(tramo.slice(idxTx).includes('esFechaCalendarioISO('), false, 'esFechaCalendarioISO no puede ir después de enTransaccion');
+        const validador = leer('backend/src/utils/validacionAnticipos.mjs');
+        assert.equal(validador.includes('Date.parse'), false);
+        assert.match(validador, /\besFechaCalendarioISO\(/);
     });
 
     test('O-40: Ahorros, Anticipos y Cuentas usan las primitivas de validacionFechaDecimal.mjs y no conservan copias', () => {
@@ -366,8 +373,8 @@ describe('F-42, F-43: validación antes de la base', () => {
         for (const [fichero, primitivas] of [
             ['backend/src/utils/validacionAhorros.mjs', ['esFechaCalendarioISO', 'validarDecimal']],
             ['backend/src/utils/validacionCuentas.mjs', ['validarDecimal']],
-            ['backend/src/db/db_utilsAdv.mjs', ['esFechaCalendarioISO']],
-            ['backend/src/utils/validacionAnticipos.mjs', []]
+            ['backend/src/db/db_utilsAdv.mjs', []],
+            ['backend/src/utils/validacionAnticipos.mjs', ['esFechaCalendarioISO', 'validarDecimal']]
         ]) {
             const texto = leer(fichero);
             for (const nombre of primitivas) {
