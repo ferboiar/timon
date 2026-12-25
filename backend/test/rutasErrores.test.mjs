@@ -18,6 +18,7 @@ const MODULOS = [
     'backend/src/utils/catalogoErrores.mjs',
     'backend/src/utils/validacionAhorros.mjs',
     'backend/src/utils/validacionTexto.mjs',
+    'backend/src/utils/validacionFechaDecimal.mjs',
     'backend/src/utils/validacionCategorias.mjs',
     'backend/src/utils/validacionAnticipos.mjs'
 ];
@@ -356,9 +357,24 @@ describe('F-42, F-43: validación antes de la base', () => {
         assert.ok(idxTry !== -1 && idxVal !== -1 && idxTx !== -1, 'faltan try, validación o enTransaccion');
         assert.ok(idxTry < idxVal && idxVal < idxTx, 'la validación de fecha debe ir dentro del try y antes de enTransaccion');
         assert.equal(tramo.slice(idxTx).includes('esFechaCalendarioISO('), false, 'esFechaCalendarioISO no puede ir después de enTransaccion');
-        const validacion = leer('backend/src/utils/validacionAnticipos.mjs');
-        assert.match(validacion, /export function esFechaCalendarioISO\s*\(/, 'validacionAnticipos debe exportar esFechaCalendarioISO');
-        assert.equal(/Date\.UTC\s*\(/.test(validacion), false, 'la validación de fecha no debe usar Date.UTC (trampa de años 0000-0099)');
+    });
+
+    test('O-40: Ahorros, Anticipos y Cuentas usan las primitivas de validacionFechaDecimal.mjs y no conservan copias', () => {
+        const comun = leer('backend/src/utils/validacionFechaDecimal.mjs');
+        assert.match(comun, /export function esFechaCalendarioISO\s*\(/);
+        assert.match(comun, /export function validarDecimal\s*\(/);
+        for (const [fichero, primitivas] of [
+            ['backend/src/utils/validacionAhorros.mjs', ['esFechaCalendarioISO', 'validarDecimal']],
+            ['backend/src/utils/validacionCuentas.mjs', ['validarDecimal']],
+            ['backend/src/db/db_utilsAdv.mjs', ['esFechaCalendarioISO']],
+            ['backend/src/utils/validacionAnticipos.mjs', []]
+        ]) {
+            const texto = leer(fichero);
+            for (const nombre of primitivas) {
+                assert.match(texto, new RegExp("import \\{[^}]*\\b" + nombre + "\\b[^}]*\\} from '[^']*/validacionFechaDecimal\\.mjs';"), fichero + ': ' + nombre);
+            }
+            assert.equal(/function\s+(?:esFechaCalendarioISO|validarDecimal)|PATRON_(?:DECIMAL|FECHA_ISO)\b|Date\.UTC\s*\(/.test(texto), false, fichero + ': conserva una copia local');
+        }
     });
 
     test('C1: guarda estática de escrituras SQL sobre tablas con texto validado (F-69)', () => {

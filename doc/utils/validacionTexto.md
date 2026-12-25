@@ -22,6 +22,36 @@ Archivo: `backend/src/utils/validacionTexto.mjs`. Reúne las primitivas puras co
 - **Activos:** Categorías ([`validacionCategorias.mjs`](../routes/categorias.md)), Cuentas ([`validacionCuentas.mjs`](../routes/cuentas.md)), Recibos ([`validacionRecibos.mjs`](../routes/recibos.md)), Anticipos y Pagos ([`validacionAnticipos.mjs`](../routes/anticipos.md)) y Ahorros ([`validacionAhorros.mjs`](../routes/ahorros.md)).
 - **Pendientes:** ninguno. Usuarios no usa este módulo y su validación UTF-16 está registrada en `F-70` ([`#299`](https://github.com/ferboiar/timon/issues/299)).
 
+## Primitivas de fecha y decimal (`utils/validacionFechaDecimal`)
+
+Archivo: `backend/src/utils/validacionFechaDecimal.mjs` (`O-40`, `F-78`, `DC-96`). Cada dominio aporta su máximo y sus mensajes; la regla vive solo aquí.
+
+| Función | Descripción |
+|---|---|
+| `esFechaCalendarioISO(valor)` | Devuelve `true` si `valor` es una cadena `YYYY-MM-DD` con una fecha de calendario real entre `1000-01-01` y `9999-12-31`, el rango que MariaDB documenta para `DATE` (`DC-96`). No usa `Date.UTC`, que interpreta los años 0000-0099 como 1900-1999. |
+| `validarDecimal(valor, opciones)` | Acepta un número finito o una cadena decimal estándar, sin exponente y con espacios exteriores admitidos. Lanza `ErrorDeNegocio` `400` con el mensaje de la primera regla que falle: ausencia, formato, finitud, rango y signo. |
+
+Opciones de `validarDecimal`:
+
+| Opción | Valor | Por defecto |
+|---|---|---|
+| `maximo` | Valor absoluto máximo, incluido | Sin valor: hay que indicarlo |
+| `obligatorio` | `true` rechaza `undefined` y `null` con `mensajeInvalido` | `false` |
+| `signo` | `'libre'`, `'noNegativo'` (`>= 0`) o `'positivo'` (`> 0`) | `'libre'` |
+| `mensajeInvalido`, `mensajeRango`, `mensajeSigno` | Texto de cada rechazo; `mensajeSigno` solo hace falta si `signo` no es `'libre'` | Sin valor |
+
+- **Más de dos decimales:** se aceptan y MariaDB redondea al guardar (`12.345` → `12.35`).
+- **`signo: 'positivo'`:** aún no tiene consumidor. Acepta `0.001`, que se guardaría como `0.00`; `F-75` ([`#312`](https://github.com/ferboiar/timon/issues/312)) y `F-76` ([`#314`](https://github.com/ferboiar/timon/issues/314)) deben decidir ese caso antes de usarlo.
+
+| Consumidor | Campo | Máximo | Signo | Obligatorio |
+|---|---|---|---|---|
+| `validarAhorro` | `ahorrado` | `99999999.99` | `libre` | No |
+| `validarAhorro` | `importe_periodico` | `99999999.99` | `noNegativo` | No |
+| `validarMovimientoAhorro` | `importe` | `99999999.99` | `libre` | Sí |
+| `validarCuenta` | `saldo_actual` | `9999999999.99` | `libre` | No |
+
+`esFechaCalendarioISO` la usan `validarAhorro` (`fecha_objetivo`), `validarMovimientoAhorro` (`fecha`) y `sustituirPago` (`fecha`).
+
 ## Referencias
 
 - [API de Categorías](../routes/categorias.md) y [DB Utils Categorías](../db/db_utilsCats.md)
