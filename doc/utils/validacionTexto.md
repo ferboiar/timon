@@ -41,7 +41,7 @@ Opciones de `validarDecimal`:
 | `mensajeDecimales` | Si se indica, rechaza con ese texto más de dos decimales (`12.345`; `12.340` se acepta) | Sin valor: se aceptan |
 | `mensajeInvalido`, `mensajeRango`, `mensajeSigno` | Texto de cada rechazo; `mensajeSigno` solo hace falta si `signo` no es `'libre'` | Sin valor |
 
-- **Más de dos decimales (`DC-97`):** la política común es rechazarlos con `mensajeDecimales`. Hoy la aplican Anticipos y Pagos. Ahorros y Cuentas aún los aceptan y MariaDB redondea al guardar (`12.345` → `12.35`; `F-83`, [`#360`](https://github.com/ferboiar/timon/issues/360)).
+- **Más de dos decimales (`DC-97`):** la política común es rechazarlos con `mensajeDecimales`. La aplican Anticipos y Pagos (`F-76`), Ahorros y Cuentas (`F-83`); falta Recibos (`F-75`, [`#312`](https://github.com/ferboiar/timon/issues/312)). Límite conocido: cerca del máximo, JavaScript no distingue un exceso ínfimo en una cadena, y `'9999999999.9800001'` se acepta como `9999999999.98`.
 - **`signo: 'positivo'`:** por sí solo acepta `0.001`, que se guardaría como `0.00`. Lo rechaza la regla de decimales, así que conviene usarlo siempre con `mensajeDecimales`.
 - **Espacio duro:** `validarDecimal` recorta con `trim()`, que también quita `U+00A0`, y acepta `'\u00a05'`. Anticipos lo rechaza antes de llamarla; en Ahorros y Cuentas acaba en `500` (`F-84`, [`#361`](https://github.com/ferboiar/timon/issues/361)).
 

@@ -14,7 +14,8 @@
  * UTF-16 sueltos se rechazan con `esTextoBienFormado` (DC-91): `mysql2`/MariaDB los
  * convertirían en `U+FFFD` y se persistiría otro texto.
  *
- * Las fechas y los importes usan las primitivas de `validacionFechaDecimal.mjs` (O-40, DC-96).
+ * Las fechas y los importes usan las primitivas de `validacionFechaDecimal.mjs` (O-40, DC-96). Más de dos
+ * decimales se rechazan (F-83, DC-97).
  */
 import { ErrorDeNegocio } from './errorDeNegocio.mjs';
 import { esFechaCalendarioISO, validarDecimal } from './validacionFechaDecimal.mjs';
@@ -25,6 +26,8 @@ export const LONGITUD_MAXIMA_DESCRIPCION_AHORRO = 255;
 export const IMPORTE_MAXIMO_AHORRO = 99999999.99;
 export const TIPOS_MOVIMIENTO_AHORRO = ['regular', 'extraordinario'];
 export const MENSAJE_SALDO_DESBORDADO = 'La operación hace que el saldo ahorrado supere el límite permitido.';
+/** Mismo texto que la pantalla (`src/utils/importeFormato.js`, DC-93, DC-97). */
+const MENSAJE_DECIMALES = 'El importe admite como máximo 2 decimales.';
 
 function validarDescripcion(descripcion) {
     if (descripcion === undefined || descripcion === null) return;
@@ -87,7 +90,8 @@ export function validarAhorro({ concepto, descripcion, ahorrado, fecha_objetivo,
     validarDecimal(ahorrado, {
         maximo: IMPORTE_MAXIMO_AHORRO,
         mensajeInvalido: 'El importe ahorrado no es válido',
-        mensajeRango: 'El importe ahorrado supera el límite permitido.'
+        mensajeRango: 'El importe ahorrado supera el límite permitido.',
+        mensajeDecimales: MENSAJE_DECIMALES
     });
     if (fecha_objetivo !== undefined && fecha_objetivo !== null && !esFechaCalendarioISO(fecha_objetivo)) {
         throw new ErrorDeNegocio('La fecha objetivo debe ser una fecha válida (YYYY-MM-DD).', 400);
@@ -98,7 +102,8 @@ export function validarAhorro({ concepto, descripcion, ahorrado, fecha_objetivo,
         signo: 'noNegativo',
         mensajeInvalido: 'El ahorro sugerido no es válido.',
         mensajeRango: 'El ahorro sugerido supera el límite permitido.',
-        mensajeSigno: 'El ahorro sugerido no puede ser negativo.'
+        mensajeSigno: 'El ahorro sugerido no puede ser negativo.',
+        mensajeDecimales: MENSAJE_DECIMALES
     });
     validarActivo(activo);
 }
@@ -112,7 +117,8 @@ export function validarMovimientoAhorro({ importe, fecha, tipo, descripcion } = 
         maximo: IMPORTE_MAXIMO_AHORRO,
         obligatorio: true,
         mensajeInvalido: 'El importe del movimiento no es válido',
-        mensajeRango: 'El importe del movimiento supera el límite permitido.'
+        mensajeRango: 'El importe del movimiento supera el límite permitido.',
+        mensajeDecimales: MENSAJE_DECIMALES
     });
     if (!esFechaCalendarioISO(fecha)) {
         throw new ErrorDeNegocio('La fecha del movimiento debe ser una fecha válida (YYYY-MM-DD).', 400);
