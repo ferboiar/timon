@@ -12,6 +12,7 @@
  * - O5: entrada sin eventos de teclado (`insertText`, sustituto declarado del pegado real no verificable en HTTP no seguro).
  * - D-L / U-33 / U-35 / D-U30: límites sin clamp en Cuentas (`±9999999999,99`) y Ahorros (`±99999999,99`, `importe_periodico >= 0`).
  * - Flujos reales `201` en las 4 vistas y `DC-30` al editar registros cuya API devuelve cadenas `DECIMAL`.
+ * - F-81: alta manual de un pago de Anticipos en céntimos enteros (aviso de ajuste, importe enviado y bloqueo).
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
@@ -745,5 +746,115 @@ test.describe('NumpadDecimal, guardado 201 en las 4 vistas y DC-30 con cadenas D
         await expect(dlgRec.getByRole('alert')).toHaveCount(0);
         await expect(dlgRec.getByRole('button', { name: 'Guardar' })).toBeEnabled();
         await dlgRec.getByRole('button', { name: 'Cancelar' }).click();
+    });
+});
+
+test.describe('Alta manual de un pago de Anticipos en céntimos enteros (F-81, DC-94)', () => {
+    let altas = [];
+    const anotarAlta = (peticion) => {
+        if (peticion.method() === 'POST' && /\/api\/anticipos\/pagos$/.test(peticion.url())) altas.push(peticion.postDataJSON());
+    };
+
+    test.beforeEach(async ({ paginaSesion: page }) => {
+        estado = { api: await origenApi(page) };
+        altas = [];
+    });
+
+    test.afterEach(async ({ paginaSesion: page }, testInfo) => {
+        page.off('request', anotarAlta);
+        if (testInfo.status !== testInfo.expectedStatus) {
+            await adjuntarDiagnostico(testInfo, page, 'fallo en el alta manual de un pago (F-81)');
+        }
+        if (estado.api) await registro.limpiar(clienteDePagina(page, estado.api));
+    });
+
+    /**
+     * Crea por API un anticipo con sus pagos pendientes y deja abierto «Añadir un pago» con `importe` escrito.
+     * Sin periodicidad y con `pago_sugerido: 0` el servidor no genera plan: es un estado que el propio formulario
+     * permite guardar (solo exige sugerido positivo si hay periodicidad), así que no depende de F-76.
+     */
+    async function prepararAlta(page, { principal, pendientes, importe }) {
+        const concepto = await nombre('e2e_f16_ant', LIMITES.anticipos);
+        registro.anticipo(concepto);
+        const cuentaId = (await listadoApi(page, estado.api, '/api/cuentas'))[0].id;
+        const crear = async (ruta, cuerpo) => {
+            const respuesta = await peticionApi(page, estado.api, { metodo: 'POST', ruta, cuerpo });
+            expect(respuesta.status, respuesta.texto).toBe(201);
+        };
+
+        await crear('/api/anticipos', {
+            concepto,
+            importe_original: principal,
+            pago_sugerido: 0,
+            fecha_inicio: '2027-01-15',
+            fecha_fin_prevista: null,
+            descripcion: '',
+            estado: 'activo',
+            cuenta_origen_id: cuentaId,
+            periodicidad: null
+        });
+        const anticipoId = (await listadoApi(page, estado.api, '/api/anticipos')).find((a) => a.concepto === concepto).id;
+        const leerImportes = async () => (await listadoApi(page, estado.api, `/api/anticipos/${anticipoId}/pagos`)).map((p) => p.importe);
+        expect(await leerImportes()).toEqual([]);
+
+        for (const [i, pendiente] of pendientes.entries()) {
+            await crear('/api/anticipos/pagos', {
+                anticipo_id: anticipoId,
+                importe: pendiente,
+                fecha: `2027-0${i + 1}-15`,
+                tipo: 'regular',
+                descripcion: '',
+                estado: 'pendiente',
+                cuenta_destino_id: cuentaId
+            });
+        }
+
+        await abrirAnticipos(page);
+        const filaAnticipo = filaUi(page, concepto);
+        await filaAnticipo.locator('button[aria-expanded]').click();
+        // El alta usa los pagos ya cargados en la pantalla: se espera a verlos todos
+        await expect(page.locator('tr.p-datatable-row-expansion').filter({ hasText: concepto }).locator('table tbody tr:has(.pi-trash)')).toHaveCount(pendientes.length);
+        await filaAnticipo.locator('button:has(.pi-plus)').click();
+
+        const dialogo = page.getByRole('dialog', { name: 'Detalle del pago' });
+        await expect(dialogo).toBeVisible();
+        await limpiarCampo(dialogo.locator('#pago_importe'));
+        await dialogo.locator('#pago_importe').pressSequentially(importe);
+        await dialogo.locator('#pago_importe').press('Tab');
+
+        altas = [];
+        page.on('request', anotarAlta);
+        await dialogo.getByRole('button', { name: 'Guardar' }).click();
+
+        return { dialogo, leerImportes };
+    }
+
+    test('0,20 € sobre 0,30 € con 0,10 € planificados se guarda sin aviso de ajuste', async ({ paginaSesion: page }) => {
+        const { dialogo, leerImportes } = await prepararAlta(page, { principal: 0.3, pendientes: [0.1], importe: '0,20' });
+
+        await expect(page.getByRole('alert').filter({ hasText: 'Pago guardado' })).toBeVisible();
+        // Lectura inmediata: `toHaveCount(0)` reintentaría hasta que el aviso caducase a los 5 s
+        expect(await page.getByRole('alert').filter({ hasText: 'Ajuste de Importe' }).count()).toBe(0);
+        await expect(dialogo).toBeHidden();
+        expect(altas.map((a) => Number(a.importe))).toEqual([0.2]);
+        expect(await leerImportes()).toEqual(['0.10', '0.20']);
+    });
+
+    test('0,21 € sobre 0,30 € con 0,10 € planificados se ajusta a 0,20 € con aviso', async ({ paginaSesion: page }) => {
+        const { dialogo, leerImportes } = await prepararAlta(page, { principal: 0.3, pendientes: [0.1], importe: '0,21' });
+
+        await expect(page.getByRole('alert').filter({ hasText: 'se ajustó a 0.20€' })).toBeVisible();
+        await expect(dialogo).toBeHidden();
+        expect(altas.map((a) => Number(a.importe))).toEqual([0.2]);
+        expect(await leerImportes()).toEqual(['0.10', '0.20']);
+    });
+
+    test('0,90 € cubiertos por 0,29 + 0,30 + 0,31 € bloquean el alta sin enviar nada', async ({ paginaSesion: page }) => {
+        const { dialogo, leerImportes } = await prepararAlta(page, { principal: 0.9, pendientes: [0.29, 0.3, 0.31], importe: '0,10' });
+
+        await expect(page.getByRole('alert').filter({ hasText: 'ya cubren el anticipo' })).toBeVisible();
+        await expect(dialogo).toBeHidden();
+        expect(altas).toEqual([]);
+        expect(await leerImportes()).toEqual(['0.29', '0.30', '0.31']);
     });
 });
