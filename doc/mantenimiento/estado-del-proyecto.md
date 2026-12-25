@@ -76,6 +76,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-94 | Aritmética en céntimos enteros en Anticipos (`backend/src/utils/repartoAnticipos.mjs`, `db_utilsAdv.mjs` y `planCuadrado` en `Advances.vue`): cambio mínimo `0,01 €`, `planCuadra` exacto a `0` céntimos (`DC-40`), último pendiente posterior absorbe residuo (`pago_sugerido` objetivo blando), mínimo `0,01 €` por cuota en irreconciliables con traza `DC-09` y límite de `1200` cuotas por producto entero (`F-80`). |
 | DC-95 | Fuente única de reglas y skills para Cline, Antigravity (`.agents/`) y Claude Code (`CLAUDE.md`, `.claude/skills/`, `.claude/settings.json`, `.claude/hooks/guardas.mjs`); control principal por `DC-64`/`DC-89` + prompt (`ask` sobre MCP es ayuda adicional no garantizada), Engram local `--tools=agent --project timon` y test de deriva `reglasClaude.test.mjs` en `iter:pruebas`. |
 | DC-96 | Rango único de años 1000-9999 para toda fecha validada con `esFechaCalendarioISO`, y primitivas de fecha y decimal solo en `backend/src/utils/validacionFechaDecimal.mjs` (`validarDecimal`: máximo, obligatoriedad, signo y mensajes por campo), sin copias por dominio. |
+| DC-97 | Importes: más de dos decimales se rechazan con `400` (política común con `mensajeDecimales`; Recibos en `F-75`, Ahorros y Cuentas en `F-83`) y se guarda el número validado. Anticipos y Pagos: pago `> 0`, principal y sugerido `>= 0`, `ENUM` sin distinguir mayúsculas salvo el `tipo` de la sustitución, y validación en la ruta antes de consultar el registro. |
 
 
 

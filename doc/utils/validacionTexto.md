@@ -29,7 +29,7 @@ Archivo: `backend/src/utils/validacionFechaDecimal.mjs` (`O-40`, `F-78`, `DC-96`
 | Función | Descripción |
 |---|---|
 | `esFechaCalendarioISO(valor)` | Devuelve `true` si `valor` es una cadena `YYYY-MM-DD` con una fecha de calendario real entre `1000-01-01` y `9999-12-31`, el rango que MariaDB documenta para `DATE` (`DC-96`). No usa `Date.UTC`, que interpreta los años 0000-0099 como 1900-1999. |
-| `validarDecimal(valor, opciones)` | Acepta un número finito o una cadena decimal estándar, sin exponente y con espacios exteriores admitidos. Lanza `ErrorDeNegocio` `400` con el mensaje de la primera regla que falle: ausencia, formato, finitud, rango y signo. |
+| `validarDecimal(valor, opciones)` | Acepta un número finito o una cadena decimal estándar, sin exponente y con espacios exteriores admitidos. Lanza `ErrorDeNegocio` `400` con el mensaje de la primera regla que falle: ausencia, formato, finitud, rango, signo y decimales. |
 
 Opciones de `validarDecimal`:
 
@@ -38,10 +38,12 @@ Opciones de `validarDecimal`:
 | `maximo` | Valor absoluto máximo, incluido | Sin valor: hay que indicarlo |
 | `obligatorio` | `true` rechaza `undefined` y `null` con `mensajeInvalido` | `false` |
 | `signo` | `'libre'`, `'noNegativo'` (`>= 0`) o `'positivo'` (`> 0`) | `'libre'` |
+| `mensajeDecimales` | Si se indica, rechaza con ese texto más de dos decimales (`12.345`; `12.340` se acepta) | Sin valor: se aceptan |
 | `mensajeInvalido`, `mensajeRango`, `mensajeSigno` | Texto de cada rechazo; `mensajeSigno` solo hace falta si `signo` no es `'libre'` | Sin valor |
 
-- **Más de dos decimales:** se aceptan y MariaDB redondea al guardar (`12.345` → `12.35`).
-- **`signo: 'positivo'`:** aún no tiene consumidor. Acepta `0.001`, que se guardaría como `0.00`; `F-75` ([`#312`](https://github.com/ferboiar/timon/issues/312)) y `F-76` ([`#314`](https://github.com/ferboiar/timon/issues/314)) deben decidir ese caso antes de usarlo.
+- **Más de dos decimales (`DC-97`):** la política común es rechazarlos con `mensajeDecimales`. Hoy la aplican Anticipos y Pagos. Ahorros y Cuentas aún los aceptan y MariaDB redondea al guardar (`12.345` → `12.35`; `F-83`, [`#360`](https://github.com/ferboiar/timon/issues/360)).
+- **`signo: 'positivo'`:** por sí solo acepta `0.001`, que se guardaría como `0.00`. Lo rechaza la regla de decimales, así que conviene usarlo siempre con `mensajeDecimales`.
+- **Espacio duro:** `validarDecimal` recorta con `trim()`, que también quita `U+00A0`, y acepta `'\u00a05'`. Anticipos lo rechaza antes de llamarla; en Ahorros y Cuentas acaba en `500` (`F-84`, [`#361`](https://github.com/ferboiar/timon/issues/361)).
 
 | Consumidor | Campo | Máximo | Signo | Obligatorio |
 |---|---|---|---|---|
@@ -49,8 +51,11 @@ Opciones de `validarDecimal`:
 | `validarAhorro` | `importe_periodico` | `99999999.99` | `noNegativo` | No |
 | `validarMovimientoAhorro` | `importe` | `99999999.99` | `libre` | Sí |
 | `validarCuenta` | `saldo_actual` | `9999999999.99` | `libre` | No |
+| `validarAnticipo` | `importe_original` | `99999999.99` | `noNegativo` | Sí |
+| `validarAnticipo` | `pago_sugerido` | `99999999.99` | `noNegativo` | No |
+| `validarPago` y `validarSustitucionPago` | `importe` | `99999999.99` | `positivo` | Sí |
 
-`esFechaCalendarioISO` la usan `validarAhorro` (`fecha_objetivo`), `validarMovimientoAhorro` (`fecha`) y `sustituirPago` (`fecha`).
+`esFechaCalendarioISO` la usan `validarAhorro` (`fecha_objetivo`), `validarMovimientoAhorro` (`fecha`), `validarAnticipo` (`fecha_inicio` y `fecha_fin_prevista`), `validarPago` (`fecha`) y `validarSustitucionPago` (`fecha`).
 
 ## Referencias
 

@@ -104,7 +104,8 @@ export const MAPA_FUENTES = {
         'src/utils/apiError.js',
         'src/router/index.js',
         'backend/src/routes/anticipos.mjs',
-        'backend/src/db/db_utilsAdv.mjs'
+        'backend/src/db/db_utilsAdv.mjs',
+        'backend/src/utils/validacionAnticipos.mjs'
     ],
     'tests/anticiposFechaPropuesta.spec.mjs': [
         'src/views/pages/Advances.vue',
@@ -113,7 +114,8 @@ export const MAPA_FUENTES = {
         'src/utils/fechasAnticipos.js',
         'src/service/AdvService.js',
         'backend/src/routes/anticipos.mjs',
-        'backend/src/db/db_utilsAdv.mjs'
+        'backend/src/db/db_utilsAdv.mjs',
+        'backend/src/utils/validacionAnticipos.mjs'
     ],
     'tests/recibosTrimestrales.spec.mjs': [
         'src/views/pages/ListBills.vue',
@@ -138,7 +140,8 @@ export const MAPA_FUENTES = {
         'backend/src/routes/cuentas.mjs',
         'backend/src/utils/validacionCuentas.mjs',
         'backend/src/utils/validacionAhorros.mjs',
-        'backend/src/utils/validacionFechaDecimal.mjs'
+        'backend/src/utils/validacionFechaDecimal.mjs',
+        'backend/src/utils/validacionAnticipos.mjs'
     ],
     'tests/guardadoYNormalizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
@@ -194,7 +197,8 @@ export const MAPA_FUENTES = {
         'backend/src/db/db_utilsConn.mjs',
         'backend/src/utils/generacionAnual.mjs',
         'backend/src/utils/validacionAhorros.mjs',
-        'backend/src/utils/validacionFechaDecimal.mjs'
+        'backend/src/utils/validacionFechaDecimal.mjs',
+        'backend/src/utils/validacionAnticipos.mjs'
     ],
     'tests/autorizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
@@ -226,7 +230,8 @@ export const MAPA_FUENTES = {
         'backend/src/routes/ahorros.mjs',
         'backend/src/db/db_utils.mjs',
         'backend/src/utils/validacionAhorros.mjs',
-        'backend/src/utils/validacionFechaDecimal.mjs'
+        'backend/src/utils/validacionFechaDecimal.mjs',
+        'backend/src/utils/validacionAnticipos.mjs'
     ],
     'tests/autorizacionSubrecursos.spec.mjs': [
         'src/views/pages/ListBills.vue',
@@ -246,7 +251,8 @@ export const MAPA_FUENTES = {
         'backend/src/routes/categorias.mjs',
         'backend/src/routes/recibos.mjs',
         'backend/src/routes/users.mjs',
-        'backend/src/db/db_utilsUsers.mjs'
+        'backend/src/db/db_utilsUsers.mjs',
+        'backend/src/utils/validacionAnticipos.mjs'
     ],
     'tests/sesionCaducada.spec.mjs': [
         'src/router/index.js',

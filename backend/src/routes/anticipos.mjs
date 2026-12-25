@@ -26,9 +26,20 @@ import { filtrarVisibles, puedeVerRegistro } from '../utils/autorizacion.mjs';
 import { asegurarBorrado, asegurarCambioPrivacidad, asegurarEdicion, privacidadParaGuardar, registroDeAnticipo, registroDePago } from '../utils/propiedad.mjs';
 import { ErrorDeNegocio, responderError } from '#backend/utils/errorDeNegocio.mjs';
 import { leerBooleano, leerEnteroPositivo, leerEsPrivado, leerListaEnterosPositivos } from '#backend/utils/parametros.mjs';
+import { validarAnticipo, validarPago, validarSustitucionPago } from '#backend/utils/validacionAnticipos.mjs';
 import { Router } from 'express';
 
 const router = Router();
+
+/** Valida los campos antes de consultar el registro (F-76, DC-91) y deja traza del rechazo (DC-09): responderError no registra los 400. */
+function validarCampos(validador, datos, accion) {
+    try {
+        validador(datos);
+    } catch (error) {
+        console.log('anticipos - ' + accion + ': ' + error.message);
+        throw error;
+    }
+}
 
 // Obtener todos los anticipos
 router.get('/', autorizar('anticipos', 'lectura'), async (req, res) => {
@@ -46,6 +57,7 @@ router.post('/', autorizar('anticipos', 'escritura'), async (req, res) => {
     try {
         // DC-75: 0/1, o null si el campo no viaja (entonces se conserva el valor guardado)
         const privacidad = leerEsPrivado(es_privado);
+        validarCampos(validarAnticipo, { concepto, descripcion, importe_original, pago_sugerido, fecha_inicio, fecha_fin_prevista, estado, cuenta_origen_id }, 'guardado rechazado');
 
         // DC-75: en el alta el creador es el propietario y el valor va tal cual. Al editar, solo
         // escribe la privacidad quien puede cambiarla (rol y propietario_id, no el valor leído).
@@ -121,6 +133,7 @@ router.get('/:anticipoId/pagos', autorizar('anticipos', 'lectura'), async (req, 
 router.post('/pagos', autorizar('anticipos', 'escritura'), async (req, res) => {
     const { id, anticipo_id, importe, fecha, tipo, descripcion, estado, cuenta_destino_id } = req.body;
     try {
+        validarCampos(validarPago, { descripcion, importe, fecha, tipo, estado, cuenta_destino_id }, 'guardado del pago rechazado');
         // S-18: al editar, el padre se resuelve del propio pago; el del cuerpo solo vale al crear
         const registro = id ? await registroDePago(id) : await registroDeAnticipo(anticipo_id);
         asegurarEdicion(req.usuario, registro, 'anticipos');
@@ -142,6 +155,7 @@ router.post('/pagos', autorizar('anticipos', 'escritura'), async (req, res) => {
 router.post('/pagos/:id/sustituir', autorizar('anticipos', 'escritura'), async (req, res) => {
     try {
         const pagoId = leerEnteroPositivo(req.params.id, 'id');
+        validarCampos(validarSustitucionPago, req.body, 'sustitución de pago rechazada');
         asegurarEdicion(req.usuario, await registroDePago(pagoId), 'anticipos');
         const { pagoNuevoId, anticipoId, pendiente } = await sustituirPago(pagoId, req.body, req.usuario.id);
         console.log('anticipos - sustitución de pago: pago ' + pagoId + ' del anticipo ' + anticipoId + ' por el pago ' + pagoNuevoId);

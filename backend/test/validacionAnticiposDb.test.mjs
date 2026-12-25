@@ -190,3 +190,24 @@ test('F-72: la fecha inexistente da 400 antes de la transacción y del 404, sin 
     assert.equal(n2.fecha, '1000-01-01');
     assert.deepEqual(await contar(), antes, 'la sustitución válida conserva una fila');
 });
+
+test('F-76: en llamadas directas el 400 de campo precede al 404 y no escribe ni abre transacción', async () => {
+    const antes = await contar();
+    const captura = capturar();
+    try {
+        await assert.rejects(() => pushAdvance(999999, 'f76', 'abc', null, FECHA, null, null, 'activo', PROPIETARIO, null, PROPIETARIO), { status: 400, message: 'El importe del anticipo debe ser un número mayor o igual que 0' });
+        await assert.rejects(() => pushAdvance(999999, 'f76', 100, null, FECHA, null, null, 'activo', PROPIETARIO, 'semanal', PROPIETARIO), { status: 400, message: 'La periodicidad debe ser una de: mensual, bimestral, trimestral, anual.' });
+        await assert.rejects(() => pushPago(999999, 1, 0, FECHA, 'regular', null, 'pendiente', PROPIETARIO), { status: 400, message: 'El importe del pago debe ser un número mayor que 0' });
+        await assert.rejects(() => sustituirPago(999999, { importe: '\u00a05', fecha: FECHA, cuenta_destino_id: PROPIETARIO }), { status: 400, message: 'El importe del pago nuevo debe ser un número mayor que 0' });
+    } finally {
+        captura.parar();
+    }
+    // La primera conexión del pool escribe su propia línea si esta prueba se ejecuta sola
+    assert.deepEqual(captura.lineas.filter((l) => !l.startsWith('Conexión a la base')), [
+        'ERR Error en pushAdvance: El importe del anticipo debe ser un número mayor o igual que 0',
+        'ERR Error en pushAdvance: La periodicidad debe ser una de: mensual, bimestral, trimestral, anual.',
+        'ERR Error en pushPago: El importe del pago debe ser un número mayor que 0',
+        'ERR Error en sustituirPago: El importe del pago nuevo debe ser un número mayor que 0'
+    ]);
+    assert.deepEqual(await contar(), antes);
+});

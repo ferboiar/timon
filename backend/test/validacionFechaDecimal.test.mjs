@@ -207,6 +207,55 @@ describe('validarDecimal (O-40)', () => {
     });
 });
 
+describe('validarDecimal: mensajeDecimales rechaza más de dos decimales (F-76, DC-97)', () => {
+    const opciones = { maximo: 99999999.99, signo: 'positivo', mensajeInvalido: 'formato', mensajeRango: 'rango', mensajeSigno: 'signo' };
+    const conRegla = (valor) => resultado(() => validarDecimal(valor, { ...opciones, mensajeDecimales: 'decimales' }));
+    const DECIMALES = 'ErrorDeNegocio|400|null|decimales';
+
+    test('sin la opción se siguen aceptando; con ella se rechazan después de formato, rango y signo', () => {
+        for (const valor of [0.001, '0.001', 12.345, '12.345', 0.1 + 0.2, 1e-7, 99999998.999]) {
+            assert.equal(resultado(() => validarDecimal(valor, opciones)), 'acepta', String(valor));
+            assert.equal(conRegla(valor), DECIMALES, String(valor));
+        }
+        for (const valor of ['12.340', '12.34', '12.3', '12', 12.34, ' 5.10 ', '.5']) assert.equal(conRegla(valor), 'acepta', valor);
+        assert.equal(conRegla('1,234'), 'ErrorDeNegocio|400|null|formato');
+        assert.equal(conRegla(99999999.991), 'ErrorDeNegocio|400|null|rango');
+        assert.equal(conRegla(-0.001), 'ErrorDeNegocio|400|null|signo');
+    });
+
+    test('ningún importe de dos decimales se rechaza: céntimos de 0,01 a 50 000,00 y de 99 999 000,00 a 99 999 999,99', () => {
+        // Sin envolver cada llamada: un solo rechazo lanza y hace fallar la prueba con su mensaje
+        const conDecimales = { ...opciones, mensajeDecimales: 'decimales' };
+        let probados = 0;
+        const probar = (centimos) => {
+            const resto = centimos % 100;
+            validarDecimal(centimos / 100, conDecimales);
+            validarDecimal((centimos - resto) / 100 + (resto < 10 ? '.0' : '.') + resto, conDecimales);
+            probados += 1;
+        };
+        for (let c = 1; c <= 5000000; c += 1) probar(c);
+        for (let c = 9999900000; c <= 9999999999; c += 1) probar(c);
+        for (let c = 5000001; c < 9999900000; c += 99991) probar(c);
+        assert.ok(probados > 5100000, String(probados));
+    });
+
+    test('toda milésima se rechaza en los dos extremos del rango', () => {
+        const limite = Error.stackTraceLimit;
+        Error.stackTraceLimit = 0; // 360 000 errores: sin pila tardan una fracción
+        try {
+            const fallos = [];
+            for (const base of [0, 99999000]) for (let m = 1; m < 100000; m += 1) {
+                if (m % 10 === 0) continue;
+                const texto = (base + m / 1000).toFixed(3);
+                for (const valor of [texto, Number(texto)]) if (conRegla(valor) !== DECIMALES) fallos.push(valor);
+            }
+            assert.deepEqual(fallos.slice(0, 5), []);
+        } finally {
+            Error.stackTraceLimit = limite;
+        }
+    });
+});
+
 describe('diferencial de decimales con las opciones de cada consumidor', () => {
     const consumidores = [
         ['ahorrado',

@@ -3,9 +3,9 @@
  *
  * Cada dominio aporta su máximo y sus mensajes; aquí solo vive la regla.
  *
- * - Más de dos decimales se aceptan: MariaDB redondea al guardar.
- * - `signo: 'positivo'` aún no tiene consumidor. Acepta `0.001`, que se guardaría como `0.00`:
- *   quien lo use debe decidir antes qué hace con ese caso.
+ * - Más de dos decimales solo se rechazan si el dominio pasa `mensajeDecimales` (DC-97); sin él se aceptan y
+ *   MariaDB redondea al guardar. `signo: 'positivo'` sin `mensajeDecimales` acepta `0.001`, que se guardaría
+ *   como `0.00`.
  */
 import { ErrorDeNegocio } from './errorDeNegocio.mjs';
 
@@ -31,7 +31,7 @@ export function esFechaCalendarioISO(valor) {
 
 /**
  * Valida un número finito o una cadena decimal estándar; lanza `ErrorDeNegocio` 400.
- * El orden decide qué mensaje se ve: ausencia, formato, finitud, rango y signo.
+ * El orden decide qué mensaje se ve: ausencia, formato, finitud, rango, signo y decimales.
  *
  * @param {unknown} valor Valor recibido; `undefined` y `null` cuentan como ausencia.
  * @param {object} opciones
@@ -41,8 +41,9 @@ export function esFechaCalendarioISO(valor) {
  * @param {string} opciones.mensajeInvalido
  * @param {string} opciones.mensajeRango
  * @param {string} [opciones.mensajeSigno] Necesario si `signo` no es `libre`.
+ * @param {string} [opciones.mensajeDecimales] Si se indica, rechaza más de dos decimales (`12.340` se acepta).
  */
-export function validarDecimal(valor, { maximo, obligatorio = false, signo = 'libre', mensajeInvalido, mensajeRango, mensajeSigno }) {
+export function validarDecimal(valor, { maximo, obligatorio = false, signo = 'libre', mensajeInvalido, mensajeRango, mensajeSigno, mensajeDecimales }) {
     if (valor === undefined || valor === null) {
         if (obligatorio) throw new ErrorDeNegocio(mensajeInvalido, 400);
         return;
@@ -62,4 +63,5 @@ export function validarDecimal(valor, { maximo, obligatorio = false, signo = 'li
     if ((signo === 'noNegativo' && numero < 0) || (signo === 'positivo' && numero <= 0)) {
         throw new ErrorDeNegocio(mensajeSigno, 400);
     }
+    if (mensajeDecimales && Math.round(numero * 100) / 100 !== numero) throw new ErrorDeNegocio(mensajeDecimales, 400);
 }

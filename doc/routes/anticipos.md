@@ -61,9 +61,39 @@ Al crear un anticipo, el propietario (`propietario_id`) se toma del usuario aute
 
 ### Validación de texto (F-69, DC-91)
 
-`backend/src/utils/validacionAnticipos.mjs` valida `concepto` (obligatorio, tipo estricto, texto bien formado y ≤ 30 puntos de código Unicode sobre el valor normalizado DC-31) y las dos descripciones (`anticipos.descripcion` y `anticipos_pagos.descripcion`: opcionales, `undefined` y `null` conservan su semántica de edición, tipo estricto si se informan, bien formadas y ≤ 255 puntos de código sin transformar). La validación es la primera instrucción dentro del `try` de `pushAdvance`, `pushPago` y `sustituirPago`, antes de `enTransaccion`: no abre conexión y deja la traza `Error en pushAdvance:`, `Error en pushPago:` o `Error en sustituirPago:` con el mensaje (DC-09).
+`backend/src/utils/validacionAnticipos.mjs` valida `concepto` (obligatorio, tipo estricto, texto bien formado y ≤ 30 puntos de código Unicode sobre el valor normalizado DC-31) y las dos descripciones (`anticipos.descripcion` y `anticipos_pagos.descripcion`: opcionales, `undefined` y `null` conservan su semántica de edición, tipo estricto si se informan, bien formadas y ≤ 255 puntos de código sin transformar). La validación se hace en la ruta (`F-76`, más abajo) y se repite como primera instrucción dentro del `try` de `pushAdvance`, `pushPago` y `sustituirPago`, antes de `enTransaccion`: no abre conexión y en llamadas directas deja la traza `Error en pushAdvance:`, `Error en pushPago:` o `Error en sustituirPago:` con el mensaje (DC-09).
 
-Mensajes: «El concepto del anticipo es obligatorio.», «… debe ser texto.», «… contiene caracteres no válidos.», «… no puede superar los 30 caracteres.»; «La descripción del anticipo …» y «La descripción del pago …» con las mismas variantes y 255. Cambios de contrato: el concepto vacío, de solo espacios o NBSP, no texto, con sustitutos sueltos o de más de 30 puntos de código tras normalizar pasa de 201/500 a 400; las descripciones no texto, mal formadas o de más de 255 puntos de código pasan de 201/500 a 400; `''` sigue siendo una descripción válida que sobrescribe en edición y `null` u omitida conservan el valor. Por HTTP se conservan el 404, el 403 y el 400 `PADRE_INCORRECTO` de la ruta; en llamadas directas a `db_utilsAdv` el 400 de texto precede a esas comprobaciones. Un rechazo no escribe filas (sin conexión ni transacción). El resto de campos de Anticipos sigue sin validar salvo la fecha de la sustitución (F-72, más abajo); ver `F-76` ([#314](https://github.com/ferboiar/timon/issues/314)).
+Mensajes: «El concepto del anticipo es obligatorio.», «… debe ser texto.», «… contiene caracteres no válidos.», «… no puede superar los 30 caracteres.»; «La descripción del anticipo …» y «La descripción del pago …» con las mismas variantes y 255. Cambios de contrato: el concepto vacío, de solo espacios o NBSP, no texto, con sustitutos sueltos o de más de 30 puntos de código tras normalizar pasa de 201/500 a 400; las descripciones no texto, mal formadas o de más de 255 puntos de código pasan de 201/500 a 400; `''` sigue siendo una descripción válida que sobrescribe en edición y `null` u omitida conservan el valor. Desde `F-76` el 400 precede al 404, al 403 de propiedad y al 400 `PADRE_INCORRECTO`, por HTTP y en llamadas directas. Un rechazo no escribe filas (sin conexión ni transacción).
+
+### Validación de todos los campos (F-76, DC-97)
+
+Los tres `POST` que escriben validan todos los campos con `validacionAnticipos.mjs` después de `autorizar` y antes de consultar el registro (DC-91). Un dato inválido responde 400, no abre transacción y no escribe nada. La ruta deja la traza del rechazo.
+
+| Campo | Regla | Ausencia (`null` u omitido) |
+|---|---|---|
+| `importe_original` | Número `>= 0` | 400 |
+| `pago_sugerido` | Número `>= 0`, también con periodicidad | Se guarda `NULL` |
+| `importe` del pago, en alta, edición y sustitución | Número `> 0` | 400 |
+| `fecha_inicio` y `fecha` del pago | Fecha real `AAAA-MM-DD` de 1000 a 9999 (DC-96) | 400 |
+| `fecha_fin_prevista` | Igual; no se compara con `fecha_inicio`, porque el plan la recalcula | Se guarda `NULL` |
+| `estado` del anticipo | `activo`, `pausado`, `cancelado` o `completado` (se guarda `activo`, DC-38) | `null`: 400; omitido: `activo` |
+| `estado` del pago | `pendiente`, `pagado` o `cancelado` | `null`: 400; omitido: `pendiente` |
+| `tipo` del pago | `regular` o `extraordinario` | 400; en la sustitución, omitido: `regular` |
+| `periodicidad` | Valores del `ENUM`, leídos de la base | Se guarda `NULL` |
+| `cuenta_origen_id` y `cuenta_destino_id` | Entero positivo de una cuenta que existe | 400 |
+
+- **Importes:** número o cadena decimal estándar, hasta `99 999 999,99` y con dos decimales como máximo: `12.345` y `0.001` se rechazan; `12.340` se acepta. No se admiten exponentes, booleanos ni espacios que no sean ASCII, como el espacio duro. Se guarda el número validado, no el texto recibido.
+- **Mayúsculas:** `estado`, `tipo` y `periodicidad` no las distinguen y se guardan en minúsculas. La sustitución es la excepción: exige `tipo` en minúsculas, como antes de `F-76`.
+- **Orden:** `401` y `403` de rol, validación de campos, `404`, `403` de propiedad y `PADRE_INCORRECTO`. La lista de periodicidades y la existencia de la cuenta se comprueban después, porque necesitan la base.
+- **Fuera de esta validación:** un pago que supera lo que queda por pagar se acepta. Depende de la política de conciliación de `F-82` ([#356](https://github.com/ferboiar/timon/issues/356)).
+
+Cambios de contrato, medidos antes y después sobre `conta_hogar_http_test` (2026-12-25, 411 casos):
+
+- `500` → `400`: importes no numéricos o fuera de rango, fechas imposibles o ausentes, valores fuera del `ENUM`, y cuentas ausentes, no numéricas o mayores que `INT`.
+- `201` → `400`: pagos de importe `<= 0`, `pago_sugerido` negativo, más de dos decimales, `true` y `'1e3'` como importe, fechas como `'2026-1-2'` o `'20260102'`, años anteriores a 1000, valores del `ENUM` por índice, con tilde o con espacio final, y cuentas como `1.5` o `true`.
+- `404`, `403` de propiedad y `PADRE_INCORRECTO` → `400` del campo, cuando además hay un dato inválido.
+- Un pago pagado ya no se puede cancelar enviando `CANCELADO` en mayúsculas (antes `201`, contra DC-38), `COMPLETADO` se guarda como `activo` y `EXTRAORDINARIO` completa el plan igual que en minúsculas.
+- Algunos `400` cambian de mensaje: importe por debajo de `-99 999 999,99` (sale el del límite) y cuenta `0` o negativa (sale el del entero positivo; en la sustitución, `0` sigue siendo «obligatoria»).
 
 ### Eliminar un pago (DELETE /api/anticipos/pagos/:id)
 
@@ -96,7 +126,7 @@ El pago nuevo siempre queda en estado `pendiente`. Respuesta 201: `message`, `pa
 
 #### Validación de la fecha (F-72, DC-91)
 
-`sustituirPago` valida `fecha` con `esFechaCalendarioISO` (`backend/src/utils/validacionFechaDecimal.mjs`, O-40): fecha de calendario real `YYYY-MM-DD` de 1000 a 9999, el rango único de DC-96, con bisiesto gregoriano. La comprobación va dentro del `try` y antes de `enTransaccion`, después de la descripción y el importe y antes del tipo y la cuenta destino, con la traza `Error en sustituirPago:` (DC-09). Mensaje: «La fecha del pago nuevo debe ser una fecha válida con el formato AAAA-MM-DD». Un rechazo no abre transacción ni escribe filas.
+La sustitución valida `fecha` con `esFechaCalendarioISO` (`backend/src/utils/validacionFechaDecimal.mjs`, O-40): fecha de calendario real `YYYY-MM-DD` de 1000 a 9999, el rango único de DC-96, con bisiesto gregoriano. La comprobación (`validarSustitucionPago`) va antes de consultar el pago y de `enTransaccion`, después de la descripción y el importe y antes del tipo y la cuenta destino, con la traza `anticipos - sustitución de pago rechazada:` por HTTP y `Error en sustituirPago:` en llamadas directas (DC-09). Mensaje: «La fecha del pago nuevo debe ser una fecha válida con el formato AAAA-MM-DD». Un rechazo no abre transacción ni escribe filas.
 
 **Contrato de F-72** (medido antes y después sobre `conta_hogar_http_test`, 2026-12-22):
 
@@ -107,7 +137,7 @@ El pago nuevo siempre queda en estado `pendiente`. Respuesta 201: `message`, `pa
 - (e) llamadas directas a `sustituirPago`: fecha inexistente con pago `999999` pasa de `404` a `400` de fecha (defensa en profundidad, como los textos de F-69).
 - (f) estados `pagado` y `cancelado`: `sustituirPago` no comprueba el estado; con fecha inexistente pasa de `500` a `400` y con fecha válida sigue `201`.
 
-Siguen en `F-76` ([#314](https://github.com/ferboiar/timon/issues/314)) la `fecha` de `pushPago`, `fecha_inicio` y `fecha_fin_prevista` de `pushAdvance` y el resto de campos.
+Desde `F-76` la fecha inválida precede también al `403` de propiedad y al `404` del grupo (c).
 
 **Cambio de DC-96** (F-78, [#328](https://github.com/ferboiar/timon/issues/328)): las fechas de `0000-01-01` a `0999-12-31` pasan de `201` a `400` con el mensaje de la fecha. Si además el tipo o la cuenta no son válidos, el `400` se mantiene, pero sale el mensaje de la fecha. En llamadas directas con un pago inexistente, `404` pasa a `400`. El `401`, el `403` y el `404` de la ruta no cambian.
 
@@ -141,6 +171,7 @@ valor distinto del actual solo lo escribe el propietario del anticipo o un admin
 
 Las rutas y la capa de datos dejan su actividad en el log del backend (DC-09):
 
+- `routes/anticipos.mjs` (`validarCampos`) — `anticipos - guardado rechazado: <mensaje>`, `anticipos - guardado del pago rechazado: <mensaje>` y `anticipos - sustitución de pago rechazada: <mensaje>` (F-76).
 - `routes/anticipos.mjs:60` — `anticipos - guardado: anticipo <id|nuevo>`.
 - `routes/anticipos.mjs:84` — `anticipos - borrado: N anticipo(s)`.
 - `routes/anticipos.mjs:133` — `anticipos - pago guardado: pago <id|nuevo> del anticipo <id>`.
