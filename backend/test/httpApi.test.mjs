@@ -3388,6 +3388,7 @@ describe('F-76: validación completa de Anticipos y Pagos por HTTP', () => {
         for (const [nombre, ruta, cuerpo, token, conValido] of [
             ['anticipo inexistente', '', { id: 999999, ...anticipoBase() }, undefined, [404, 'REGISTRO_NO_ENCONTRADO']],
             ['anticipo ajeno', '', { id: anticipoId, ...anticipoBase() }, L, [403, 'SIN_PERMISO']],
+            ['privacidad ajena', '', { id: anticipoId, ...anticipoBase({ es_privado: 1 }) }, banco.tokens.usuario, [403, 'PRIVACIDAD_NO_PERMITIDA']],
             ['pago inexistente', '/pagos', { id: 999999, ...pagoBase() }, undefined, [404, 'REGISTRO_NO_ENCONTRADO']],
             ['pago ajeno', '/pagos', { id: pagoId, ...pagoBase() }, L, [403, 'SIN_PERMISO']],
             ['padre incorrecto', '/pagos', { id: pagoId, ...pagoBase({ anticipo_id: otro }) }, undefined, [400, 'PADRE_INCORRECTO']],
