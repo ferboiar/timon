@@ -247,13 +247,15 @@ const isImporteModificado = computed(() => {
 });
 
 const pagos = ref({});
+// DC-94, F-81: los importes se suman y comparan en céntimos enteros; en euros, 0.30 - 0.10 < 0.20
+const aCentimos = (importe) => Math.round(Number(importe || 0) * 100);
 // DC-40: el plan cuadra si la suma de los pagos pendientes es igual al importe pendiente del anticipo. Solo entonces el servidor
 // recalcula los pagos pendientes al cambiar el importe de un pago pagado; el aviso del diálogo usa el mismo criterio
 const planCuadrado = computed(() => {
     const anticipo = advances.value.find((a) => a.id === pago.value.anticipo_id);
     if (!anticipo) return false;
-    const sumaPendientesCentimos = (pagos.value[pago.value.anticipo_id] || []).filter((p) => p.estado === 'pendiente').reduce((total, p) => total + Math.round(Number(p.importe || 0) * 100), 0);
-    return sumaPendientesCentimos === Math.round(Number(anticipo.pendiente) * 100);
+    const sumaPendientesCentimos = (pagos.value[pago.value.anticipo_id] || []).filter((p) => p.estado === 'pendiente').reduce((total, p) => total + aCentimos(p.importe), 0);
+    return sumaPendientesCentimos === aCentimos(anticipo.pendiente);
 });
 
 const fetchPagos = async (anticipoId) => {
@@ -387,12 +389,13 @@ async function savePago() {
         // Calcular la suma de los pagos pendientes
         const idReemplazado = isReplacingPayment.value ? selectedPayment.value?.id : null;
         const pagosPendientes = pagos.value[pago.value.anticipo_id]?.filter((p) => p.estado === 'pendiente' && p.id !== idReemplazado) || [];
-        const sumaPagosPendientes = pagosPendientes.reduce((total, p) => total + parseFloat(p.importe || 0), 0);
+        const sumaPendientesCentimos = pagosPendientes.reduce((total, p) => total + aCentimos(p.importe), 0);
 
-        console.log('savePago - Suma de pagos pendientes:', sumaPagosPendientes);
+        console.log('savePago - Suma de pagos pendientes:', sumaPendientesCentimos / 100);
 
         // Verificar si los pagos pendientes ya cubren el anticipo
-        if (sumaPagosPendientes >= Number(anticipo.pendiente)) {
+        const faltaCentimos = aCentimos(anticipo.pendiente) - sumaPendientesCentimos;
+        if (faltaCentimos <= 0) {
             console.warn('savePago - Los pagos pendientes ya cubren el anticipo');
             toast.add({ severity: 'error', summary: 'Error', detail: 'Los pagos pendientes incluidos ya cubren el anticipo.', life: 5000 });
             advancePagoDialog.value = false; // Cerrar el cuadro de diálogo
@@ -400,9 +403,10 @@ async function savePago() {
         }
 
         // Ajustar el importe del nuevo pago si excede el importe pendiente
-        const importePendiente = Number(anticipo.pendiente) - sumaPagosPendientes;
-        const importePago = pago.value.importe > importePendiente ? importePendiente : pago.value.importe;
-        if (pago.value.importe > importePendiente) {
+        const importePendiente = faltaCentimos / 100;
+        const excede = aCentimos(pago.value.importe) > faltaCentimos;
+        const importePago = excede ? importePendiente : pago.value.importe;
+        if (excede) {
             console.warn('savePago - Ajustando el importe del pago a:', importePendiente);
             toast.add({ severity: 'warn', summary: 'Ajuste de Importe', detail: `El importe del pago se ajustó a ${importePendiente.toFixed(2)}€ para cubrir el anticipo.`, life: 5000 });
         }
