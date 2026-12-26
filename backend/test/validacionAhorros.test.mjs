@@ -159,12 +159,14 @@ describe('U-30: regla importe_periodico >= 0', () => {
     });
 
     test('ahorrado y validarMovimientoAhorro siguen aceptando negativos', () => {
-        for (const neg of [-50, '-99999999.99', -0.001]) {
+        for (const neg of [-50, '-99999999.99', -0.01]) {
             assert.doesNotThrow(() => validarAhorro({ concepto: 'Meta', ahorrado: neg }));
         }
         for (const neg of [-10, '-0.01', '-99999999.99']) {
             assert.doesNotThrow(() => validarMovimientoAhorro({ importe: neg, fecha: '2026-05-01', tipo: 'regular' }));
         }
+        // F-83 (DC-97): -0.001 se aceptaba y se guardaba 0.00; se rechaza por los decimales, no por el signo
+        rechaza(() => validarAhorro({ concepto: 'Meta', ahorrado: -0.001 }), 'El importe admite como máximo 2 decimales.');
     });
 });
 

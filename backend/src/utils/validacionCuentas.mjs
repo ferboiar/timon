@@ -9,8 +9,8 @@
  *   código Unicode sobre el valor recortado (conserva mayúsculas).
  * - `cuentas.tipo` (`ENUM`): obligatorio y uno de `TIPOS_CUENTA` sin distinguir mayúsculas (F-74).
  * - `cuentas.saldo_actual` (`DECIMAL(12,2)`): opcional y admite `null`; número finito o cadena decimal
- *   estándar dentro de `±9999999999.99` (`validarDecimal` de `validacionFechaDecimal.mjs`, O-40: no
- *   rechaza más de dos decimales, MariaDB redondea al guardar).
+ *   estándar dentro de `±9999999999.99` y con dos decimales como máximo (`validarDecimal` de
+ *   `validacionFechaDecimal.mjs`, O-40, F-83, DC-97).
  * - `cuentas.activa` (`TINYINT(1)`): `0` o `1` (o `'0'`/`'1'`); `null` no es válido.
  * - `cuentas.descripcion` (`TEXT`): opcional, texto estricto y bien formado; el tope de 65 535 bytes
  *   UTF-8 de la columna queda pendiente en F-71.
@@ -23,6 +23,8 @@ export const LONGITUD_MAXIMA_NOMBRE_CUENTA = 50;
 export const LONGITUD_MAXIMA_IBAN_CUENTA = 34;
 export const IMPORTE_MAXIMO_CUENTA = 9999999999.99;
 export const TIPOS_CUENTA = ['corriente', 'ahorro', 'inversión', 'conjunta', 'efectivo', 'tja crédito', 'otros'];
+/** Mismo texto que la pantalla (`src/utils/importeFormato.js`, DC-93, DC-97). */
+const MENSAJE_DECIMALES = 'El importe admite como máximo 2 decimales.';
 
 /** Normaliza el nombre de cuenta como se persiste en BD (DC-31): recorte y minúsculas. */
 export function normalizarNombreCuenta(nombre) {
@@ -96,7 +98,8 @@ export function validarCuenta({ nombre, iban, tipo, saldo_actual, activa, descri
     validarDecimal(saldo_actual, {
         maximo: IMPORTE_MAXIMO_CUENTA,
         mensajeInvalido: 'El saldo actual no es válido',
-        mensajeRango: 'El saldo actual supera el límite permitido.'
+        mensajeRango: 'El saldo actual supera el límite permitido.',
+        mensajeDecimales: MENSAJE_DECIMALES
     });
     validarActiva(activa);
     validarDescripcionCuenta(descripcion);

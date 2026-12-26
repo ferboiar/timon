@@ -5,8 +5,10 @@ import { describe, test } from 'node:test';
 
 import { ErrorDeNegocio } from '../src/utils/errorDeNegocio.mjs';
 import { validarAhorro, validarMovimientoAhorro } from '../src/utils/validacionAhorros.mjs';
+import { validarAnticipo, validarPago, validarSustitucionPago } from '../src/utils/validacionAnticipos.mjs';
 import { validarCuenta } from '../src/utils/validacionCuentas.mjs';
 import { esFechaCalendarioISO, validarDecimal } from '../src/utils/validacionFechaDecimal.mjs';
+import { MENSAJE_MAS_DE_DOS_DECIMALES } from '../../src/utils/importeFormato.js';
 
 // --- Copias literales anteriores a O-40 ---
 const PATRON_DECIMAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
@@ -256,7 +258,21 @@ describe('validarDecimal: mensajeDecimales rechaza más de dos decimales (F-76, 
     });
 });
 
-describe('diferencial de decimales con las opciones de cada consumidor', () => {
+/** Más de dos decimales significativos, contados sobre el texto: no usa la fórmula de `validarDecimal`. */
+const tieneMasDeDosDecimales = (valor) => /\.\d\d\d*[1-9]|e-/.test(String(valor));
+
+// F-83 (DC-97): única diferencia frente a las copias anteriores a O-40. Lo que aceptaban con más de dos decimales es
+// ahora un 400 con el mensaje de la pantalla; todo lo demás conserva resultado, código y mensaje.
+describe('diferencial de decimales con las opciones de cada consumidor (diferencia declarada: F-83)', () => {
+    const RECHAZO_F83 = 'ErrorDeNegocio|400|null|El importe admite como máximo 2 decimales.';
+    const NUMEROS_F83 = ['0.001', '0.005', '12.345', '1e-7', '5e-324'];
+    const conSignos = (valores, signos) => signos.flatMap((s) => valores.map((v) => s + v));
+    const CAMBIAN = {
+        ahorrado: conSignos([...NUMEROS_F83, '+0.001', '+12.345'], ['']).concat(conSignos(NUMEROS_F83, ['-'])),
+        importe_periodico: [...NUMEROS_F83, '+0.001', '+12.345'],
+        saldo_actual: [...NUMEROS_F83, '99999999.991', '+0.001', '+12.345', '+99999999.991', ...conSignos([...NUMEROS_F83, '99999999.991'], ['-'])]
+    };
+    CAMBIAN['importe del movimiento'] = CAMBIAN.ahorrado;
     const consumidores = [
         ['ahorrado',
             (v) => validarAhorro({ concepto: 'x', ahorrado: v }),
@@ -272,14 +288,134 @@ describe('diferencial de decimales con las opciones de cada consumidor', () => {
             (v) => validarSaldoActual(v)]
     ];
     for (const [nombre, actual, anterior] of consumidores) {
-        test(`${nombre}: mismo resultado, código y mensaje en todo el corpus`, () => {
+        test(`${nombre}: solo cambia lo que tenía más de dos decimales; el resto, mismo resultado, código y mensaje`, () => {
             const vistos = new Set();
+            const cambian = new Set();
             for (const valor of CORPUS_DECIMAL) {
-                const esperado = resultado(() => anterior(valor));
-                vistos.add(esperado);
+                const previo = resultado(() => anterior(valor));
+                const cambia = previo === 'acepta' && tieneMasDeDosDecimales(valor);
+                const esperado = cambia ? RECHAZO_F83 : previo;
+                if (cambia) cambian.add(String(valor).trim());
+                vistos.add(previo);
                 assert.equal(resultado(() => actual(valor)), esperado, `${typeof valor} ${JSON.stringify(String(valor))}`);
             }
             assert.equal(vistos.size, nombre === 'importe_periodico' ? 4 : 3, 'el corpus alcanza todos los resultados');
+            assert.deepEqual([...cambian].sort(), [...CAMBIAN[nombre]].sort(), 'lista exacta de valores que cambian');
         });
     }
+
+    test('el mensaje es el de la pantalla (DC-93)', () => {
+        assert.equal(RECHAZO_F83, 'ErrorDeNegocio|400|null|' + MENSAJE_MAS_DE_DOS_DECIMALES);
+    });
+});
+
+// Copia literal de `validarImporte` y `validarDecimal` tal como quedaron en F-76 (commit 3a96a42): no la actualices.
+function importeAnticiposAnterior(valor, nombre, mensaje, { signo = 'noNegativo', obligatorio = true } = {}) {
+    const fallo = (texto) => { throw new ErrorDeNegocio(texto, 400); };
+    if (typeof valor === 'string' && /[^\t\n\r -~]/.test(valor)) fallo(mensaje);
+    if (valor === undefined || valor === null) {
+        if (obligatorio) fallo(mensaje);
+        return;
+    }
+    let numero;
+    if (typeof valor === 'number') {
+        numero = valor;
+    } else if (typeof valor === 'string') {
+        const texto = valor.trim();
+        if (!PATRON_DECIMAL.test(texto)) fallo(mensaje);
+        numero = Number(texto);
+    } else {
+        fallo(mensaje);
+    }
+    if (!Number.isFinite(numero)) fallo(mensaje);
+    if (Math.abs(numero) > 99999999.99) fallo(nombre + ' supera el límite permitido.');
+    if ((signo === 'noNegativo' && numero < 0) || (signo === 'positivo' && numero <= 0)) fallo(mensaje);
+    if (Math.round(numero * 100) / 100 !== numero) fallo(nombre + ' admite como máximo 2 decimales.');
+}
+
+describe('F-83: Anticipos y Pagos no cambian', () => {
+    const anticipo = (extra) => validarAnticipo({ concepto: 'x', importe_original: 1, fecha_inicio: '2026-01-01', cuenta_origen_id: 1, ...extra });
+    const pago = { importe: 1, fecha: '2026-01-01', tipo: 'regular', cuenta_destino_id: 1 };
+    for (const [nombre, actual, anterior] of [
+        ['importe_original', (v) => anticipo({ importe_original: v }), (v) => importeAnticiposAnterior(v, 'El importe del anticipo', 'El importe del anticipo debe ser un número mayor o igual que 0')],
+        ['pago_sugerido', (v) => anticipo({ pago_sugerido: v }), (v) => importeAnticiposAnterior(v, 'El pago sugerido', 'El pago sugerido debe ser un número mayor o igual que 0', { obligatorio: false })],
+        ['importe del pago', (v) => validarPago({ ...pago, importe: v }), (v) => importeAnticiposAnterior(v, 'El importe del pago', 'El importe del pago debe ser un número mayor que 0', { signo: 'positivo' })],
+        ['importe de la sustitución', (v) => validarSustitucionPago({ ...pago, importe: v }), (v) => importeAnticiposAnterior(v, 'El importe del pago nuevo', 'El importe del pago nuevo debe ser un número mayor que 0', { signo: 'positivo' })]
+    ]) {
+        test(nombre + ': 0 diferencias en todo el corpus', () => {
+            for (const valor of CORPUS_DECIMAL) assert.equal(resultado(() => actual(valor)), resultado(() => anterior(valor)), typeof valor + ' ' + JSON.stringify(String(valor)));
+        });
+    }
+});
+
+describe('F-83: decimales de Ahorros y Cuentas en todo el rango', () => {
+    const cuenta = { nombre: 'x', tipo: 'corriente', saldo_actual: 0 };
+    const ahorro = { concepto: 'x', ahorrado: 0, importe_periodico: 0 };
+    const movimiento = { importe: 0, fecha: '2026-01-01', tipo: 'regular' };
+    const ponerCuenta = (v) => { cuenta.saldo_actual = v; validarCuenta(cuenta); };
+    const ponerAhorro = (v, positivo) => {
+        ahorro.ahorrado = v;
+        ahorro.importe_periodico = positivo;
+        validarAhorro(ahorro);
+        movimiento.importe = v;
+        validarMovimientoAhorro(movimiento);
+    };
+    const texto = (c) => Math.floor(c / 100) + '.' + String(c % 100).padStart(2, '0');
+
+    // Un rechazo lanza y hace fallar la prueba con su mensaje: no hace falta envolver cada llamada
+    test('ningún importe de dos decimales se rechaza: hasta 50 000 €, los últimos 1 000 € de cada máximo y una muestra intermedia', () => {
+        for (let c = 0; c <= 5000000; c += 1) {
+            const n = c / 100;
+            ponerAhorro(c % 2 ? -n : n, n);
+            ponerCuenta(c % 2 ? n : -n);
+        }
+        for (let i = 0; i < 100000; i += 1) {
+            const a = 9999999999 - i;
+            const c = 999999999999 - i;
+            for (const signo of [1, -1]) {
+                ponerAhorro((signo * a) / 100, a / 100);
+                ponerCuenta((signo * c) / 100);
+            }
+            ponerAhorro('-' + texto(a), texto(a));
+            ponerCuenta('-' + texto(c));
+            ponerCuenta(texto(c));
+        }
+        for (let c = 5000001; c < 9999900000; c += 99991) ponerAhorro(-c / 100, texto(c));
+        for (let c = 5000001; c < 999999900000; c += 9999991) ponerCuenta(texto(c));
+    });
+
+    test('toda milésima se rechaza en los dos extremos de cada rango', () => {
+        const limite = Error.stackTraceLimit;
+        Error.stackTraceLimit = 0;
+        try {
+            const aceptadas = [];
+            const probar = (validar, v) => { try { validar(v); aceptadas.push(v); } catch (e) { if (e.message !== MENSAJE_MAS_DE_DOS_DECIMALES) aceptadas.push(e.message); } };
+            const mov = (v) => validarMovimientoAhorro({ ...movimiento, importe: v });
+            for (const [validar, bases] of [[mov, [0, 99999989]], [ponerCuenta, [0, 9999999989]]]) for (const base of bases) for (let m = 1; m < 10000; m += 1) {
+                if (m % 10 === 0) continue;
+                const t = (base + m / 1000).toFixed(3);
+                for (const v of [t, Number(t), '-' + t]) probar(validar, v);
+            }
+            assert.deepEqual(aceptadas.slice(0, 5), []);
+        } finally {
+            Error.stackTraceLimit = limite;
+        }
+    });
+
+    test('casos sueltos: residuos de coma flotante, exponentes y ceros finales', () => {
+        const mensaje = 'ErrorDeNegocio|400|null|' + MENSAJE_MAS_DE_DOS_DECIMALES;
+        for (const v of [0.1 + 0.2, '0.30000000000000004', 1e-7, '0.0000001']) {
+            assert.equal(resultado(() => ponerCuenta(v)), mensaje, String(v));
+            assert.equal(resultado(() => ponerAhorro(v, 0)), mensaje, String(v));
+            assert.equal(resultado(() => ponerAhorro(0, v)), mensaje, String(v));
+        }
+        for (const v of ['12.340', '12.3400', 12.34, ' 5.10 ']) {
+            ponerCuenta(v);
+            ponerAhorro(v, v);
+        }
+        // Límite conocido (DC-97): cerca del máximo, JavaScript no distingue un exceso tan pequeño; se guarda el mismo importe
+        assert.equal(Number('9999999999.9800001'), 9999999999.98);
+        assert.equal(resultado(() => ponerCuenta('9999999999.9800001')), 'acepta');
+        assert.equal(resultado(() => ponerCuenta('9999999999.980001')), mensaje);
+    });
 });

@@ -238,11 +238,15 @@ describe('F-74: tipo, saldo_actual, activa y descripcion de cuenta', () => {
     test('saldo_actual: opcional, null, número o cadena decimal, finitud y rango DECIMAL(12,2)', () => {
         assert.equal(IMPORTE_MAXIMO_CUENTA, 9999999999.99);
 
-        for (const saldo_actual of [undefined, null, 0, -0, -50, 12.345, 0.005, -12.345, 0.0000001, 1e-7, 9999999999.99, -9999999999.99, '12.345', '0.0000001', '.5', '+5', ' 10 ', '9999999999.99']) {
+        for (const saldo_actual of [undefined, null, 0, -0, -50, 12.34, 9999999999.99, -9999999999.99, '12.34', '12.340', '.5', '+5', ' 10 ', '9999999999.99']) {
             assert.doesNotThrow(() => validarCuenta({ ...base, saldo_actual }), String(saldo_actual));
         }
         for (const saldo_actual of ['1e3', '1e-7', '1E3', '1e21', '1,5', '', 'abc', '0x10', 'Infinity', true, false, { a: 1 }, ['1'], Infinity, NaN]) {
             rechaza({ ...base, saldo_actual }, 'El saldo actual no es válido');
+        }
+        // F-83 (DC-97): estos siete valores se aceptaban y MariaDB los redondeaba
+        for (const saldo_actual of [12.345, 0.005, -12.345, 0.0000001, 1e-7, '12.345', '0.0000001']) {
+            rechaza({ ...base, saldo_actual }, 'El importe admite como máximo 2 decimales.');
         }
         for (const saldo_actual of [1e21, 9999999999.995, 10000000000, 99999999999.99, -10000000000]) {
             rechaza({ ...base, saldo_actual }, 'El saldo actual supera el límite permitido.');
@@ -356,6 +360,9 @@ describe('C8: diferencial de F-74 frente al comportamiento previo (medido sobre 
         descripcion: (v) => (typeof v === 'string' && Buffer.byteLength(v, 'utf8') > 65535 ? 'error_500_bd' : 'acepta')
     };
 
+    // F-83 (DC-97): cambio posterior a F-74, con grupo propio para que no quede oculto en 'acepta->rechaza_400'
+    const MENSAJE_F83 = 'El importe admite como máximo 2 decimales.';
+
     const estadoNuevo = (campo, valor) => {
         const datos = { nombre: 'Cta', tipo: 'corriente', iban: null, saldo_actual: 0, activa: 1, descripcion: '', [campo]: valor };
         if (valor === undefined) delete datos[campo];
@@ -363,6 +370,7 @@ describe('C8: diferencial de F-74 frente al comportamiento previo (medido sobre 
             validarCuenta(datos);
             return 'acepta';
         } catch (e) {
+            if (e.message === MENSAJE_F83) return 'rechaza_400_decimales_f83';
             return e.status === 400 ? 'rechaza_400' : 'otro';
         }
     };
@@ -372,6 +380,7 @@ describe('C8: diferencial de F-74 frente al comportamiento previo (medido sobre 
             'tipo:acepta->rechaza_400', // 'corriente ', 'inversion', 5, true (grupo 201→400)
             'tipo:error_500_bd->rechaza_400', // undefined, null, '', ' corriente', 'invalido'
             'saldo_actual:acepta->rechaza_400', // booleanos y cadenas no decimales o con exponente
+            'saldo_actual:acepta->rechaza_400_decimales_f83', // más de dos decimales
             'saldo_actual:error_500_bd->rechaza_400', // fuera de rango o no convertibles
             'activa:acepta->rechaza_400', // null, booleanos, 2, -1, 0.5
             'activa:error_500_bd->rechaza_400', // 'abc'
@@ -383,12 +392,12 @@ describe('C8: diferencial de F-74 frente al comportamiento previo (medido sobre 
             .filter((d) => d.antes !== d.despues && !declarados.has(`${d.campo}:${d.antes}->${d.despues}`));
 
         assert.deepEqual(noDeclaradas, []);
+        assert.deepEqual(corpus.filter(([, campo, valor]) => estadoNuevo(campo, valor) === 'rechaza_400_decimales_f83').map(([caso]) => caso), ['saldo_rounded', 'saldo_small', 'saldo_exp_num']);
 
         // Sin cambio de comportamiento en los casos legítimos medidos
         assert.equal(estadoNuevo('tipo', 'CORRIENTE'), 'acepta');
-        assert.equal(estadoNuevo('saldo_actual', 12.345), 'acepta');
-        assert.equal(estadoNuevo('saldo_actual', 0.0000001), 'acepta');
-        assert.equal(estadoNuevo('saldo_actual', '0.0000001'), 'acepta');
+        assert.equal(estadoNuevo('saldo_actual', 12.34), 'acepta');
+        assert.equal(estadoNuevo('saldo_actual', '12.340'), 'acepta');
         assert.equal(estadoNuevo('activa', 0), 'acepta');
         assert.equal(estadoNuevo('activa', '1'), 'acepta');
         assert.equal(estadoNuevo('descripcion', 'a'.repeat(65535)), 'acepta');

@@ -2511,6 +2511,10 @@ test('POST /api/cuentas valida tipo, saldo_actual, activa y descripcion en alta 
         ['saldo_actual', '1e-7', 'El saldo actual no es válido'],
         ['saldo_actual', true, 'El saldo actual no es válido'],
         ['saldo_actual', [], 'El saldo actual no es válido'],
+        // F-83 (DC-97): hasta entonces respondían 201 y MariaDB redondeaba a 12.35, 0.01 y 0.00
+        ['saldo_actual', 12.345, 'El importe admite como máximo 2 decimales.'],
+        ['saldo_actual', 0.005, 'El importe admite como máximo 2 decimales.'],
+        ['saldo_actual', '0.0000001', 'El importe admite como máximo 2 decimales.'],
         ['saldo_actual', 9999999999.995, 'El saldo actual supera el límite permitido.'],
         ['saldo_actual', 10000000000, 'El saldo actual supera el límite permitido.'],
         ['saldo_actual', 99999999999.99, 'El saldo actual supera el límite permitido.'],
@@ -2546,12 +2550,10 @@ test('POST /api/cuentas valida tipo, saldo_actual, activa y descripcion en alta 
             ['tipo', 'CORRIENTE', 'corriente'],
             ['tipo', 'ahorro', 'ahorro'],
             ['saldo_actual', '25.50', 25.5],
-            ['saldo_actual', 12.345, 12.35],
-            ['saldo_actual', 0.005, 0.01],
+            ['saldo_actual', '12.340', 12.34],
             ['saldo_actual', -50, -50],
             ['saldo_actual', 9999999999.99, 9999999999.99],
             ['saldo_actual', null, null],
-            ['saldo_actual', '0.0000001', 0],
             ['activa', 0, 0],
             ['activa', '1', 1],
             ['descripcion', '', ''],
@@ -3415,5 +3417,89 @@ describe('F-76: validación completa de Anticipos y Pagos por HTTP', () => {
         assert.equal(tipo['anticipos_pagos.tipo'], comoEnum(val.TIPOS_PAGO));
         for (const c of ['anticipos.importe_original', 'anticipos.pago_sugerido', 'anticipos_pagos.importe']) assert.equal(tipo[c], 'decimal(10,2)', c);
         assert.equal(val.IMPORTE_MAXIMO_ANTICIPO, 99999999.99);
+    });
+});
+
+// F-83 (#360), DC-97. Medido antes del cambio en `conta_hogar_http_test` (2026-12-25): todos estos valores
+// respondían 201 y MariaDB los redondeaba.
+describe('F-83: más de dos decimales en Ahorros y Cuentas por HTTP', () => {
+    const MENSAJE = 'El importe admite como máximo 2 decimales.';
+    const token = () => banco.tokens.admin;
+    const enviar = (ruta, cuerpo, t = token()) => peticion('POST', ruta, { token: t, cuerpo });
+    const filas = async (tabla) => (await banco.db.query('SELECT * FROM ' + tabla + ' ORDER BY id'))[0];
+    const foto = async () => JSON.stringify([await filas('ahorros'), await filas('ahorros_movimientos'), await filas('cuentas')]);
+    const ultimo = async (tabla) => (await filas(tabla)).at(-1);
+    const ahorro = (extra) => ({ concepto: 'http_f83_ahorro', ahorrado: 10, importe_periodico: 5, activo: 1, ...extra });
+    const cuenta = (extra) => ({ nombre: 'http_f83_cuenta', tipo: 'corriente', iban: null, saldo_actual: 10, activa: 1, ...extra });
+    let libre;
+    let padre;
+    const movimiento = (extra) => ({ ahorro_id: padre, importe: 10, fecha: '2026-01-02', tipo: 'regular', ...extra });
+    let campos;
+
+    before(async () => {
+        const crear = async (ruta, tabla, cuerpo) => {
+            const alta = await enviar(ruta, cuerpo);
+            assert.equal(alta.estado, 201, JSON.stringify(alta));
+            return (await ultimo(tabla)).id;
+        };
+        libre = await crear('/api/ahorros', 'ahorros', ahorro());
+        padre = await crear('/api/ahorros', 'ahorros', ahorro({ concepto: 'http_f83_padre', ahorrado: 0 }));
+        const mov = await crear('/api/ahorros/movimientos', 'ahorros_movimientos', movimiento());
+        const cta = await crear('/api/cuentas', 'cuentas', cuenta());
+        campos = [
+            ['ahorrado', '/api/ahorros', 'ahorros', ahorro, libre],
+            ['importe_periodico', '/api/ahorros', 'ahorros', ahorro, libre],
+            ['importe', '/api/ahorros/movimientos', 'ahorros_movimientos', movimiento, mov],
+            ['saldo_actual', '/api/cuentas', 'cuentas', cuenta, cta]
+        ];
+    });
+
+    after(async () => {
+        await banco.db.query("DELETE FROM ahorros WHERE concepto LIKE 'http\\_f83\\_%'");
+        await banco.db.query("DELETE FROM cuentas WHERE nombre LIKE 'http\\_f83\\_%'");
+    });
+
+    test('alta y edición responden 400 con el mensaje de la pantalla, sin escribir ni abrir transacción', async () => {
+        const antes = await foto();
+        for (const [campo, ruta, , base, id] of campos) for (const valor of [12.345, '12.345', 0.001, 0.1 + 0.2, 1e-7, ...(campo === 'importe_periodico' ? [] : [-12.345])]) for (const extra of [{}, { id }]) {
+            const { resultado, lineas } = await conCapturaDeConsola(() => enviar(ruta, { ...base({ [campo]: valor }), ...extra }));
+            const etiqueta = campo + '=' + JSON.stringify(valor) + (extra.id ? ' edición' : ' alta');
+            assert.deepEqual([resultado.estado, resultado.cuerpo], [400, { error: MENSAJE }], etiqueta);
+            assert.equal(lineas.some((l) => /[Tt]ransacción/.test(l)), false, etiqueta + ': sin transacción');
+        }
+        assert.equal(await foto(), antes, 'ninguna fila cambia');
+    });
+
+    test('con dos decimales se sigue guardando igual y el ahorro sugerido negativo conserva su mensaje', async () => {
+        for (const [campo, ruta, tabla, base, id] of campos) {
+            for (const [valor, guardado] of [[12.34, '12.34'], ['12.340', '12.34'], [0, '0.00']]) {
+                const r = await enviar(ruta, { id, ...base({ [campo]: valor }) });
+                assert.equal(r.estado, 201, campo + ' ' + valor + JSON.stringify(r));
+                assert.equal((await filas(tabla)).find((f) => f.id === id)[campo], guardado, campo + ' ' + valor);
+            }
+        }
+        const negativo = await enviar('/api/ahorros', ahorro({ importe_periodico: -0.001 }));
+        assert.deepEqual([negativo.estado, negativo.cuerpo?.error], [400, 'El ahorro sugerido no puede ser negativo.']);
+    });
+
+    test('el 400 de decimales precede al 404, al 403 de propiedad, a PADRE_INCORRECTO y al 409; el 403 de rol va antes', async () => {
+        const L = banco.tokens.limited;
+        const mov = campos[2][4];
+        for (const [nombre, ruta, cuerpo, campo, t, conValido] of [
+            ['ahorro inexistente', '/api/ahorros', { id: 999999, ...ahorro() }, 'ahorrado', undefined, 404],
+            ['ahorro ajeno', '/api/ahorros', { id: libre, ...ahorro() }, 'ahorrado', L, 403],
+            ['ahorro con movimientos', '/api/ahorros', { id: padre, ...ahorro({ concepto: 'http_f83_padre', ahorrado: 50 }) }, 'ahorrado', undefined, 409],
+            ['movimiento inexistente', '/api/ahorros/movimientos', { id: 999999, ...movimiento() }, 'importe', undefined, 404],
+            ['movimiento ajeno', '/api/ahorros/movimientos', { id: mov, ...movimiento() }, 'importe', L, 403],
+            ['movimiento de otro ahorro', '/api/ahorros/movimientos', { id: mov, ...movimiento({ ahorro_id: libre }) }, 'importe', undefined, 400],
+            ['cuenta inexistente', '/api/cuentas', { id: 999999, ...cuenta() }, 'saldo_actual', undefined, 404]
+        ]) {
+            const valido = await enviar(ruta, cuerpo, t);
+            assert.equal(valido.estado, conValido, nombre + ' con importe válido: ' + JSON.stringify(valido));
+            assert.notEqual(valido.cuerpo?.error, MENSAJE, nombre);
+            const invalido = await enviar(ruta, { ...cuerpo, [campo]: 12.345 }, t);
+            assert.deepEqual([invalido.estado, invalido.cuerpo], [400, { error: MENSAJE }], nombre + ' con tres decimales');
+        }
+        for (const [campo, ruta, , base] of campos) assert.equal((await enviar(ruta, base({ [campo]: 12.345 }), banco.tokens.reader)).estado, 403, campo + ': rol lector');
     });
 });
