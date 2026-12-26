@@ -89,14 +89,27 @@ Esta ruta permite eliminar un recibo completo o solo una fecha de cargo específ
 - Si se proporciona solo el ID, se elimina el recibo completo y todas sus fechas de cargo.
 - Si se proporcionan el ID y la fecha (la periodicidad es opcional):
   - Con `fecha`, se elimina solo ese cargo, sea cual sea la periodicidad.
+  - Si hay dos cargos en esa fecha, se eliminan los dos.
   - Si era la última fecha de cargo, se elimina también el recibo.
+  - Si el recibo no tiene ningún cargo en esa fecha, responde 404 «El recibo no tiene ningún cargo en esa fecha.» y no escribe nada (F-87). También si el recibo no tiene cargos: ese se elimina sin `fecha`.
 - Si el recibo (o la fecha indicada) tiene cargos pagados, responde 409 y no borra nada (DC-18), salvo que un administrador envíe `permitirPagados=1` (DC-21). También responde 409 si el recibo tiene recibos de años posteriores. Al borrar un recibo que procede de otro, el origen queda con `replicar = 0`.
+
+**Validación (F-87).** Un `id` que no sea un entero positivo, o una `fecha` informada que no sea de calendario con el formato `YYYY-MM-DD`, responde 400 antes que el 404 y el 403 del registro (DC-91). Los errores usan el campo `message`. Medido antes del cambio en `conta_hogar_http_test`:
+
+| Petición | Antes | Ahora |
+|---|---|---|
+| `fecha=2026-02-31` | Borraba el cargo del 3 de marzo | 400 |
+| `fecha=` vacía | Borraba el recibo entero | 400: solo la ausencia de `fecha` borra el recibo |
+| `/12x`, `/12.0` o `/012` | Borraba el recibo 12 | 400 |
+| `fecha` válida sin cargo | 200 «Recibo eliminado correctamente», y cambiaba `modificado_por` | 404 |
+| `2026-3-10`, `2026/03/10`, con espacios o con hora | Borraba el cargo de ese día | 400. **Incompatibilidad:** la pantalla no envía estos formatos |
+| `no-fecha` o `fecha` repetida | 500 | 400 |
 
 #### Parámetros de consulta para DELETE:
 
 | Parámetro | Tipo | Descripción | Requerido |
 |-----------|------|-------------|-----------|
-| `fecha` | String | Fecha del cargo a eliminar | No |
+| `fecha` | String | Fecha del cargo a eliminar (`YYYY-MM-DD`). Omitida, se elimina el recibo entero | No |
 | `periodicidad` | String | Periodicidad del recibo | No |
 | `permitirPagados` | String | `1` para permitir borrar cargos pagados de meses cerrados; solo se aplica si el usuario es administrador (opción de sesión de Ajustes, DC-21) | No |
 
@@ -178,6 +191,8 @@ Las rutas usan la utilidad común `backend/src/utils/errorDeNegocio.mjs` (F-47):
 2. **Error técnico**: se responde **500** con un texto genérico («No se pudieron obtener los recibos.», «No se pudo guardar el recibo.», «No se pudo eliminar el recibo.», «No se pudieron generar nuevas fechas.»), sin `details` ni mensaje del motor. El detalle completo queda en el log del servidor.
 
 ## Trazas en el log
+
+Cada borrado deja `recibos - borrado: recibo N, cargo del AAAA-MM-DD` (o `entero`) y cada rechazo, `recibos - borrado rechazado: motivo` (F-87, DC-09).
 
 Al guardar un recibo en modo automático, `pushRecibo` registra en el log cada fecha reescrita, conservada o sin cambios (DC-09); el detalle está en [db_utilsBill](../db/db_utilsBill.md#trazas-en-el-log).
 
