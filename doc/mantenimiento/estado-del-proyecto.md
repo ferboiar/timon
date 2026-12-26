@@ -34,8 +34,9 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
   que no había ninguno.
-- Dependabot: se aborda al preparar la release 1.0; no se abren hallazgos por avisos sueltos. El aviso
-  `minimatch` consta como S-24, con issue #155, y queda aplazado a esa release.
+- Dependabot: `S-38` corrigió seis de las ocho alertas del 2026-12-26 a petición del propietario. Las dos de
+  `minimatch`, solo de desarrollo, constan como S-24, con issue #155, y quedan aplazadas a la release 1.0; no se
+  abren hallazgos por avisos sueltos.
 - Identificadores: `npm run iter:ids` da el último de cada familia antes de asignar uno nuevo.
 
 ## 1. Decisiones vigentes

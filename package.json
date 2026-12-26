@@ -40,7 +40,7 @@
     "license": "MIT",
     "dependencies": {
         "@primevue/themes": "^4.2.4",
-        "axios": "^1.7.9",
+        "axios": "^1.22.0",
         "bcrypt": "^6.0.0",
         "chart.js": "3.9.1",
         "cors": "^2.8.5",
@@ -53,7 +53,7 @@
         "jsonwebtoken": "^9.0.2",
         "marked": "^4.3.0",
         "multer": "^2.0.2",
-        "mysql2": "^3.12.0",
+        "mysql2": "^3.26.7",
         "nomnoml": "^1.7.0",
         "primeicons": "^7.0.0",
         "primelocale": "^1.2.3",
