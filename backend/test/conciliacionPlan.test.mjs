@@ -258,6 +258,15 @@ describe('F-82: reglas de la conciliación', () => {
         assert.deepEqual(ver({ orig: 1098, sug: 100, previo: 1000, nuevo: 800, post: [100, 200] }).fin, [100, 198]);
     });
 
+    test('otro pago con la misma fecha no es posterior y otro pago cancelado no cuenta en el plan', () => {
+        const pago = (id, importe, fecha, estado = 'pendiente') => ({ id, importe, fecha, estado });
+        const probar = (...otros) =>
+            planificarConciliacion({ importeOriginal: 300, pagoSugerido: 100, conPeriodicidad: true, pagoEditadoId: 1, previo: { importe: 100, estado: 'pendiente', fecha: '2026-03-01' }, pagos: [pago(1, 80, '2026-03-01'), ...otros] });
+        assert.deepEqual(probar(pago(2, 100, '2026-03-01'), pago(3, 100, '2026-04-01')).ajustes, [{ id: 3, fecha: '2026-04-01', anteriorC: 10000, nuevoC: 12000 }]);
+        const conCancelados = probar(pago(4, 500, '2026-02-01', 'cancelado'), pago(2, 100, '2026-04-01'), pago(3, 100, '2026-05-01'), pago(5, 500, '2026-06-01', 'cancelado'));
+        assert.deepEqual([conCancelados.huecoC, conCancelados.ajustes.map((x) => [x.id, x.nuevoC])], [2000, [[2, 11000], [3, 11000]]]);
+    });
+
     test('sin hueco no se toca ningún posterior, aunque el importe cambie', () => {
         assert.deepEqual(ver({ orig: 29000, nuevo: 9000 }).r.ajustes, []);
     });
