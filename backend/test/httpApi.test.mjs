@@ -3565,3 +3565,77 @@ describe('F-84: espacios no admitidos en los importes por HTTP', () => {
         }
     });
 });
+
+// F-85 (#362). Medido antes del cambio (2026-12-26): los cinco caminos respondían 500 (ER_TRUNCATED_WRONG_VALUE) y, con el
+// último pago en diciembre de 9999, tardaban unos 3 s, también al guardar sin nada que planificar.
+describe('F-85: un plan de pagos que pasa del año 9999', () => {
+    const MENSAJE = 'El plan tendría pagos posteriores al año 9999. Ajusta el importe, el pago sugerido o las fechas.';
+    const INICIO = '9999-11-15';
+    let cuenta;
+    const pedir = (metodo, ruta, cuerpo) => peticion(metodo, '/api/anticipos' + ruta, { token: banco.tokens.admin, cuerpo });
+    const cuerpo = (importe, extra = {}) => ({ concepto: 'http_f85_plan', importe_original: importe, pago_sugerido: 10, fecha_inicio: INICIO, estado: 'activo', cuenta_origen_id: cuenta, periodicidad: 'mensual', ...extra });
+    const fechas = async (id) => (await banco.db.query("SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS f FROM anticipos_pagos WHERE anticipo_id = ? ORDER BY fecha, id", [id]))[0].map((p) => p.f);
+    const fin = async (id) => (await banco.db.query("SELECT DATE_FORMAT(fecha_fin_prevista, '%Y-%m-%d') AS f FROM anticipos WHERE id = ?", [id]))[0][0].f;
+    const foto = async () => JSON.stringify([(await banco.db.query('SELECT * FROM anticipos ORDER BY id'))[0], (await banco.db.query('SELECT * FROM anticipos_pagos ORDER BY id'))[0]]);
+    /** Siembra por SQL un anticipo con pagos pendientes de 10 € en las fechas dadas, sin generar plan. */
+    const sembrar = async (importe, inicio, pagos) => {
+        const [a] = await banco.db.query("INSERT INTO anticipos (concepto, importe_original, pago_sugerido, fecha_inicio, estado, cuenta_origen_id, periodicidad, propietario_id) VALUES ('http_f85_plan', ?, 10, ?, 'activo', ?, 'mensual', ?)", [importe, inicio, cuenta, USUARIOS.admin.id]);
+        const ids = [];
+        for (const fecha of pagos) ids.push((await banco.db.query("INSERT INTO anticipos_pagos (anticipo_id, importe, fecha, tipo, estado, cuenta_destino_id) VALUES (?, 10, ?, 'regular', 'pendiente', ?)", [a.insertId, fecha, cuenta]))[0].insertId);
+        return { id: a.insertId, pagos: ids };
+    };
+    /** Los cinco caminos de generarPlanDePagos; `cabe` elige el plan que termina en 9999-12-15 o el que lo pasa. */
+    const CAMINOS = [
+        ['alta', async (cabe) => ({ id: null, lanzar: () => pedir('POST', '', cuerpo(cabe ? 20 : 30)) })],
+        ['edición', async (cabe) => {
+            const { id } = await sembrar(10, INICIO, [INICIO]);
+            return { id, lanzar: () => pedir('POST', '', { id, ...cuerpo(cabe ? 20 : 30) }) };
+        }],
+        ['pago extraordinario', async (cabe) => {
+            const { id } = await sembrar(cabe ? 20 : 30, INICIO, [INICIO]);
+            return { id, lanzar: () => pedir('POST', '/pagos', { anticipo_id: id, importe: 5, fecha: '9999-11-20', tipo: 'extraordinario', cuenta_destino_id: cuenta }) };
+        }],
+        ['recalcular', async (cabe) => {
+            const { id } = await sembrar(cabe ? 20 : 30, INICIO, []);
+            return { id, lanzar: () => pedir('POST', '/recalculate-payment-plan', { anticipoId: id }) };
+        }],
+        ['borrar con reparto', async (cabe) => {
+            const { id, pagos } = await sembrar(30, '9999-09-15', cabe ? ['9999-09-15', '9999-10-15', INICIO] : ['9999-10-15', INICIO, '9999-12-15']);
+            return { id, lanzar: () => pedir('DELETE', '/pagos/' + pagos[0] + '?redistribuir=true') };
+        }]
+    ];
+
+    before(async () => {
+        cuenta = (await datosDeRecibo()).cuenta_id;
+    });
+
+    after(async () => {
+        await banco.db.query("DELETE FROM anticipos WHERE concepto LIKE 'http\\_f85\\_%'");
+    });
+
+    for (const [camino, preparar] of CAMINOS) {
+        test(camino + ': 400 con el motivo y sin cambiar ninguna fila; si termina en 9999-12-15, se guarda', async () => {
+            const pasa = await preparar(false);
+            const antes = await foto();
+            const { resultado, lineas } = await conCapturaDeConsola(pasa.lanzar);
+            assert.deepEqual([resultado.estado, resultado.cuerpo], [400, { error: MENSAJE }]);
+            assert.equal(await foto(), antes, 'ninguna fila cambia');
+            assert.ok(lineas.includes('L enTransaccion - Transacción deshecha: ' + MENSAJE), 'la transacción se deshace');
+            assert.ok(lineas.includes('ERR Error en recalculatePaymentPlan: ' + MENSAJE), 'traza DC-09');
+
+            const cabe = await preparar(true);
+            const r = await cabe.lanzar();
+            assert.ok([200, 201].includes(r.estado), JSON.stringify(r));
+            const id = cabe.id ?? (await banco.db.query('SELECT MAX(id) AS id FROM anticipos'))[0][0].id;
+            assert.equal((await fechas(id)).at(-1), '9999-12-15');
+            assert.equal(await fin(id), '9999-12-15');
+        });
+    }
+
+    test('el 31-12-9999 es la última fecha válida y un anticipo ya cubierto en diciembre de 9999 se puede editar', async () => {
+        assert.equal((await pedir('POST', '', cuerpo(10, { fecha_inicio: '9999-12-31' }))).estado, 201);
+        const { id } = await sembrar(10, '9999-12-15', ['9999-12-15']);
+        assert.equal((await pedir('POST', '', { id, ...cuerpo(10, { fecha_inicio: '9999-12-15' }) })).estado, 201);
+        assert.deepEqual(await fechas(id), ['9999-12-15']);
+    });
+});

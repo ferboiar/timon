@@ -59,6 +59,8 @@ Las columnas `DATE` (`fecha_inicio`, `fecha_fin_prevista` y la `fecha` de cada p
 
 Al crear un anticipo, el propietario (`propietario_id`) se toma del usuario autenticado (`req.user.id`). El servidor guarda el `concepto` sin espacios sobrantes y en minúsculas, al crear y al editar (DC-31, F-44). El plan de pagos solo se genera si hay periodicidad y un pago sugerido mayor que 0. Si el plan superaría los 1.200 pagos (comprobación exacta en céntimos enteros: `porPlanificarC > 1200 * pagoSugeridoC`, DC-94/F-80; `2412,00 € / 2,01 €` con 1.200 cuotas exactas se acepta y `2412,01 € / 2,01 €` responde `400`), la petición falla con 400 y no se guarda nada: el anticipo y su plan se escriben en una sola transacción (F-27, DC-39).
 
+Tampoco puede tener pagos posteriores al `9999-12-31` (F-85, [#362](https://github.com/ferboiar/timon/issues/362), DC-96). En ese caso responde 400 «El plan tendría pagos posteriores al año 9999. Ajusta el importe, el pago sugerido o las fechas.» y no cambia nada. Vale para las cinco operaciones que generan cuotas: alta, edición, pago extraordinario, recálculo del plan y borrado de un pago con reparto. Antes respondían 500.
+
 ### Validación de texto (F-69, DC-91)
 
 `backend/src/utils/validacionAnticipos.mjs` valida `concepto` (obligatorio, tipo estricto, texto bien formado y ≤ 30 puntos de código Unicode sobre el valor normalizado DC-31) y las dos descripciones (`anticipos.descripcion` y `anticipos_pagos.descripcion`: opcionales, `undefined` y `null` conservan su semántica de edición, tipo estricto si se informan, bien formadas y ≤ 255 puntos de código sin transformar). La validación se hace en la ruta (`F-76`, más abajo) y se repite como primera instrucción dentro del `try` de `pushAdvance`, `pushPago` y `sustituirPago`, antes de `enTransaccion`: no abre conexión y en llamadas directas deja la traza `Error en pushAdvance:`, `Error en pushPago:` o `Error en sustituirPago:` con el mensaje (DC-09).
@@ -143,7 +145,7 @@ Desde `F-76` la fecha inválida precede también al `403` de propiedad y al `404
 
 ### Recalcular el plan (POST /api/anticipos/recalculate-payment-plan)
 
-Recibe `anticipoId` (obligatorio, 400 si falta). Si el pago sugerido no es válido o el plan superaría los 1.200 pagos, responde 400 con el motivo en `error`; si el anticipo no existe, 404 (DC-39).
+Recibe `anticipoId` (obligatorio, 400 si falta). Si el pago sugerido no es válido, el plan superaría los 1.200 pagos o pasaría del año 9999, responde 400 con el motivo en `error`; si el anticipo no existe, 404 (DC-39).
 
 ### Ejemplo de Cuerpo de Solicitud para POST /api/anticipos
 

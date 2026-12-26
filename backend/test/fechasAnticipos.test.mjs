@@ -125,3 +125,35 @@ describe('fecha propuesta manual de Anticipos (F-40)', () => {
         assert.equal(isoLocal(sumarMesAnclado(new Date(2026, 1, 28), 31, mesesDePeriodicidad('mensual'))), '2026-03-31');
     });
 });
+
+describe('F-85: siguienteFechaAnclada cerca del año 9999', () => {
+    test('devuelve la primera fecha posterior aunque pase de 9999, sin recorrer miles de años', () => {
+        // Comparaba textos: '10000-01-15' <= '9999-12-15' es cierto y el bucle llegaba a 99990-01-15 (unos 2 s)
+        assert.equal(siguienteFechaAnclada('9999-12-15', '9999-12-15', 1), '10000-01-15');
+        assert.equal(siguienteFechaAnclada('9999-12-15', '9999-09-15', 1), '10000-01-15');
+        assert.equal(siguienteFechaAnclada('9999-11-15', '9999-11-15', 1), '9999-12-15');
+        assert.equal(siguienteFechaAnclada('9999-12-15', '9999-01-31', 1), '9999-12-31');
+        assert.equal(Number(siguienteFechaAnclada('9999-12-31', '9999-01-31', 12).split('-')[0]) > 9999, true);
+    });
+
+    test('en fechas normales coincide con la copia literal del bucle anterior', () => {
+        // Copia literal de la función en ecdfa28: no la actualices
+        const anterior = (ultima, inicio, meses) => {
+            const [anioUltima, mesUltima] = ultima.split('-').map(Number);
+            const [anioInicio, mesInicio] = inicio.split('-').map(Number);
+            const mesesEntre = (anioUltima - anioInicio) * 12 + (mesUltima - mesInicio);
+            let k = Math.max(0, Math.ceil(mesesEntre / meses));
+            while (fechaAnclada(inicio, k, meses) <= ultima) k++;
+            return fechaAnclada(inicio, k, meses);
+        };
+        let casos = 0;
+        for (const inicio of ['2026-01-31', '2026-06-15', '2028-02-29', '2024-12-30', '2026-02-01']) for (const meses of [1, 2, 3, 12]) {
+            for (let dia = Date.UTC(2023, 0, 1); dia < Date.UTC(2034, 0, 1); dia += 86400000) {
+                const ultima = new Date(dia).toISOString().slice(0, 10);
+                assert.equal(siguienteFechaAnclada(ultima, inicio, meses), anterior(ultima, inicio, meses), [ultima, inicio, meses].join(' '));
+                casos += 1;
+            }
+        }
+        assert.ok(casos > 80000);
+    });
+});

@@ -21,6 +21,7 @@ import { fechaISO, siguienteFechaAnclada, sumarMesesAnclado } from '../utils/fec
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
 import { normalizarConceptoAnticipo, validarAnticipo, validarPago, validarPeriodicidadAnticipo, validarSustitucionPago } from '../utils/validacionAnticipos.mjs';
+import { esFechaCalendarioISO } from '../utils/validacionFechaDecimal.mjs';
 import {
     aCentimos,
     calcularAjustesTrasBorrado,
@@ -251,6 +252,10 @@ async function generarPlanDePagos(connection, anticipoId) {
         }
         let ultimaFechaPago = null;
         for (const importePago of cuotas) {
+            // F-85, DC-96: único punto que crea cuotas; quien llama deshace la transacción entera
+            if (!esFechaCalendarioISO(fechaPagoISO)) {
+                throw errorHttp(400, 'El plan tendría pagos posteriores al año 9999. Ajusta el importe, el pago sugerido o las fechas.');
+            }
             await connection.execute('INSERT INTO anticipos_pagos (anticipo_id, importe, fecha, tipo, estado, cuenta_destino_id) VALUES (?, ?, ?, ?, ?, ?)', [
                 anticipoId,
                 importePago,
