@@ -43,7 +43,7 @@ El botón Guardar exige concepto, cuenta, fecha inicial e importes válidos; pag
 
 `isPagoFormValid` comprueba fecha y tipo; Guardar exige además cuenta destino, pero no valida importe positivo en ese computed. El botón Recalcular pagos solo se deshabilita si faltan sugerido positivo o periodicidad.
 
-La sustitución excluye el pago antiguo del cálculo de pendientes y llama a `AdvService.replacePago`: el servidor crea el pago nuevo y borra el antiguo en una sola transacción (F-25, F-27, DC-39). Los borrados usan `DELETE …/pagos/:id?redistribuir=…` a través de `AdvService.handlePaymentDeletion`. Al editar no se aplica el límite del importe pendiente que se aplica a las altas. El aviso del diálogo depende del caso (DC-40): al editar un pago pendiente anuncia que el resto de pagos pendientes se recalculará; con un pago pagado anuncia que se recalculará en proporción si el plan cuadra (`planCuadrado`, comparación exacta en céntimos enteros con la misma función local `aCentimos` entre la suma de pendientes y el importe pendiente, DC-94/F-80) y, si no cuadra, que no se recalculará y que hay que ajustarlos a mano o completar el plan. El desplegable de estado no permite cancelar un pago que estaba pagado.
+La sustitución excluye el pago antiguo del cálculo de pendientes y llama a `AdvService.replacePago`: el servidor crea el pago nuevo y borra el antiguo en una sola transacción (F-25, F-27, DC-39). Los borrados usan `DELETE …/pagos/:id?redistribuir=…` a través de `AdvService.handlePaymentDeletion`. Al editar no se aplica el límite del importe pendiente que se aplica a las altas. Si el importe supera lo que queda por pagar, el servidor responde 400 con el máximo (F-82, DC-98). Al cambiar el importe de un pago pendiente o pagado, el diálogo avisa de que el plan se ajustará y pueden cambiar, crearse o eliminarse pagos pendientes. El desplegable de estado no permite cancelar un pago que estaba pagado.
 
 ## Tabla, expansión y exportación
 
@@ -69,7 +69,7 @@ Los pies de diálogo usan «Cancelar»/«Guardar» y «No»/«Sí», el título 
 
 ## Fallos y límites documentados, no corregidos aquí
 
-- F-14 / DC-38: el importe pendiente se deriva y es coherente; al editar un pago pagado los pagos pendientes se recalculan solo si el plan cuadraba (DC-40); del paso c siguen pendientes el modo automático o manual por anticipo y la vista previa. No se debe prometer conciliación automática del plan pendiente.
+- F-14 / DC-38: el importe pendiente se deriva y es coherente; al cambiar el importe de un pago, o cancelarlo, el servidor concilia el plan (DC-98); el diálogo avisa de que pueden cambiar, crearse o eliminarse pagos, pero todavía no muestra el resumen que devuelve el servidor (F-82, parte 2); del paso c siguen pendientes el modo automático o manual por anticipo y la vista previa. No se debe prometer conciliación automática del plan pendiente.
 - F-16: las fechas del formulario se mutan antes de confirmar el éxito, y un reintento tras fallo puede fallar por tipo.
 - F-27 (resuelto en el servidor, DC-39): las operaciones compuestas del backend son transaccionales y la sustitución es una sola petición.
 - F-28: los avisos de guardar y borrar anticipos y pagos, generar el plan y recalcular muestran el mensaje del servidor con `getApiErrorMessage` (DC-39); el resto siguen usando `error.message`.

@@ -3639,3 +3639,198 @@ describe('F-85: un plan de pagos que pasa del año 9999', () => {
         assert.deepEqual(await fechas(id), ['9999-12-15']);
     });
 });
+
+// F-82 (#356), DC-98. Medido antes del cambio (2026-12-26): todas estas ediciones respondían 201 y muchas dejaban el plan
+// descuadrado; fecha_fin_prevista nunca cambiaba.
+describe('F-82: el plan se concilia al editar o cancelar un pago', () => {
+    let cuenta;
+    const SUPERA = (max) => 'El importe supera lo que queda por pagar. El máximo es ' + max + ' €. Si el importe es correcto, sube antes el importe del anticipo.';
+    const fechaN = (i) => new Date(Date.UTC(2027, i, 3)).toISOString().slice(0, 10);
+    const pedir = (metodo, ruta, cuerpo) => peticion(metodo, '/api/anticipos' + ruta, { token: banco.tokens.admin, cuerpo });
+    /** Siembra por SQL un anticipo; cada pago es [importe, estado, fecha], mensual desde 2027-01-03. */
+    const sembrar = async ({ orig, sug = 100, per = 'mensual', inicio = '2027-01-03', pagos }) => {
+        const [a] = await banco.db.query("INSERT INTO anticipos (concepto, importe_original, pago_sugerido, fecha_inicio, fecha_fin_prevista, estado, cuenta_origen_id, periodicidad, propietario_id) VALUES ('http_f82_plan', ?, ?, ?, '2030-01-01', 'activo', ?, ?, ?)", [orig, sug, inicio, cuenta, per, USUARIOS.admin.id]);
+        const valores = pagos.map(([importe, estado = 'pendiente', fecha], i) => [a.insertId, importe, fecha ?? fechaN(i), 'regular', estado, cuenta, USUARIOS.admin.id]);
+        await banco.db.query('INSERT INTO anticipos_pagos (anticipo_id, importe, fecha, tipo, estado, cuenta_destino_id, modificado_por) VALUES ?', [valores]);
+        return { id: a.insertId, pagos: await leer(a.insertId) };
+    };
+    const leer = async (id) => (await banco.db.query("SELECT id, importe, DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, estado, modificado_por FROM anticipos_pagos WHERE anticipo_id = ? ORDER BY fecha, id", [id]))[0];
+    const fin = async (id) => (await banco.db.query("SELECT DATE_FORMAT(fecha_fin_prevista, '%Y-%m-%d') AS f FROM anticipos WHERE id = ?", [id]))[0][0].f;
+    const foto = async (id) => JSON.stringify([(await banco.db.query('SELECT * FROM anticipos WHERE id = ?', [id]))[0], (await banco.db.query('SELECT * FROM anticipos_pagos WHERE anticipo_id = ? ORDER BY id', [id]))[0]]);
+    const cuerpo = (a, n, cambios) => ({ id: a.pagos[n].id, anticipo_id: a.id, importe: Number(a.pagos[n].importe), fecha: a.pagos[n].fecha, tipo: 'regular', estado: a.pagos[n].estado, cuenta_destino_id: cuenta, ...cambios });
+    const editar = async (a, n, cambios) => {
+        const r = await pedir('POST', '/pagos', cuerpo(a, n, cambios));
+        return { ...r, plan: r.cuerpo?.plan, filas: await leer(a.id) };
+    };
+    /** Importes en orden de fecha; P = pagado, C = cancelado. */
+    const ver = (filas) => filas.map((p) => Number(p.importe) + { pendiente: '', pagado: 'P', cancelado: 'C' }[p.estado]).join(' ');
+    const hueco = async (id) => {
+        const [[a]] = await banco.db.query("SELECT ROUND(a.importe_original - COALESCE(SUM(IF(p.estado <> 'cancelado', p.importe, 0)), 0), 2) AS h FROM anticipos a LEFT JOIN anticipos_pagos p ON p.anticipo_id = a.id WHERE a.id = ? GROUP BY a.id", [id]);
+        return Number(a.h);
+    };
+    const TRES = [[100], [100], [100]];
+    const NUEVE = Array.from({ length: 9 }, () => [100]);
+    const A32 = { orig: 950, pagos: [[66, 'pagado'], ...NUEVE] };
+    const A33 = { orig: 1000, pagos: [[150, 'pagado'], ...NUEVE] };
+
+    before(async () => {
+        cuenta = (await datosDeRecibo()).cuenta_id;
+    });
+    after(async () => {
+        await banco.db.query("DELETE FROM anticipos WHERE concepto LIKE 'http\\_f82\\_%'");
+    });
+
+    for (const [nombre, datos, n, cambios, pagos, { creados = 0, modificados = 0, eliminados = 0, finPrevista }] of [
+        ['reparto normal', { orig: 300, pagos: TRES }, 0, { importe: 10 }, '10 145 145', { modificados: 2, finPrevista: '2027-03-03' }],
+        ['un posterior que pasaría de 1,5: cuota nueva', { orig: 300, pagos: [[100], [100, 'pagado'], [100]] }, 0, { importe: 10 }, '10 100P 100 90', { creados: 1, finPrevista: '2027-04-03' }],
+        ['sin posteriores: cuota nueva', { orig: 300, pagos: TRES }, 2, { importe: 50 }, '100 100 50 50', { creados: 1, finPrevista: '2027-04-03' }],
+        ['pagado con menos importe', { orig: 100, pagos: [[100]] }, 0, { importe: 60, estado: 'pagado' }, '60P 40', { creados: 1, finPrevista: '2027-02-03' }],
+        ['sobra: se eliminan las cuotas a cero', { orig: 300, pagos: TRES }, 0, { importe: 300 }, '300', { eliminados: 2, finPrevista: '2027-01-03' }],
+        ['sobra: se recorta y se elimina', { orig: 22, sug: 10, pagos: [[10], [10], [2]] }, 0, { importe: 16 }, '16 6', { modificados: 1, eliminados: 1, finPrevista: '2027-02-03' }],
+        ['cancelar un pago intermedio', { orig: 300, pagos: TRES }, 0, { estado: 'cancelado' }, '100C 150 150', { modificados: 2, finPrevista: '2027-03-03' }],
+        ['cancelar el último', { orig: 300, pagos: TRES }, 2, { estado: 'cancelado' }, '100 100 100C 100', { creados: 1, finPrevista: '2027-04-03' }],
+        ['volver de cancelado', { orig: 300, pagos: [[100, 'cancelado'], [150], [150]] }, 0, { estado: 'pendiente' }, '100 100 100', { modificados: 2, finPrevista: '2027-03-03' }],
+        ['falta importe de antes', { orig: 400, pagos: TRES }, 0, { importe: 90 }, '90 100 100 100 10', { creados: 2, finPrevista: '2027-05-03' }],
+        ['resto menor de 1 € unido', { orig: 300.5, pagos: TRES }, 2, { importe: 50, estado: 'pagado' }, '100 100 50P 50.5', { creados: 1, finPrevista: '2027-04-03' }],
+        ['anticipo 32: pagado de 66 a 100', A32, 0, { importe: 100 }, '100P 96 96 96 96 96 96 96 97 81', { modificados: 9, finPrevista: '2027-10-03' }],
+        ['anticipo 33: pagado de 150 a 200', A33, 0, { importe: 200 }, '200P 94 94 94 94 94 95 95 95 45', { modificados: 9, finPrevista: '2027-10-03' }],
+        ['anticipo 32: último a 84', A32, 9, { importe: 84 }, '66P 100 100 100 100 100 100 100 100 84', { finPrevista: '2027-10-03' }],
+        ['anticipo 33: último a 50', A33, 9, { importe: 50 }, '150P 100 100 100 100 100 100 100 100 50', { finPrevista: '2027-10-03' }],
+        ['anticipo 32: último a 50', A32, 9, { importe: 50 }, '66P 100 100 100 100 100 100 100 100 50 34', { creados: 1, finPrevista: '2027-11-03' }]
+    ]) {
+        test(nombre + ': concilia y la respuesta resume los cambios', async () => {
+            const a = await sembrar(datos);
+            const r = await editar(a, n, cambios);
+            assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+            assert.equal(ver(r.filas), pagos);
+            assert.equal(await hueco(a.id), 0);
+            assert.deepEqual([r.plan.conciliado, r.plan.sinPlanificar, r.plan.sobrante], [true, 0, 0]);
+            assert.deepEqual([r.plan.creados.length, r.plan.modificados.length, r.plan.eliminados.length], [creados, modificados, eliminados]);
+            assert.deepEqual([await fin(a.id), r.plan.fechaFinPrevista], [finPrevista, finPrevista]);
+
+            // El resumen coincide con lo que ha cambiado en la base
+            const antes = new Map(a.pagos.map((p) => [p.id, p]));
+            const despues = new Map(r.filas.map((p) => [p.id, p]));
+            const importe = (p) => Number(p.importe);
+            assert.deepEqual(r.plan.creados, r.filas.filter((p) => !antes.has(p.id)).map((p) => ({ id: p.id, fecha: p.fecha, importe: importe(p) })));
+            assert.deepEqual(r.plan.eliminados, a.pagos.filter((p) => !despues.has(p.id)).map((p) => ({ id: p.id, fecha: p.fecha, importe: importe(p) })));
+            assert.deepEqual(
+                r.plan.modificados,
+                a.pagos.filter((p) => p.id !== a.pagos[n].id && despues.has(p.id) && importe(despues.get(p.id)) !== importe(p)).map((p) => ({ id: p.id, fecha: p.fecha, importeAnterior: importe(p), importe: importe(despues.get(p.id)) }))
+            );
+            for (const p of [...r.plan.creados, ...r.plan.modificados]) assert.equal(despues.get(p.id).modificado_por, null, 'DC-74: autoría derivada');
+        });
+    }
+
+    test('rechazos: 400 con el motivo, ninguna fila cambia y la transacción se deshace', async () => {
+        const muchos = Array.from({ length: 1200 }, () => [10]);
+        const casos = [
+            ['pendiente que supera', { orig: 300, pagos: TRES }, 0, { importe: 300.01 }, SUPERA('300,00')],
+            ['pagado que supera', { orig: 100, pagos: [[100]] }, 0, { importe: 130, estado: 'pagado' }, SUPERA('100,00')],
+            ['anticipo 32, último a 90', A32, 9, { importe: 90 }, SUPERA('84,00')],
+            ['anticipo 33, último a 90', A33, 9, { importe: 90 }, SUPERA('50,00')],
+            ['volver de cancelado sin sitio', { orig: 100, pagos: [[100], [50, 'cancelado']] }, 1, { estado: 'pendiente' }, 'No queda importe por pagar. Sube antes el importe del anticipo.'],
+            ['año 9999', { orig: 300, inicio: '9999-10-03', pagos: [[100, 'pendiente', '9999-10-03'], [100, 'pendiente', '9999-11-03'], [100, 'pendiente', '9999-12-03']] }, 2, { importe: 50 }, 'El plan tendría pagos posteriores al año 9999. Ajusta el importe, el pago sugerido o las fechas.'],
+            ['más de 1200 pagos en total', { orig: 12000, sug: 10, pagos: muchos }, 1199, { importe: 5 }, 'El anticipo tendría más de 1200 pagos. Ajusta el importe o el pago sugerido.']
+        ];
+        for (const [nombre, datos, n, cambios, mensaje] of casos) {
+            const a = await sembrar(datos);
+            const antes = await foto(a.id);
+            const { resultado, lineas } = await conCapturaDeConsola(() => pedir('POST', '/pagos', cuerpo(a, n, cambios)));
+            assert.deepEqual([resultado.estado, resultado.cuerpo], [400, { error: mensaje }], nombre);
+            assert.equal(await foto(a.id), antes, nombre + ': ninguna fila cambia');
+            assert.ok(lineas.includes('L enTransaccion - Transacción deshecha: ' + mensaje), nombre);
+        }
+    });
+
+    test('tope de 1200, límite exacto: el total de pagos al conciliar; solo las cuotas nuevas al planificar', async () => {
+        const total = await sembrar({ orig: 11990, sug: 10, pagos: Array.from({ length: 1199 }, () => [10]) });
+        const r = await editar(total, 1198, { importe: 5 });
+        assert.deepEqual([r.estado, r.filas.length, r.plan.creados.length], [201, 1200, 1]);
+
+        const nuevas = await sembrar({ orig: 12010, sug: 10, pagos: [[10]] });
+        assert.equal((await pedir('POST', '/recalculate-payment-plan', { anticipoId: nuevas.id })).estado, 200);
+        assert.equal((await leer(nuevas.id)).length, 1201, 'planificar cuenta solo las 1200 nuevas');
+    });
+
+    test('lo que no dispara la conciliación no toca otros pagos ni la fecha fin, aunque el plan no cuadre (D1)', async () => {
+        const [[otra]] = await banco.db.query('SELECT MAX(id) AS id FROM cuentas');
+        for (const [nombre, n, cambios] of [
+            ['descripción', 0, { descripcion: 'x' }],
+            ['fecha', 0, { fecha: '2027-01-20' }],
+            ['tipo', 0, { tipo: 'extraordinario' }],
+            ['cuenta', 0, { cuenta_destino_id: otra.id }],
+            ['pendiente a pagado', 0, { estado: 'pagado' }],
+            ['pagado a pendiente', 1, { estado: 'pendiente' }],
+            ['importe de un cancelado', 2, { importe: 900 }]
+        ]) {
+            const a = await sembrar({ orig: 700, pagos: [[100], [100, 'pagado'], [100, 'cancelado'], [100]] });
+            const resto = (filas) => JSON.stringify(filas.filter((p) => p.id !== a.pagos[n].id));
+            const r = await editar(a, n, cambios);
+            assert.deepEqual([r.estado, r.plan], [201, null], nombre + JSON.stringify(r.cuerpo));
+            assert.equal(resto(r.filas), resto(a.pagos), nombre);
+            assert.equal(await fin(a.id), '2030-01-01', nombre);
+        }
+    });
+
+    test('sin sugerido o sin periodicidad no crea cuotas y declara lo que queda sin planificar (D6)', async () => {
+        for (const [datos, n, cambios, pagos, sinPlanificar] of [
+            [{ orig: 300, per: null, pagos: TRES }, 2, { importe: 50 }, '100 100 50', 50],
+            [{ orig: 200, per: null, pagos: [[100], [100]] }, 0, { importe: 10 }, '10 150', 40],
+            [{ orig: 300, sug: 0, pagos: TRES }, 2, { importe: 50 }, '100 100 50', 50],
+            [{ orig: 200, sug: null, pagos: [[100], [100]] }, 0, { importe: 10 }, '10 190', 0]
+        ]) {
+            const a = await sembrar(datos);
+            const r = await editar(a, n, cambios);
+            assert.equal(r.estado, 201, JSON.stringify(r.cuerpo));
+            assert.equal(ver(r.filas), pagos);
+            assert.deepEqual([r.plan.conciliado, r.plan.sinPlanificar, r.plan.creados], [sinPlanificar === 0, sinPlanificar, []]);
+            assert.equal(await hueco(a.id), sinPlanificar);
+        }
+    });
+
+    test('cancelar cuando los demás pagos superan el principal se guarda y declara el sobrante (N1)', async () => {
+        const a = await sembrar({ orig: 100, pagos: [[120, 'pagado'], [50], [30]] });
+        const r = await editar(a, 1, { estado: 'cancelado' });
+        assert.deepEqual([r.estado, ver(r.filas)], [201, '120P 50C']);
+        assert.deepEqual([r.plan.conciliado, r.plan.sobrante, r.plan.eliminados.length], [false, 20, 1]);
+        assert.equal(await fin(a.id), '2027-01-03');
+    });
+
+    test('fecha_fin_prevista es la del último pago no cancelado; si no queda ninguno, no se toca (D10)', async () => {
+        const varios = await sembrar({ orig: 300, sug: null, pagos: TRES });
+        await editar(varios, 2, { estado: 'cancelado' });
+        assert.equal(await fin(varios.id), '2027-02-03');
+        const solo = await sembrar({ orig: 100, sug: null, pagos: [[100]] });
+        const r = await editar(solo, 0, { estado: 'cancelado' });
+        assert.deepEqual([await fin(solo.id), r.plan.fechaFinPrevista, r.plan.sinPlanificar], ['2030-01-01', '2030-01-01', 100]);
+    });
+
+    test('dos ediciones simultáneas del mismo anticipo dejan el plan conciliado', async () => {
+        for (const [n, m] of [[0, 1], [0, 0], [5, 0]]) for (let i = 0; i < 4; i += 1) {
+            const a = await sembrar({ orig: 600, pagos: NUEVE.slice(0, 6) });
+            const [x, y] = await Promise.all([pedir('POST', '/pagos', cuerpo(a, n, { importe: 80 })), pedir('POST', '/pagos', cuerpo(a, m, { importe: 130 }))]);
+            for (const r of [x, y]) assert.ok(r.estado === 201 || /^El importe supera/.test(r.cuerpo?.error), JSON.stringify(r));
+            assert.ok(x.estado === 201 || y.estado === 201);
+            assert.equal(await hueco(a.id), 0, [n, m, x.estado, y.estado].join(' '));
+        }
+    });
+
+    test('el borrado, la sustitución y el alta de un pago no concilian: igual que antes de F-82', async () => {
+        const borrar = await sembrar({ orig: 300, pagos: TRES });
+        assert.equal((await pedir('DELETE', '/pagos/' + borrar.pagos[0].id)).estado, 200);
+        assert.deepEqual([ver(await leer(borrar.id)), await fin(borrar.id)], ['100 100', '2030-01-01']);
+
+        const reparto = await sembrar({ orig: 300.01, pagos: [[100], [80], [100]] });
+        assert.equal((await pedir('DELETE', '/pagos/' + reparto.pagos[0].id + '?redistribuir=true')).estado, 200);
+        assert.equal(ver(await leer(reparto.id)), '100 100 100 0.01', 'DC-12 no une restos');
+
+        const sustituir = await sembrar({ orig: 300, pagos: TRES });
+        assert.equal((await pedir('POST', '/pagos/' + sustituir.pagos[2].id + '/sustituir', cuerpo(sustituir, 2, { importe: 250 }))).estado, 201);
+        assert.equal(ver(await leer(sustituir.id)), '100 100 250');
+
+        const alta = await sembrar({ orig: 300, pagos: TRES });
+        const r = await pedir('POST', '/pagos', cuerpo(alta, 0, { id: undefined, importe: 500, fecha: '2027-04-03' }));
+        assert.deepEqual([r.estado, r.cuerpo.plan, ver(await leer(alta.id))], [201, null, '100 100 100 500']);
+    });
+});

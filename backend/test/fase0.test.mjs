@@ -1089,7 +1089,7 @@ describe('F-27, DC-39: transacciones, borrado y sustitución de pagos en anticip
     });
 });
 
-describe('DC-40: editar un pago pagado recalcula los pagos pendientes si el plan cuadraba', () => {
+describe('DC-98 (antes DC-40): editar un pago pagado concilia los pagos pendientes', () => {
     const crearConPlan = async (concepto) => {
         await pushAdvance(undefined, concepto, 1000, 100, '2026-11-03', null, null, 'activo', 1, 'mensual', 2);
         const [[a]] = await db.query('SELECT id FROM anticipos WHERE concepto = ?', [concepto]);
@@ -1125,7 +1125,7 @@ describe('DC-40: editar un pago pagado recalcula los pagos pendientes si el plan
         assert.equal(await sumaPendientes(anticipo), 850);
     });
 
-    test('si el plan no cuadraba antes de la edición, editar un pagado no toca los pendientes', async () => {
+    test('si el plan no cuadraba, cambiar el importe de un pagado lo concilia; pasar a pagado sin cambiarlo, no', async () => {
         const { anticipo, primero } = await crearConPlan('zz-c40 descuadrado');
         await db.query('DELETE FROM anticipos_pagos WHERE anticipo_id = ? ORDER BY fecha DESC LIMIT 3', [anticipo]);
         await editar(primero, anticipo, 100, 'pagado');
@@ -1133,7 +1133,7 @@ describe('DC-40: editar un pago pagado recalcula los pagos pendientes si el plan
         assert.equal(await sumaPendientes(anticipo), 600);
         await editar(primero, anticipo, 150, 'pagado');
         assert.equal(await pendienteDe(anticipo), 850);
-        assert.equal(await sumaPendientes(anticipo), 600);
+        assert.equal(await sumaPendientes(anticipo), 850);
     });
 });
 

@@ -249,14 +249,6 @@ const isImporteModificado = computed(() => {
 const pagos = ref({});
 // DC-94, F-81: los importes se suman y comparan en céntimos enteros; en euros, 0.30 - 0.10 < 0.20
 const aCentimos = (importe) => Math.round(Number(importe || 0) * 100);
-// DC-40: el plan cuadra si la suma de los pagos pendientes es igual al importe pendiente del anticipo. Solo entonces el servidor
-// recalcula los pagos pendientes al cambiar el importe de un pago pagado; el aviso del diálogo usa el mismo criterio
-const planCuadrado = computed(() => {
-    const anticipo = advances.value.find((a) => a.id === pago.value.anticipo_id);
-    if (!anticipo) return false;
-    const sumaPendientesCentimos = (pagos.value[pago.value.anticipo_id] || []).filter((p) => p.estado === 'pendiente').reduce((total, p) => total + aCentimos(p.importe), 0);
-    return sumaPendientesCentimos === aCentimos(anticipo.pendiente);
-});
 
 const fetchPagos = async (anticipoId) => {
     try {
@@ -949,13 +941,11 @@ async function handleCreatePaymentPlan() {
             </div>
             <template #footer>
                 <div class="w-full">
-                    <p v-if="isImporteModificado && pago.estado === 'pendiente'" class="text-red-500 mb-2 font-bold text-sm">¡Atención! Al modificar el importe del pago, el resto de pagos pendientes será recalculado en función del nuevo valor.</p>
-                    <p v-if="isImporteModificado && pago.estado === 'pagado' && planCuadrado" class="text-red-500 mb-2 font-bold text-sm">
-                        ¡Atención! Este pago está pagado: al cambiar su importe cambia el saldo pendiente del anticipo y el resto de pagos pendientes se recalculará en proporción para que el total siga cuadrando.
+                    <p v-if="isImporteModificado && pago.estado === 'pendiente'" class="text-red-500 mb-2 font-bold text-sm">
+                        ¡Atención! Al modificar el importe del pago, el plan se ajustará para que siga cuadrando. Pueden cambiar, crearse o eliminarse pagos pendientes.
                     </p>
-                    <p v-if="isImporteModificado && pago.estado === 'pagado' && !planCuadrado" class="text-red-500 mb-2 font-bold text-sm">
-                        ¡Atención! Este pago está pagado: al cambiar su importe cambia el saldo pendiente del anticipo, pero los pagos pendientes no se recalcularán porque el plan no cuadra con el saldo pendiente. Ajústalos a mano o usa «Añadir o
-                        completar el plan de pagos».
+                    <p v-if="isImporteModificado && pago.estado === 'pagado'" class="text-red-500 mb-2 font-bold text-sm">
+                        ¡Atención! Este pago está pagado: al cambiar su importe cambia el saldo pendiente del anticipo y el plan se ajustará para que siga cuadrando. Pueden cambiar, crearse o eliminarse pagos pendientes.
                     </p>
                     <div class="flex justify-end">
                         <Button label="Cancelar" icon="pi pi-times" text @click="advancePagoDialog = false" />
