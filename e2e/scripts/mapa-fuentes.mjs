@@ -89,6 +89,7 @@ export const MAPA_FUENTES = {
     ],
     'tests/recibosBorrado.spec.mjs': [
         'src/views/pages/ListBills.vue',
+        'src/views/pages/borradoRecibos.js',
         'src/components/ImporteInput.vue',
         'src/utils/importeFormato.js',
         'src/service/BillService.js',

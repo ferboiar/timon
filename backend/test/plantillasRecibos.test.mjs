@@ -32,6 +32,7 @@ test('F-30: la tabla de bimestrales conserva la suya', () => {
 });
 
 test('F-31: el diálogo de borrado muestra el concepto del recibo', () => {
-    assert.equal(plantilla.includes('{{ bill.concepto }}'), true, 'el diálogo no muestra bill.concepto');
+    // El texto, con el concepto, lo compone borradoRecibos.js (U-38; borradoRecibos.test.mjs)
+    assert.equal(plantilla.includes('{{ borrado.pregunta }}'), true, 'el diálogo no muestra la pregunta de borrado');
     assert.equal(plantilla.includes('bill.name'), false, 'queda bill.name, que no existe en los datos');
 });

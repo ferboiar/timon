@@ -9,6 +9,7 @@ import { anioEnCurso, cargarZonaHoraria, fechaDeCalendario, hoyEnZona } from '@/
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
 import { formatearImporte } from '@/utils/importeFormato';
+import { anioDe, avisoPagados, motivoNoBorrable, preguntaBorrado, resumenMultiple, situacionDelRecibo } from './borradoRecibos';
 import { FilterMatchMode } from '@primevue/core/api';
 import { useToast } from 'primevue/usetoast';
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue';
@@ -785,24 +786,75 @@ function editBill(prod, openFCDialog = false) {
     }
 }
 
-function confirmDeleteBill(prod) {
-    bill.value = prod;
-    deleteBillDialog.value = true;
+// U-38: lo que se va a borrar; con `fecha` es un cargo y, sin ella, el recibo entero
+const borrado = ref(null);
+const avisoSeleccion = ref('');
+
+/** Pregunta antes de borrar. El recibo entero se consulta primero: en pantalla pueden faltar cargos (los de otro estado o año). */
+async function confirmDeleteBill(prod, { inactivo = false } = {}) {
+    const { concepto } = prod;
+
+    if (prod.fecha && !inactivo) {
+        borrado.value = { id: prod.id, periodicidad: prod.periodicidad, fecha: prod.fecha, pregunta: preguntaBorrado({ concepto, fecha: prod.fecha }), aviso: prod.estado === 'cargado' ? avisoPagados([prod.fecha]) : '' };
+        deleteBillDialog.value = true;
+        return;
+    }
+
+    try {
+        const situacion = situacionDelRecibo(await BillService.getBills(), prod.id);
+        const anio = anioDe({ ...prod, fecha: prod.fecha ?? prod.bills?.[0]?.fecha });
+
+        if (!situacion) {
+            toast.add({ severity: 'error', summary: 'Error', detail: `El recibo «${concepto}» ya no existe.`, life: 5000 });
+            await recargarTrasBorrar();
+            return;
+        }
+
+        const motivo = inactivo ? motivoNoBorrable(situacion, { concepto, anio }, permitirEditarPagados.value) : null;
+
+        if (motivo) {
+            toast.add({ severity: 'warn', summary: 'Aviso', detail: motivo, life: 8000 });
+            return;
+        }
+
+        borrado.value = {
+            id: prod.id,
+            periodicidad: prod.periodicidad,
+            pregunta: preguntaBorrado({ concepto, anio, total: situacion.total }),
+            aviso: permitirEditarPagados.value ? avisoPagados(situacion.pagados) : ''
+        };
+        deleteBillDialog.value = true;
+    } catch (error) {
+        toast.add({ severity: 'error', summary: 'Error', detail: `No se ha podido comprobar el recibo, así que no se borra: ${getApiErrorMessage(error)}`, life: 5000 });
+        console.error('confirmDeleteBill(). Error:', error);
+    }
+}
+
+/** U-39: recarga todo, también «Inactivos», y quita de la selección lo que ya no está. */
+async function recargarTrasBorrar() {
+    await reloadBills();
+    updateBills('inactivo');
+
+    const cargos = new Set(annualBills.value.map((b) => b.fc_id));
+    const recibos = new Set([...quarterlyBills.value, ...bimonthlyBills.value, ...monthlyBills.value].map((b) => b.id));
+
+    selectedAnualBills.value = selectedAnualBills.value?.filter((b) => cargos.has(b.fc_id));
+    for (const seleccion of [selectedQuarterlyBills, selectedBimonthlyBills, selectedMonthlyBills]) seleccion.value = seleccion.value?.filter((b) => recibos.has(b.id));
 }
 
 async function deleteBill() {
+    const { id, fecha, periodicidad } = borrado.value;
+
     try {
-        const periodicidad = bill.value.periodicidad;
-        await BillService.deleteBill(bill.value.id, bill.value.fecha, bill.value.periodicidad, permitirEditarPagados.value);
-        updateBills(periodicidad);
-        updateBills('inactivo');
+        await BillService.deleteBill(id, fecha, periodicidad, permitirEditarPagados.value);
         deleteBillDialog.value = false;
-        bill.value = {};
-        toast.add({ severity: 'success', summary: 'Éxito', detail: 'Recibo eliminado', life: 3000 });
+        toast.add({ severity: 'success', summary: 'Éxito', detail: fecha ? 'Cargo eliminado' : 'Recibo eliminado', life: 3000 });
     } catch (error) {
-        toast.add({ severity: 'error', summary: 'Error', detail: `Error al eliminar el recibo: ${getApiErrorMessage(error)}`, life: 5000 });
+        toast.add({ severity: 'error', summary: 'Error', detail: `Error al eliminar el ${fecha ? 'cargo' : 'recibo'}: ${getApiErrorMessage(error)}`, life: 5000 });
         console.error('deleteBill(). Error al eliminar el recibo: ', error.response?.data || error.message);
     }
+
+    await recargarTrasBorrar();
 }
 
 // F-19: exportación con escape CSV y neutralización de fórmulas (src/utils/csv.js)
@@ -851,40 +903,53 @@ function exportCSV(periodicity) {
     }
 }
 
-function confirmDeleteSelected() {
+const seleccionadas = () => [selectedAnualBills, selectedQuarterlyBills, selectedBimonthlyBills, selectedMonthlyBills].flatMap((s) => s.value || []);
+
+async function confirmDeleteSelected() {
+    avisoSeleccion.value = '';
+
+    // Con el interruptor de DC-21 el servidor no protege los pagados: se avisa de los que se perderían
+    if (permitirEditarPagados.value) {
+        try {
+            const filas = await BillService.getBills();
+            const pagados = new Map();
+
+            for (const sel of seleccionadas()) filas.filter((f) => f.id === sel.id && f.estado === 'cargado' && (!sel.fecha || f.fecha === sel.fecha)).forEach((f) => pagados.set(f.fc_id, f.fecha));
+
+            avisoSeleccion.value = avisoPagados([...pagados.values()]);
+        } catch (error) {
+            toast.add({ severity: 'error', summary: 'Error', detail: `No se han podido comprobar los recibos, así que no se borran: ${getApiErrorMessage(error)}`, life: 5000 });
+            console.error('confirmDeleteSelected(). Error:', error);
+            return;
+        }
+    }
+
     deleteSelectedBillsDialog.value = true;
 }
 
 async function deleteSelectedBills() {
-    try {
-        const selectedBills = [...(selectedAnualBills.value || []), ...(selectedQuarterlyBills.value || []), ...(selectedBimonthlyBills.value || []), ...(selectedMonthlyBills.value || [])];
+    const filas = seleccionadas();
 
-        if (selectedBills.length === 0) {
-            toast.add({ severity: 'warn', summary: 'Aviso', detail: 'No hay recibos seleccionados para eliminar', life: 3000 });
-            return;
-        }
-
-        const deletePromises = selectedBills.map((bill) => BillService.deleteBill(bill.id, bill.fecha, bill.periodicidad, permitirEditarPagados.value));
-
-        await Promise.all(deletePromises);
-
-        deleteSelectedBillsDialog.value = false;
-        selectedAnualBills.value = null;
-        selectedQuarterlyBills.value = null;
-        selectedBimonthlyBills.value = null;
-        selectedMonthlyBills.value = null;
-
-        toast.add({ severity: 'success', summary: 'Éxito', detail: 'Recibos eliminados', life: 3000 });
-
-        // Actualizar las listas de recibos según la periodicidad
-        const periodicitiesToUpdate = new Set(selectedBills.map((bill) => bill.periodicidad));
-        for (const periodicity of periodicitiesToUpdate) {
-            updateBills(periodicity);
-        }
-    } catch (error) {
-        toast.add({ severity: 'error', summary: 'Error', detail: `Error al eliminar los recibos: ${getApiErrorMessage(error)}`, life: 5000 });
-        console.error('deleteSelectedBills(). Error al eliminar los recibos: ', error.response?.data || error.message);
+    if (filas.length === 0) {
+        toast.add({ severity: 'warn', summary: 'Aviso', detail: 'No hay recibos seleccionados para eliminar', life: 3000 });
+        return;
     }
+
+    // Dos cargos del mismo día se borran juntos en el servidor: una sola petición por recibo y fecha
+    const clave = (b) => `${b.id}|${b.fecha ?? ''}`;
+    const unicas = new Map(filas.map((b) => [clave(b), b]));
+    const resultados = await Promise.allSettled([...unicas.values()].map((b) => BillService.deleteBill(b.id, b.fecha, b.periodicidad, permitirEditarPagados.value)));
+    const motivos = new Map([...unicas.keys()].flatMap((k, i) => (resultados[i].status === 'rejected' ? [[k, getApiErrorMessage(resultados[i].reason)]] : [])));
+    const fallos = filas.filter((b) => motivos.has(clave(b))).map((b) => ({ concepto: b.concepto, motivo: motivos.get(clave(b)) }));
+
+    if (fallos.length > 0) console.error('deleteSelectedBills(). Recibos sin eliminar: ', fallos);
+
+    // Quedan seleccionadas solo las filas que no se han borrado
+    for (const seleccion of [selectedAnualBills, selectedQuarterlyBills, selectedBimonthlyBills, selectedMonthlyBills]) seleccion.value = seleccion.value?.filter((b) => motivos.has(clave(b)));
+
+    deleteSelectedBillsDialog.value = false;
+    toast.add({ severity: fallos.length > 0 ? 'error' : 'success', summary: fallos.length > 0 ? 'Error' : 'Éxito', detail: resumenMultiple(filas.length, fallos), life: fallos.length > 0 ? 8000 : 3000 });
+    await recargarTrasBorrar();
 }
 
 const showFields = ref({
@@ -945,19 +1010,13 @@ const groupedQuarterlyBills = computed(() => agruparPorRecibo(quarterlyBills.val
 const groupedBimonthlyBills = computed(() => agruparPorRecibo(bimonthlyBills.value));
 const groupedMonthlyBills = computed(() => agruparPorRecibo(monthlyBills.value));
 
+// U-38: una fila por recibo, con los datos de su primer cargo inactivo. Esta tarjeta no depende del selector de año
 const groupedInactiveBills = computed(() => {
-    const grouped = {};
-    inactiveBills.value.forEach((bill) => {
-        if (!grouped[bill.concepto]) {
-            grouped[bill.concepto] = {
-                ...bill,
-                count: 1
-            };
-        } else {
-            grouped[bill.concepto].count++;
-        }
+    const porRecibo = new Map();
+    inactiveBills.value.forEach((b) => {
+        if (!porRecibo.has(b.id)) porRecibo.set(b.id, { ...b, anio: anioDe(b) });
     });
-    return Object.values(grouped);
+    return [...porRecibo.values()];
 });
 
 // muestra/oculta la columna de selección
@@ -1048,7 +1107,7 @@ const inactiveBillsCount = (periodicity) => {
                         ref="dt_anual"
                         v-model:selection="selectedAnualBills"
                         :value="annualBills"
-                        dataKey="id"
+                        dataKey="fc_id"
                         :paginator="annualBills.length > 8"
                         :rows="8"
                         :filters="filtersAnual"
@@ -1566,7 +1625,7 @@ const inactiveBillsCount = (periodicity) => {
                     <DataTable
                         ref="dt_inactivo"
                         :value="groupedInactiveBills"
-                        dataKey="fc_id"
+                        dataKey="id"
                         :paginator="groupedInactiveBills.length > 8"
                         :rows="8"
                         :rowHover="true"
@@ -1583,6 +1642,7 @@ const inactiveBillsCount = (periodicity) => {
                                 <i v-if="inactiveSlotProps.data.es_privado === 1" class="pi pi-lock mr-2" v-tooltip.top="'Privado: solo lo ven su propietario y los administradores'"></i>{{ capitalizar(inactiveSlotProps.data.concepto) }}
                             </template>
                         </Column>
+                        <Column field="anio" header="Año" sortable style="min-width: 3rem"></Column>
                         <Column field="importe" header="Importe" sortable style="min-width: 3rem">
                             <template #body="inactiveSlotProps">
                                 {{ new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(inactiveSlotProps.data.importe) }}
@@ -1592,7 +1652,7 @@ const inactiveBillsCount = (periodicity) => {
                         <Column :exportable="false" style="min-width: 12rem">
                             <template #body="inactiveSlotProps">
                                 <Button icon="pi pi-pencil" outlined rounded class="mr-2" @click="editBill(inactiveSlotProps.data)" />
-                                <Button icon="pi pi-trash" outlined rounded severity="danger" @click="confirmDeleteBill(inactiveSlotProps.data)" />
+                                <Button icon="pi pi-trash" outlined rounded severity="danger" @click="confirmDeleteBill(inactiveSlotProps.data, { inactivo: true })" />
                             </template>
                         </Column>
                     </DataTable>
@@ -1949,9 +2009,8 @@ const inactiveBillsCount = (periodicity) => {
         <Dialog v-model:visible="deleteBillDialog" :style="{ width: '450px' }" header="Confirmar" :modal="true">
             <div class="flex items-center gap-4">
                 <i class="pi pi-exclamation-triangle !text-3xl" />
-                <span v-if="bill"
-                    >¿Seguro que quieres borrar el recibo <b>{{ bill.concepto }}</b
-                    >?</span
+                <span v-if="borrado"
+                    >{{ borrado.pregunta }} <b v-if="borrado.aviso" class="text-red-500">{{ borrado.aviso }}</b></span
                 >
             </div>
             <template #footer>
@@ -1963,7 +2022,9 @@ const inactiveBillsCount = (periodicity) => {
         <Dialog v-model:visible="deleteSelectedBillsDialog" :style="{ width: '450px' }" header="Confirmar" :modal="true">
             <div class="flex items-center gap-4">
                 <i class="pi pi-exclamation-triangle !text-3xl" />
-                <span v-if="bill">¿Seguro que quieres borrar los recibos seleccionados?</span>
+                <span
+                    >¿Seguro que quieres borrar los recibos seleccionados? <b v-if="avisoSeleccion" class="text-red-500">{{ avisoSeleccion }}</b></span
+                >
             </div>
             <template #footer>
                 <Button label="No" icon="pi pi-times" autofocus text @click="deleteSelectedBillsDialog = false" />
