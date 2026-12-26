@@ -117,6 +117,17 @@ export const MAPA_FUENTES = {
         'backend/src/db/db_utilsAdv.mjs',
         'backend/src/utils/validacionAnticipos.mjs'
     ],
+    'tests/anticiposConciliacion.spec.mjs': [
+        'src/views/pages/Advances.vue',
+        'src/views/pages/resumenPlanPago.js',
+        'src/components/ImporteInput.vue',
+        'src/utils/importeFormato.js',
+        'src/service/AdvService.js',
+        'backend/src/routes/anticipos.mjs',
+        'backend/src/db/db_utilsAdv.mjs',
+        'backend/src/utils/repartoAnticipos.mjs',
+        'backend/src/utils/validacionAnticipos.mjs'
+    ],
     'tests/recibosTrimestrales.spec.mjs': [
         'src/views/pages/ListBills.vue',
         'src/components/ImporteInput.vue',
