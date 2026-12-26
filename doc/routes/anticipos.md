@@ -20,7 +20,7 @@ Este módulo implementa las rutas de la API REST para la gestión de anticipos y
 | Método HTTP | Ruta | Descripción |
 |-------------|------|-------------|
 | `GET` | `/api/anticipos/:anticipoId/pagos` | Obtiene los pagos de un anticipo específico |
-| `POST` | `/api/anticipos/pagos` | Crea o actualiza un pago; al cambiar su importe reparte la diferencia entre los pendientes posteriores (DC-08, DC-40); responde 400 si se intenta pasar de pagado a cancelado (DC-38) y 404 si el pago o el anticipo no existen (DC-39) |
+| `POST` | `/api/anticipos/pagos` | Crea o actualiza un pago; al editar su importe, o cancelarlo o recuperarlo, concilia el plan y lo resume en `plan` (F-82, DC-98); responde 400 si se intenta pasar de pagado a cancelado (DC-38) y 404 si el pago o el anticipo no existen (DC-39) |
 | `DELETE` | `/api/anticipos/pagos/:id` | Elimina un pago; con `?redistribuir=true` completa además el plan de pagos con su importe (DC-12). Una sola ruta para los dos casos (DC-39) |
 | `POST` | `/api/anticipos/pagos/:id/sustituir` | Sustituye un pago por uno nuevo en una sola transacción (F-25, F-27, DC-39) |
 | `POST` | `/api/anticipos/recalculate-payment-plan` | Recalcula el plan de pagos para un anticipo |
@@ -87,7 +87,7 @@ Los tres `POST` que escriben validan todos los campos con `validacionAnticipos.m
 - **Importes:** número o cadena decimal estándar, hasta `99 999 999,99` y con dos decimales como máximo: `12.345` y `0.001` se rechazan; `12.340` se acepta. No se admiten exponentes ni booleanos. Por fuera solo se admiten espacio, tabulador, salto de línea y retorno de carro (regla común desde F-84). Se guarda el número validado, no el texto recibido.
 - **Mayúsculas:** `estado`, `tipo` y `periodicidad` no las distinguen y se guardan en minúsculas. La sustitución es la excepción: exige `tipo` en minúsculas, como antes de `F-76`.
 - **Orden:** `401` y `403` de rol, validación de campos, `404`, `403` de propiedad y `PADRE_INCORRECTO`. La lista de periodicidades y la existencia de la cuenta se comprueban después, porque necesitan la base.
-- **Fuera de esta validación:** un pago que supera lo que queda por pagar se acepta. Depende de la política de conciliación de `F-82` ([#356](https://github.com/ferboiar/timon/issues/356)).
+- **Fuera de esta validación:** que un pago supere lo que queda por pagar depende del estado del plan. Al editar se rechaza dentro de la transacción (F-82, DC-98, más abajo); en el alta y en la sustitución se acepta.
 
 Cambios de contrato, medidos antes y después sobre `conta_hogar_http_test` (2026-12-25, 411 casos):
 
@@ -96,6 +96,36 @@ Cambios de contrato, medidos antes y después sobre `conta_hogar_http_test` (202
 - `404`, `403` de propiedad y `PADRE_INCORRECTO` → `400` del campo, cuando además hay un dato inválido.
 - Un pago pagado ya no se puede cancelar enviando `CANCELADO` en mayúsculas (antes `201`, contra DC-38), `COMPLETADO` se guarda como `activo` y `EXTRAORDINARIO` completa el plan igual que en minúsculas.
 - Algunos `400` cambian de mensaje: importe por debajo de `-99 999 999,99` (sale el del límite) y cuenta `0` o negativa (sale el del entero positivo; en la sustitución, `0` sigue siendo «obligatoria»).
+
+### Editar un pago y conciliar el plan (F-82, DC-98)
+
+`POST /api/anticipos/pagos` con `id` responde 201 con `message` y `plan`. `plan` es `null` si la edición no concilia (solo lo hacen un cambio de importe y pasar a `cancelado` o volver de él) y también en el alta.
+
+```json
+{
+  "message": "Pago insertado o actualizado correctamente",
+  "plan": {
+    "conciliado": true,
+    "creados": [{ "id": 91, "fecha": "2027-11-03", "importe": 34 }],
+    "modificados": [{ "id": 88, "fecha": "2027-07-03", "importeAnterior": 100, "importe": 96 }],
+    "eliminados": [{ "id": 90, "fecha": "2027-08-03", "importe": 100 }],
+    "sinPlanificar": 0,
+    "sobrante": 0,
+    "fechaFinPrevista": "2027-11-03"
+  }
+}
+```
+
+El ejemplo muestra el formato; en una misma edición no se crean y eliminan cuotas a la vez. `conciliado` es `false` si queda importe en `sinPlanificar` (sin pago sugerido o sin periodicidad) o en `sobrante` (al cancelar, cuando los demás pagos ya superan el principal).
+
+Rechazos, todos 400 y sin cambiar ninguna fila:
+
+- «El importe supera lo que queda por pagar. El máximo es X €. Si el importe es correcto, sube antes el importe del anticipo.» Vale para pagos pendientes y pagados, también si la edición baja el importe.
+- «No queda importe por pagar. Sube antes el importe del anticipo.»
+- «El anticipo tendría más de 1200 pagos. Ajusta el importe o el pago sugerido.» Cuenta todos los pagos del anticipo.
+- El del año 9999 (F-85), si hay que crear cuotas.
+
+Reglas del reparto en [db_utilsAdv](../db/db_utilsAdv.md#conciliación-del-plan-tras-editar-o-cancelar-un-pago-f-82-dc-98).
 
 ### Eliminar un pago (DELETE /api/anticipos/pagos/:id)
 
@@ -185,8 +215,7 @@ Las rutas y la capa de datos dejan su actividad en el log del backend (DC-09):
 - `db_utilsAdv.mjs:273` — `recalculatePaymentPlan - Plan de pagos recalculado exitosamente para el anticipo con ID: <id>`.
 - `db_utilsAdv.mjs:414` — `pushPago - Rechazado: el pago <id> pertenece al anticipo <id>, no al <id>`.
 - `db_utilsAdv.mjs:450` — `pushPago - Pago <id> del anticipo <id>: estado A -> B, importe A -> B, fecha A -> B, autor …`.
-- `db_utilsAdv.mjs:459,462` — recálculo de pendientes tras editar el importe y aviso de plan descuadrado.
-- `db_utilsAdv.mjs:687` — `recalculatePostEditPayments - Plan no conciliable para el anticipo <id>: pendiente …, suma pendientes …, descuadre residual …` (cuando $k > 0$ y $T < k$ céntimos, F-80, DC-94) y `recalculatePostEditPayments - Recálculo completado para anticipo <id>`.
+- `db_utilsAdv.mjs` (`recalculatePostEditPayments`) — `recalculatePostEditPayments - Anticipo <id> conciliado tras editar el pago <id>: hueco …, modificados …, eliminados …, creados …, sin planificar …, sobrante …` (F-82, DC-98).
 - `db_utilsAdv.mjs:715,728,734,741` — `completarPlanTrasBorrado - …` (pendiente, pagos ajustados y pagos nuevos).
 - `db_utilsAdv.mjs:785,802,804` — `handlePaymentDeletion - Eliminando el pago ID: … (anticipo …, importe …, estado …, redistribuir: …)` y el resultado del reparto.
 - `db_utilsAdv.mjs:864,891` — `sustituirPago - Pago <id> del anticipo <id>: importe …, estado …, autor …` y `sustituirPago - Pago <id> sustituido por el pago <id> en el anticipo <id> (filas borradas: N), autor …`.

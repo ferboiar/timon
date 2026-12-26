@@ -170,16 +170,17 @@ test('el pago editado tampoco entra al quedar como la cuota más tardía', async
 
 test('el ajuste residual final no devuelve otro importe al pago editado', async () => {
     await compararConReferencia({
+        // 9 y no 12: desde F-82 (DC-98) un importe mayor que lo que queda (10) se rechaza
         concepto: 'f62 residuo',
         importeOriginal: 10,
         pagoSugerido: 3,
         pagos: [[4, '2026-02-01'], [3, '2026-03-01'], [3, '2026-04-01']],
-        importePedido: 12,
+        importePedido: 9,
         fechaNueva: '2026-05-01'
     });
 });
 
-test('control DC-40: pasar a pagado con fecha e importe nuevos reparte solo entre los demás pendientes', async () => {
+test('control DC-98: pasar a pagado con fecha e importe nuevos reparte solo entre los demás pendientes', async () => {
     await compararConReferencia({
         concepto: 'f62 pagado',
         importeOriginal: 30,

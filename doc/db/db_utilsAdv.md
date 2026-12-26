@@ -88,18 +88,26 @@ El algoritmo para `recalculatePaymentPlan` delega en `calcularCuotasPlan` (`back
 5. Crea nuevos pagos hasta cubrir el importe total del anticipo
 6. Actualiza la fecha fin prevista del anticipo
 
-### Recálculo de Pagos tras Edición
+### Conciliación del plan tras editar o cancelar un pago (F-82, DC-98)
 
-La función `recalculatePostEditPayments` delega el cálculo puro en `calcularRepartoPostEdicion` (`backend/src/utils/repartoAnticipos.mjs`, aritmética en céntimos enteros, F-80, DC-94):
+`pushPago` concilia el plan si cambia el importe del pago o si este pasa a `cancelado` o vuelve de él. Cambiar la descripción, la fecha, el tipo o la cuenta, pasar entre pendiente y pagado sin cambiar el importe, o editar un pago que sigue cancelado no toca nada más. `recalculatePostEditPayments` lee los pagos, `planificarConciliacion` (`backend/src/utils/repartoAnticipos.mjs`, pura y en céntimos enteros, DC-94) decide y la primera aplica el resultado dentro de la misma transacción.
 
-1. Si la diferencia en céntimos es `0` (`importeCambiaCentimos`), termina; consulta solo pendientes con fecha estrictamente posterior a la fecha anterior del pago editado (`ORDER BY fecha ASC, id ASC`), excluyendo el propio pago editado por su `id` (F-62); sin posteriores (`k = 0`), termina sin ruido en el log
-2. Si la diferencia es positiva (reducción del pago):
-   - Primero, intenta llevar los pagos por debajo del importe sugerido hasta ese valor
-   - Luego, distribuye la cantidad restante en euros enteros y hasta `0,01 €` por cuota
-3. Si la diferencia es negativa (aumento del pago):
-   - Primero, reduce los pagos por encima del importe sugerido
-   - Luego, distribuye una reducción base en euros enteros y hasta `0,01 €` entre los pagos aún no ajustados, respetando el mínimo de `0,01 €` por cuota
-4. En el Paso Final exacto en céntimos sobre las cuotas posteriores: si falta importe, el último pendiente posterior absorbe el residuo (`pago_sugerido` es un objetivo blando y puede quedar superado en céntimos, D-1a); si sobra, reduce desde el último pendiente posterior hacia el primero respetando el mínimo de `0,01 €` por cuota (D-2a). Cuando es matemáticamente imposible conciliar ($k = 0$ o $T < k$ céntimos), las cuotas posteriores disponibles quedan en `0,01 €` y, si $k > 0$, se registra el descuadre residual en el log (`DC-09`)
+El **hueco** es el principal menos los pagos pagados y pendientes, con el pago ya editado. Solo cambian los pagos pendientes con fecha posterior a la que tenía el editado; nunca los pagados, los cancelados ni el propio pago editado (F-62).
+
+1. **Importe que supera lo que queda:** 400 con el máximo admitido. Lo que queda es el principal menos los demás pagos que no se pueden recortar. Cancelar un pago nunca se rechaza.
+2. **Sin hueco:** no se toca ningún pago.
+3. **Falta importe:** se aplica el reparto normal (DC-08, `calcularRepartoPostEdicion`) y el último posterior absorbe el residuo. Si alguna cuota que sube pasaría de 1,5 × `pago_sugerido` (el valor exacto se admite), los posteriores no cambian y todo el hueco va a cuotas nuevas de hasta el sugerido. Sin posteriores, también.
+4. **Sobra importe:** se aplica el reparto normal y lo que falte se recorta desde el último posterior. Las cuotas que llegan a cero se eliminan.
+5. **Cuándo se descarta el reparto normal:** si falta importe y dejaría alguna cuota a cero (el hueco va entero al último posterior, con el mismo límite), o si sobra y alguna cuota subiría por encima del límite (se recorta desde el final).
+6. **Sin sugerido o sin periodicidad:** no se crean cuotas. Sin sugerido, el último absorbe sin límite; con sugerido y sin periodicidad, suben hasta el límite. Lo que quede se devuelve en `sinPlanificar`.
+7. **Cuotas nuevas:** las inserta `generarPlanDePagos` con `conciliando`, así que hereda las fechas ancladas (DC-41) y el tope del año 9999 (F-85). Una última cuota menor de 1 € (`RESTO_MINIMO_C`) se une a la anterior si cabe en el límite.
+8. **Fecha fin prevista:** pasa a ser la del último pago no cancelado; si no queda ninguno, se conserva.
+
+Al cancelar un pago puede seguir sobrando importe si los demás ya superan el principal: se guarda y se devuelve en `sobrante`.
+
+**El tope de `MAXIMO_PAGOS` (1.200) tiene dos significados:** al planificar cuenta solo las cuotas nuevas (`calcularCuotasPlan`); al conciliar una edición cuenta todos los pagos del anticipo, en cualquier estado (`calcularCuotasConciliacion`).
+
+El borrado (DC-12), la sustitución, el alta de un pago y el cambio del principal no concilian.
 
 ### Borrado de un pago con reparto
 
@@ -107,7 +115,7 @@ La función `recalculatePostEditPayments` delega el cálculo puro en `calcularRe
 
 Después, `completarPlanTrasBorrado` calcula el importe que falta por colocar (el importe pendiente del anticipo menos la suma de los pagos pendientes), sube primero los pagos pendientes que estén por debajo del pago sugerido hasta ese tope y, si aún queda importe, llama a `recalculatePaymentPlan` para crear los pagos nuevos de hasta el pago sugerido, a continuación del último pago y según la periodicidad. Las cuotas ajustadas no se elevan por encima del sugerido y las nuevas tampoco lo superan; las que ya lo superaban no se reducen. La fecha fin se actualiza si se crean cuotas nuevas. `redistribuido` es falso solo si no había importe que colocar.
 
-La edición de un pago (`recalculatePostEditPayments`) sigue repartiendo la diferencia a partes iguales (DC-08).
+La edición de un pago sigue otra política (DC-98, sección anterior): el borrado no recorta cuotas, no une restos y no usa el límite de 1,5.
 
 La sustitución («Añadirlo en uno nuevo») es una operación de la base de datos, sustituirPago: crea el pago nuevo y borra el antiguo, sin repartir, en una sola transacción (F-25, F-27, DC-39).
 
@@ -168,6 +176,7 @@ Cada paso deja trazas en el log del backend con el formato «módulo - acción: 
 - `completarPlanTrasBorrado - Anticipo …: pendiente …, pagos pendientes …, por colocar …` con el importe que falta por colocar, `… Pago ID … de A a B (+C)` por cada pago ajustado y un resumen `… N pagos ajustados y M pagos nuevos`. Los pagos nuevos dejan además las trazas habituales de `recalculatePaymentPlan`.
 - `recalculatePaymentPlan - Plan de pagos recalculado exitosamente para el anticipo …` y `recalculatePostEditPayments - Recálculo completado para anticipo …` resumen el resultado del recálculo; cuando un reparto no es conciliable matemáticamente ($k > 0$ y $T < k$ céntimos), se registra además `recalculatePostEditPayments - Plan no conciliable para el anticipo …: pendiente …, suma pendientes …, descuadre residual …` (F-80, DC-94); los pasos intermedios (importes y fechas calculados) ya no se registran (S-05).
 - `sustituirPago - Pago … sustituido por el pago … en el anticipo … (filas borradas: …)` al sustituir un pago y `sustituirPago - Pago … del anticipo …: importe …, estado …, autor …` con los datos releídos bajo el bloqueo; `pushPago - Pago … del anticipo …: estado A -> B, importe A -> B, fecha A -> B` al editar un pago, para comprobar en el log qué cambió; `enTransaccion - Transacción confirmada` o `enTransaccion - Transacción deshecha: motivo` al terminar cada operación, y `enTransaccion - Error al deshacer la transacción: …` si falla un rollback. Los errores con código (400 y 404) se registran solo con su mensaje, sin la pila; los fallos internos, con la traza completa.
+- `recalculatePostEditPayments - Anticipo … conciliado tras editar el pago …: hueco …, modificados …, eliminados …, creados …, sin planificar …, sobrante …` al conciliar (F-82, DC-09).
 - `pushPago - Rechazado: el pago … pertenece al anticipo …, no al …` cuando la petición indica un anticipo distinto del dueño del pago (S-26); el rechazo revierte la transacción y no deja ninguna escritura.
 
 ## Consideraciones de Rendimiento
@@ -193,8 +202,8 @@ pushAdvance, pushPago, handlePaymentDeletion, sustituirPago y recalculatePayment
 
 - recalculatePaymentPlan(anticipoId) lee siempre los datos del anticipo de la base de datos (DC-38) y no elimina pagos existentes: resta del importe pendiente la suma de los pagos pendientes y añade lo que falta. Sin pagos empieza en fecha_inicio; con pagos avanza desde el último de cualquier estado. Usa la cuenta origen como destino de las cuotas generadas.
 - getPeriodicidades lee el ENUM del esquema. El algoritmo getMonthsFromPeriodicidad sí está codificado para mensual/bimestral/trimestral/anual y devuelve 0 para otros valores. Las fechas del plan se calculan con la secuencia anclada de DC-41 (F-46, PR #55): la primera cuota nueva es la primera fecha anclada posterior al último pago existente (o fecha_inicio si no hay pagos) y las siguientes suman la periodicidad conservando el día de fecha_inicio, con el último día del mes si el día no existe. El cálculo usa texto YYYY-MM-DD y enteros (backend/src/utils/fechasAnticipos.mjs: fechaISO, fechaAnclada, siguienteFechaAnclada y sumarMesesAnclado), sin Date ni zona horaria. Una periodicidad sin meses definidos da un 400 al generar el plan, incluso si no hay nada que planificar.
-- pushPago ya no guarda ningún importe pendiente: este se deriva de los pagos pagados (DC-38), así que insertar como pagado, pasar a pagado, volver a pendiente o cambiar el importe de un pago pagado lo cambian por sí solos. Un pago pagado no puede pasar a cancelado (400). Al cambiar el importe de un pago en al menos `0,01 €` (`importeCambiaCentimos`), la diferencia se reparte entre los pendientes posteriores (DC-08): siempre si el pago queda pendiente y, si queda pagado, solo cuando el plan cuadraba antes de la edición (`planCuadra`, igualdad exacta a `0` céntimos, DC-40, DC-94); si no cuadraba no toca nada y lo anota en el log. Una nueva cuota extraordinaria llama a recalculatePaymentPlan.
-- recalculatePostEditPayments es interna, no exportada, y delega el cálculo puro en `calcularRepartoPostEdicion` (`backend/src/utils/repartoAnticipos.mjs`, céntimos enteros, F-80, DC-94). Reparte entre posteriores; `pago_sugerido` es un objetivo blando y el residuo puede superarlo en céntimos en la última cuota posterior (D-1a). Aplica el mínimo de `0,01 €` por cuota y concilia exactamente siempre que $k > 0$ y $T \ge k$ céntimos; cuando es matemáticamente imposible ($k = 0$ o $T < k$), reduce las cuotas posteriores disponibles hasta `0,01 €` y registra el descuadre residual en el log (DC-09) si $k > 0$.
+- pushPago ya no guarda ningún importe pendiente: este se deriva de los pagos pagados (DC-38), así que insertar como pagado, pasar a pagado, volver a pendiente o cambiar el importe de un pago pagado lo cambian por sí solos. Un pago pagado no puede pasar a cancelado (400). Al cambiar el importe de un pago en al menos `0,01 €` (`importeCambiaCentimos`), o al cancelarlo o recuperarlo, concilia el plan (F-82, DC-98), quede pendiente o pagado y cuadrara o no antes. El alta devuelve el id del pago; la edición, el resumen de la conciliación o `null`, que la ruta entrega en `plan`. Una nueva cuota extraordinaria llama a recalculatePaymentPlan.
+- recalculatePostEditPayments es interna, no exportada, y delega las reglas en `planificarConciliacion` (`backend/src/utils/repartoAnticipos.mjs`, céntimos enteros, DC-94, DC-98). `calcularRepartoPostEdicion` sigue siendo el reparto normal; su mínimo por cuota pasa de `0,01 €` a 0, y las cuotas a cero se eliminan.
 - completarPlanTrasBorrado es interna y completa todo el importe pendiente no cubierto por los pagos pendientes mediante `calcularAjustesTrasBorrado` en céntimos enteros. `recalculatePendingPayments` está exportada (sin ruta) y usa `calcularRepartoEquitativo` en céntimos exactos (F-80, DC-94).
 - handlePaymentDeletion devuelve el importe pendiente derivado y los contadores documentados (deletePago se retiró en DC-39). Borrar un pagado sube el importe pendiente y el anticipo deja de estar completado por sí solo, porque ese estado se deduce (F-14, DC-38).
 - deleteAdvances bloquea los anticipos, borra primero sus pagos y después los anticipos en una sola transacción; el resto de operaciones compuestas también son transaccionales y recalculatePendingPayments (exportada, sin ruta) se une a la transacción que se le pase (F-27, DC-39).
@@ -212,16 +221,16 @@ Las trazas arriba descritas existen en pushAdvance, recalculatePaymentPlan, reca
 | 100,00 € con pago sugerido 33,34 € | 33,34 + 33,34 + 33,32; suma 100,00 |
 | Borrado sin reparto y `recalculatePaymentPlan` | vuelve a crear la cuota de 10,00 que falta en la fecha anclada siguiente y la suma vuelve al importe pendiente |
 | Edición a la baja, escalón | las cuotas por debajo del sugerido suben hasta el sugerido (5,00 → 9,00 con 4,00 de diferencia); las demás no se tocan |
-| Edición a la baja, escalón y resto | el escalón consume 5,00 y los 3,00 restantes se reparten a partes iguales con el resto de 1,00 a la primera por fecha; la última queda por encima del sugerido (16,00) y la suma sigue cuadrando |
+| Edición a la baja que haría pasar una cuota de 1,5 × sugerido (DC-98) | `[10, 5, 15]` con sugerido 10 → 1.º a 2: los posteriores no cambian y se crea una cuota de 8,00 (antes `[2, 12, 16]`) |
 | Edición al alza, cuotas en el sugerido | la reducción se reparte a partes iguales (3,00 a cada posterior) |
 | Edición al alza, cuota por encima del sugerido | la reducción sale primero de la cuota alta (15,00 → 11,00); la de 5,00 no se toca |
 | Ajuste final con 0,05 € de diferencia | reparte un céntimo a cada posterior y coloca los 0,03 restantes en el último pendiente por fecha (10,04), no en el pago editado (F-62) |
 | Residuo exacto de 0,01 (actualizado en F-80 / DC-94) | corregido en F-80: `[10, 12, 12]` → 1.º a `8,97` concilia a `[8,97, 13,01, 12,02]` = `34,00 €` exactos (en F-58 quedaba en `33,99 €`) |
-| Reducción que no cabe en el plan (frontera matemática D-2a) | cada cuota posterior baja hasta el mínimo de `0,01` y, al ser $T < k$ céntimos, queda en `20,02` frente a `10,00` (descuadre residual registrado en log DC-09) |
-| Pago que queda pagado con el plan cuadrado (DC-40) | reparte la diferencia entre los pendientes (10,00 y 10,00 → 7,00 y 8,00) y la suma iguala el nuevo importe pendiente |
-| Pago que queda pagado con el plan descuadrado (DC-40, H2) | `planCuadra` exige `0` céntimos exactos: no toca los pendientes ni con un hueco real de `0,01 €` |
+| Importe mayor que lo que queda por pagar (DC-98) | `400` con el máximo admitido y ninguna fila cambia (antes quedaba descuadrado con cuotas de `0,01`) |
+| Pago que queda pagado con el plan cuadrado (DC-98) | reparte la diferencia entre los pendientes (10,00 y 10,00 → 7,00 y 8,00) y la suma iguala el nuevo importe pendiente |
+| Pago que queda pagado con el plan descuadrado (DC-98) | si cambia el importe, también se concilia, aunque el hueco previo sea de `0,01 €` (antes no tocaba los pendientes, DC-40) |
 | Borrado con `redistribuir` (DC-12) | sube la cuota de 5,00 a 10,00 y crea la de 10,00 en la fecha anclada siguiente: 1 ajustada y 1 nueva, suma igual al pendiente |
 | Borrado con `redistribuir` y pendientes que ya cubren el pendiente | no ajusta ni crea nada y `redistribuido` queda en falso; las cuotas que sobran no se reducen |
-| Casos F-80 (#344), H1, saturación multi-cuota, 1200 cuotas y `recalculatePendingPayments` | `[99,97, 100,01, 100,02]` y `[100,03, 99,99, 99,98]` = `300,00 €`; ediciones de `±0,01 €` redistribuyen; saturación multi-cuota concilia (`[16, 5,99, 0,01]`, `[35, 4,99, 0,01]`); `2412,00 / 2,01` crea `1200` cuotas exactas y `2412,01 / 2,01` da `400`; `1000/7` y `100/3` cuadran exactos |
+| Casos F-80 (#344), H1, saturación multi-cuota, 1200 cuotas y `recalculatePendingPayments` | `[99,97, 100,01, 100,02]` y `[100,03, 99,99, 99,98]` = `300,00 €`; ediciones de `±0,01 €` redistribuyen; saturación multi-cuota concilia y elimina las cuotas agotadas (`[16, 6]`, `[35, 5]`); `2412,00 / 2,01` crea `1200` cuotas exactas y `2412,01 / 2,01` da `400`; `1000/7` y `100/3` cuadran exactos |
 
 Límite 1 de F-58 (residuo de exactamente `0,01 €`) quedó resuelto en F-80 / DC-94; el límite 2 (mínimo de `0,01 €` por cuota cuando $T < k$, o edición del último pendiente $k = 0$) se conserva como frontera matemática explícita.

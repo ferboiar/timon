@@ -23,14 +23,14 @@ import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
 import { normalizarConceptoAnticipo, validarAnticipo, validarPago, validarPeriodicidadAnticipo, validarSustitucionPago } from '../utils/validacionAnticipos.mjs';
 import { esFechaCalendarioISO } from '../utils/validacionFechaDecimal.mjs';
 import {
-    aCentimos,
+    MAXIMO_PAGOS,
     calcularAjustesTrasBorrado,
+    calcularCuotasConciliacion,
     calcularCuotasPlan,
     calcularRepartoEquitativo,
-    calcularRepartoPostEdicion,
     deCentimos,
     importeCambiaCentimos,
-    planCuadraCentimos
+    planificarConciliacion
 } from '../utils/repartoAnticipos.mjs';
 
 // DC-38: el importe pendiente no se guarda; es el principal menos la suma de los pagos pagados. El estado completado se deduce de él.
@@ -73,18 +73,6 @@ async function marcarAnticipoModificado(connection, anticipoId, usuarioId) {
 async function bloquearAnticipo(connection, anticipoId) {
     const [filas] = await connection.execute('SELECT id FROM anticipos WHERE id = ? FOR UPDATE', [anticipoId]);
     return filas.length > 0;
-}
-
-/**
- * Indica si el plan cuadra: la suma de los pagos pendientes es igual al importe pendiente del anticipo (DC-40, DC-94).
- * Se usa antes de editar un pago: solo si el plan cuadraba tiene sentido repartir la diferencia entre los pendientes;
- * si ya había un hueco, repartirlo de forma automática haría que algún pago absorbiera un importe que nadie ha decidido.
- * Comparación exacta en céntimos enteros (0 céntimos de tolerancia).
- */
-async function planCuadra(connection, anticipoId) {
-    const pendiente = await leerPendiente(connection, anticipoId);
-    const [filas] = await connection.execute("SELECT COALESCE(SUM(importe), 0) AS suma FROM anticipos_pagos WHERE anticipo_id = ? AND estado = 'pendiente'", [anticipoId]);
-    return planCuadraCentimos(pendiente, filas[0].suma);
 }
 
 async function getAdvances() {
@@ -201,8 +189,10 @@ async function pushAdvance(id, concepto, importe_original, pago_sugerido, fecha_
  * Recibe la conexión de quien la llama, que ya ha bloqueado el anticipo y es dueño de la transacción. No elimina
  * pagos existentes: al importe pendiente (principal menos pagos pagados) le resta lo que ya suman los pagos
  * pendientes y crea pagos nuevos de hasta el pago sugerido por lo que falte, a continuación del último pago.
+ * Con `conciliando` (F-82, DC-98) el tope de 1200 cuenta el total de pagos y los restos menores de 1 € se unen.
+ * Devuelve los pagos creados.
  */
-async function generarPlanDePagos(connection, anticipoId) {
+async function generarPlanDePagos(connection, anticipoId, { conciliando = false } = {}) {
     try {
 
         // DC-38: todos los datos salen de la base de datos; el importe pendiente es el principal menos los pagos pagados
@@ -219,12 +209,10 @@ async function generarPlanDePagos(connection, anticipoId) {
 
         // Filtrar los pagos pendientes y calcular cuotas nuevas en céntimos enteros (F-36, F-80, DC-94)
         const pagosPendientes = existingPagos.filter((pago) => pago.estado === 'pendiente');
-        const { porPlanificarC, sugeridoValido, superaLimite, cuotas } = calcularCuotasPlan(
-            pendiente,
-            pagosPendientes.map((pago) => pago.importe),
-            pago_sugerido,
-            1200
-        );
+        const importesPendientes = pagosPendientes.map((pago) => pago.importe);
+        const { porPlanificarC, sugeridoValido, superaLimite, cuotas } = conciliando
+            ? calcularCuotasConciliacion(pendiente, importesPendientes, pago_sugerido, existingPagos.length)
+            : calcularCuotasPlan(pendiente, importesPendientes, pago_sugerido, MAXIMO_PAGOS);
 
         // F-46/DC-41: la secuencia está anclada en el día de fecha_inicio. Si el día no existe
         // en un mes se usa el último día de ese mes, sin arrastrar desvíos ni depender de la zona horaria.
@@ -247,16 +235,16 @@ async function generarPlanDePagos(connection, anticipoId) {
                 throw errorHttp(400, 'El pago sugerido debe ser mayor que 0 para generar el plan de pagos');
             }
             if (superaLimite) {
-                throw errorHttp(400, 'El plan tendría más de 1200 pagos. Sube el pago sugerido o baja el importe.');
+                throw errorHttp(400, conciliando ? 'El anticipo tendría más de 1200 pagos. Ajusta el importe o el pago sugerido.' : 'El plan tendría más de 1200 pagos. Sube el pago sugerido o baja el importe.');
             }
         }
-        let ultimaFechaPago = null;
+        const creados = [];
         for (const importePago of cuotas) {
             // F-85, DC-96: único punto que crea cuotas; quien llama deshace la transacción entera
             if (!esFechaCalendarioISO(fechaPagoISO)) {
                 throw errorHttp(400, 'El plan tendría pagos posteriores al año 9999. Ajusta el importe, el pago sugerido o las fechas.');
             }
-            await connection.execute('INSERT INTO anticipos_pagos (anticipo_id, importe, fecha, tipo, estado, cuenta_destino_id) VALUES (?, ?, ?, ?, ?, ?)', [
+            const [alta] = await connection.execute('INSERT INTO anticipos_pagos (anticipo_id, importe, fecha, tipo, estado, cuenta_destino_id) VALUES (?, ?, ?, ?, ?, ?)', [
                 anticipoId,
                 importePago,
                 fechaPagoISO,
@@ -264,16 +252,17 @@ async function generarPlanDePagos(connection, anticipoId) {
                 'pendiente',
                 cuentaDestinoId
             ]);
-            ultimaFechaPago = fechaPagoISO;
+            creados.push({ id: alta.insertId, fecha: fechaPagoISO, importe: importePago });
             fechaPagoISO = sumarMesesAnclado(fechaPagoISO, mesesPeriodo, diaAncla);
         }
 
         // Actualizar la fecha fin prevista del anticipo con la fecha del último pago
-        if (ultimaFechaPago) {
-            await connection.execute('UPDATE anticipos SET fecha_fin_prevista = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [ultimaFechaPago, anticipoId]);
+        if (creados.length > 0) {
+            await connection.execute('UPDATE anticipos SET fecha_fin_prevista = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [creados.at(-1).fecha, anticipoId]);
         }
 
         console.log('recalculatePaymentPlan - Plan de pagos recalculado exitosamente para el anticipo con ID: ' + anticipoId);
+        return creados;
     } catch (error) {
         console.error('Error en recalculatePaymentPlan:', error.status ? error.message : error);
         throw error;
@@ -384,7 +373,8 @@ async function getPagos(anticipoId) {
 }
 
 /**
- * Crea o actualiza un pago de un anticipo. Devuelve el id del pago.
+ * Crea o actualiza un pago de un anticipo. El alta devuelve el id del pago; la edición, el resumen de la conciliación
+ * (`recalculatePostEditPayments`) o null si no se ha conciliado.
  *
  * Transacción (F-27, DC-39): el pago y el recálculo de los demás pagos que provoca se guardan juntos. Antes de nada se
  * bloquea el anticipo (bloquearAnticipo) para que ninguna otra petición modifique sus pagos mientras se calcula.
@@ -393,8 +383,7 @@ async function getPagos(anticipoId) {
  *   actuar sobre un anticipo distinto de aquel al que pertenece el pago.
  * - Alta: si el pago es extraordinario se completa el plan (generarPlanDePagos) en la misma transacción.
  * Un pago pagado no puede pasar a cancelado (DC-38).
- * Si cambia el importe de un pago que queda pendiente, o que queda pagado con el plan cuadrado, la diferencia se reparte
- * entre los pagos pendientes posteriores (DC-08, DC-40).
+ * El plan se concilia si cambia el importe del pago o si este pasa a cancelado o vuelve de él (F-82, DC-98).
  */
 async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = null, estado = 'pendiente', cuenta_destino_id, usuarioId = null) {
     usuarioId = usuarioId ?? null;
@@ -440,9 +429,6 @@ async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = nul
                     throw errorHttp(400, 'Un pago pagado no puede cancelarse: vuelve a pendiente si hay que rectificarlo');
                 }
 
-                // DC-40: se anota si el plan cuadraba antes de la edición (suma de pendientes igual al importe pendiente)
-                const planCuadrabaAntes = await planCuadra(connection, anticipoDelPago);
-
                 // Actualizar el pago existente, acotado al anticipo al que pertenece (S-26). DC-38: el importe pendiente se deriva de los pagos pagados, así que no hay nada que ajustar
                 await connection.execute('UPDATE anticipos_pagos SET importe = ?, fecha = ?, tipo = ?, descripcion = COALESCE(?, descripcion), estado = ?, cuenta_destino_id = ?, modificado_por = ? WHERE id = ? AND anticipo_id = ?', [
                     importe,
@@ -457,20 +443,12 @@ async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = nul
                 ]);
                 console.log('pushPago - Pago ' + id + ' del anticipo ' + anticipoDelPago + ': estado ' + previousEstado + ' -> ' + estado + ', importe ' + previousImporte + ' -> ' + importe + ', fecha ' + previousFecha + ' -> ' + fecha + ', autor ' + (usuarioId ?? 'sistema'));
 
-                // Si el importe cambia, la diferencia se reparte entre los pagos pendientes posteriores (DC-08) para que la suma de
-                // los pendientes siga igual al importe pendiente del anticipo:
-                // - pago que queda pendiente: siempre, como hasta ahora;
-                // - pago que queda pagado (DC-40): solo si el plan cuadraba antes de la edición. Si no cuadraba, el hueco que ya había
-                //   no se reparte a escondidas entre los pagos: se deja como estaba y se anota en el log.
-                const importeCambia = importeCambiaCentimos(previousImporte, importe);
-                if (importeCambia && (estado === 'pendiente' || (estado === 'pagado' && planCuadrabaAntes))) {
-                    console.log('pushPago - Recalculando pagos pendientes para el anticipo ' + anticipoDelPago + ' debido a cambio en el importe.');
-                    await recalculatePostEditPayments(connection, anticipoDelPago, previousImporte, importe, previousFecha, id);
-                } else if (importeCambia && estado === 'pagado') {
-                    console.log('pushPago - Anticipo ' + anticipoDelPago + ': el plan no cuadraba con el importe pendiente antes de editar el pago; los pagos pendientes no se recalculan.');
-                }
+                // DC-98: el resto de cambios no altera la suma del plan, y un pago que sigue cancelado no cuenta en ella
+                const entraOSaleDeCancelado = (previousEstado === 'cancelado') !== (estado === 'cancelado');
+                const concilia = entraOSaleDeCancelado || (estado !== 'cancelado' && importeCambiaCentimos(previousImporte, importe));
+                const plan = concilia ? await recalculatePostEditPayments(connection, anticipoDelPago, { importe: previousImporte, estado: previousEstado, fecha: previousFecha }, id) : null;
                 await marcarAnticipoModificado(connection, anticipoDelPago, usuarioId);
-                return id;
+                return plan;
             }
 
             // Alta: el anticipo debe existir y se bloquea igual que en la edición
@@ -502,75 +480,67 @@ async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = nul
 }
 
 /**
- * Reparte la diferencia de importe de un pago pendiente editado entre los pagos pendientes posteriores (DC-08).
- * Función interna: usa la conexión, y por tanto la transacción y el bloqueo del anticipo, de pushPago.
+ * Concilia el plan tras editar o cancelar un pago (F-82, DC-98) y devuelve el resumen de lo que ha cambiado.
+ * Función interna: usa la conexión, y por tanto la transacción y el bloqueo del anticipo, de pushPago, que ya ha escrito
+ * el pago. Las reglas están en `planificarConciliacion`; aquí solo se leen los pagos y se aplica el resultado.
  *
- * F-62: el pago editado se excluye siempre de los «posteriores» y del ajuste residual final. `pushPago` ya ha escrito
- * su fecha nueva antes de llamar aquí, así que sin excluirlo entraría en su propio reparto y el ajuste final podría
- * devolverle el pendiente total del anticipo. `pagoEditadoId` es obligatorio y se valida al entrar: en SQL
- * `id <> NULL` no filtra nada y vaciaría las consultas.
+ * F-62: el pago editado nunca entra en su propio reparto. `pagoEditadoId` es obligatorio y se valida al entrar.
  */
-async function recalculatePostEditPayments(connection, anticipo_id, previousImporte, newImporte, previousFecha, pagoEditadoId) {
+async function recalculatePostEditPayments(connection, anticipoId, previo, pagoEditadoId) {
     try {
-        const idExcluido = Number(pagoEditadoId);
-        if (!Number.isSafeInteger(idExcluido) || idExcluido <= 0) {
+        const idEditado = Number(pagoEditadoId);
+        if (!Number.isSafeInteger(idEditado) || idEditado <= 0) {
             throw new Error('recalculatePostEditPayments necesita el identificador del pago editado (entero positivo)');
         }
 
-        // Guarda interna en céntimos enteros (D-3, DC-94): si no hay cambio de al menos 0,01 €, terminamos
-        if (!importeCambiaCentimos(previousImporte, newImporte)) {
-            return;
-        }
-
-        // Obtener datos del anticipo
-        const [anticipo] = await connection.execute(SQL_ANTICIPO + ' WHERE a.id = ?', [anticipo_id]);
-        if (anticipo.length === 0) throw errorHttp(404, 'No se ha encontrado el anticipo.', 'ANTICIPO_NO_ENCONTRADO');
-
-        // Obtener pagos pendientes posteriores a la fecha del pago editado, sin el propio pago editado (F-62)
-        const [pendingPayments] = await connection.execute(
-            "SELECT id, importe, fecha FROM anticipos_pagos WHERE anticipo_id = ? AND id <> ? AND estado = 'pendiente' AND fecha > ? ORDER BY fecha ASC, id ASC",
-            [anticipo_id, idExcluido, previousFecha]
-        );
-
-        if (pendingPayments.length === 0) {
-            return;
-        }
-
-        // Sumar los pagos pendientes no elegibles (anteriores/iguales o el propio pago editado si sigue pendiente)
-        const [allPendingPayments] = await connection.execute("SELECT id, importe FROM anticipos_pagos WHERE anticipo_id = ? AND estado = 'pendiente'", [anticipo_id]);
-        const idsPosteriores = new Set(pendingPayments.map((p) => p.id));
-        const sumaOtrosCentimos = allPendingPayments
-            .filter((p) => !idsPosteriores.has(p.id))
-            .reduce((sum, p) => sum + aCentimos(p.importe), 0);
-
-        const resultado = calcularRepartoPostEdicion({
-            previousImporte,
-            newImporte,
-            pendienteTotal: anticipo[0].pendiente,
-            pagoSugerido: anticipo[0].pago_sugerido,
-            pendientesPosteriores: pendingPayments,
-            sumaOtrosPendientes: deCentimos(sumaOtrosCentimos)
+        const [[anticipo]] = await connection.execute('SELECT importe_original, pago_sugerido, periodicidad FROM anticipos WHERE id = ?', [anticipoId]);
+        const [filas] = await connection.execute('SELECT id, importe, fecha, estado FROM anticipos_pagos WHERE anticipo_id = ? ORDER BY fecha ASC, id ASC', [anticipoId]);
+        const { rechazo, huecoC, ajustes, porCrearC, sinPlanificarC, sobranteC } = planificarConciliacion({
+            importeOriginal: anticipo.importe_original,
+            pagoSugerido: anticipo.pago_sugerido,
+            conPeriodicidad: Boolean(anticipo.periodicidad),
+            pagos: filas.map((pago) => ({ ...pago, fecha: fechaISO(pago.fecha) })),
+            pagoEditadoId: idEditado,
+            previo: { ...previo, fecha: fechaISO(previo.fecha) }
         });
 
-        // Aplicar los nuevos importes a la base de datos
-        for (const ajuste of resultado.ajustes) {
-            await connection.execute('UPDATE anticipos_pagos SET importe = ?, modificado_por = NULL WHERE id = ?', [ajuste.importe, ajuste.id]);
+        if (rechazo) {
+            if (rechazo.maximoC <= 0) throw errorHttp(400, 'No queda importe por pagar. Sube antes el importe del anticipo.');
+            const maximo = deCentimos(rechazo.maximoC).toFixed(2).replace('.', ',');
+            throw errorHttp(400, 'El importe supera lo que queda por pagar. El máximo es ' + maximo + ' €. Si el importe es correcto, sube antes el importe del anticipo.');
         }
 
-        if (!resultado.conciliado) {
-            console.log(
-                'recalculatePostEditPayments - Plan no conciliable para el anticipo ' +
-                    anticipo_id +
-                    ': pendiente ' +
-                    deCentimos(resultado.pendienteTotalC).toFixed(2) +
-                    ', suma pendientes ' +
-                    deCentimos(resultado.totalFinalC).toFixed(2) +
-                    ', descuadre residual ' +
-                    deCentimos(resultado.descuadreCentimos).toFixed(2)
-            );
+        const modificados = [];
+        const eliminados = [];
+        for (const { id, fecha, anteriorC, nuevoC } of ajustes) {
+            if (nuevoC === 0) {
+                await connection.execute('DELETE FROM anticipos_pagos WHERE id = ? AND anticipo_id = ?', [id, anticipoId]);
+                eliminados.push({ id, fecha, importe: deCentimos(anteriorC) });
+            } else {
+                await connection.execute('UPDATE anticipos_pagos SET importe = ?, modificado_por = NULL WHERE id = ? AND anticipo_id = ?', [deCentimos(nuevoC), id, anticipoId]);
+                modificados.push({ id, fecha, importeAnterior: deCentimos(anteriorC), importe: deCentimos(nuevoC) });
+            }
         }
+        const creados = porCrearC > 0 ? await generarPlanDePagos(connection, anticipoId, { conciliando: true }) : [];
 
-        console.log(`recalculatePostEditPayments - Recálculo completado para anticipo ${anticipo_id}`);
+        // DC-98: la fecha fin es la del último pago no cancelado; si no queda ninguno, se conserva
+        await connection.execute("UPDATE anticipos SET fecha_fin_prevista = COALESCE((SELECT MAX(p.fecha) FROM anticipos_pagos p WHERE p.anticipo_id = ? AND p.estado <> 'cancelado'), fecha_fin_prevista) WHERE id = ?", [anticipoId, anticipoId]);
+        const [[{ fecha_fin_prevista: fechaFin }]] = await connection.execute('SELECT fecha_fin_prevista FROM anticipos WHERE id = ?', [anticipoId]);
+
+        console.log(
+            'recalculatePostEditPayments - Anticipo ' + anticipoId + ' conciliado tras editar el pago ' + idEditado + ': hueco ' + deCentimos(huecoC).toFixed(2) +
+                ', modificados ' + modificados.length + ', eliminados ' + eliminados.length + ', creados ' + creados.length +
+                ', sin planificar ' + deCentimos(sinPlanificarC).toFixed(2) + ', sobrante ' + deCentimos(sobranteC).toFixed(2)
+        );
+        return {
+            conciliado: sinPlanificarC === 0 && sobranteC === 0,
+            creados,
+            modificados,
+            eliminados,
+            sinPlanificar: deCentimos(sinPlanificarC),
+            sobrante: deCentimos(sobranteC),
+            fechaFinPrevista: fechaFin
+        };
     } catch (error) {
         console.error('Error en recalculatePostEditPayments:', error.status ? error.message : error);
         throw error;

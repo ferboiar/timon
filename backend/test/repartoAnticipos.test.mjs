@@ -11,8 +11,7 @@ import {
     calcularRepartoEquitativo,
     calcularRepartoPostEdicion,
     deCentimos,
-    importeCambiaCentimos,
-    planCuadraCentimos
+    importeCambiaCentimos
 } from '../src/utils/repartoAnticipos.mjs';
 
 const goldenMaster = JSON.parse(fs.readFileSync(new URL('./fixtures/repartoAnticiposGoldenMaster.json', import.meta.url), 'utf8'));
@@ -56,30 +55,30 @@ function verificarInvariantesPostEdicion({ previousImporte, newImporte, pendient
     assert.equal(resultado.sinPosteriores, false);
     assert.equal(resultado.pagosFinales.length, pendientesPosteriores.length);
 
-    // Ningún pago posterior por debajo de 0,01 € (1 céntimo), y los ids/orden se conservan
+    // Ningún pago posterior por debajo de 0 (DC-98: a cero se elimina), y los ids/orden se conservan
     let sumaPosterioresC = 0n;
     for (let i = 0; i < pendientesPosteriores.length; i++) {
         assert.equal(resultado.pagosFinales[i].id, pendientesPosteriores[i].id);
         const impC = aCentimosBigInt(resultado.pagosFinales[i].importe);
-        assert.ok(impC >= 1n, `cuota ${i} < 0,01 €: ${impC}`);
+        assert.ok(impC >= 0n, `cuota ${i} negativa: ${impC}`);
         assert.equal(BigInt(resultado.pagosFinales[i].importeC), impC);
         sumaPosterioresC += impC;
     }
 
     const objetivoPosterioresC = pendC - otrosC;
-    const esPosible = objetivoPosterioresC >= k;
+    const esPosible = objetivoPosterioresC >= 0n;
 
     if (esPosible) {
-        assert.equal(resultado.conciliado, true, `debe conciliar cuando T=${objetivoPosterioresC} >= k=${k}`);
+        assert.equal(resultado.conciliado, true, `debe conciliar cuando T=${objetivoPosterioresC} >= 0`);
         assert.equal(resultado.descuadreCentimos, 0);
         assert.equal(sumaPosterioresC + otrosC, pendC);
     } else {
-        assert.equal(resultado.conciliado, false, `imposible cuando T=${objetivoPosterioresC} < k=${k}`);
-        // Cuando es imposible conciliar (T < k), todas las cuotas posteriores quedan en el mínimo de 0,01 €
+        assert.equal(resultado.conciliado, false, `imposible cuando T=${objetivoPosterioresC} < 0`);
+        // Cuando es imposible conciliar (T < 0), todas las cuotas posteriores quedan a cero
         for (const pf of resultado.pagosFinales) {
-            assert.equal(pf.importeC, 1, 'en T < k todas las posteriores deben bajar al mínimo 0,01 €');
+            assert.equal(pf.importeC, 0, 'en T < 0 todas las posteriores deben quedar a cero');
         }
-        assert.equal(BigInt(resultado.descuadreCentimos), pendC - (otrosC + k));
+        assert.equal(BigInt(resultado.descuadreCentimos), pendC - otrosC);
     }
 
     // Determinismo: segunda llamada idéntica produce el mismo resultado
@@ -87,14 +86,16 @@ function verificarInvariantesPostEdicion({ previousImporte, newImporte, pendient
     assert.deepEqual(resultado, rep);
 }
 
-test('Golden Master (300 casos de main@36106e2): idéntico donde el algoritmo previo ya conciliaba', () => {
+test('Golden Master (300 casos de main@36106e2): idéntico donde el algoritmo previo ya conciliaba, salvo GM-301 (DC-98)', () => {
+    // F-82: una cuota agotada queda a cero, y se elimina, en vez de dejar un resto de 0,01 €
+    const DECLARADOS = { 'GM-301': [0, 5] }; // la referencia guarda [0.01, 4.99]
     assert.equal(goldenMaster.casos.length, 300);
     for (const caso of goldenMaster.casos) {
         const res = calcularRepartoPostEdicion(caso.entrada);
         assert.equal(res.conciliado, true, `${caso.id}: debe conciliar`);
         assert.deepEqual(
             res.pagosFinales.map((p) => p.importe),
-            caso.esperado.pagosFinales,
+            DECLARADOS[caso.id] ?? caso.esperado.pagosFinales,
             `Divergencia Golden Master en ${caso.id} (${caso.descripcion})`
         );
     }
@@ -151,14 +152,6 @@ test('H1 (D-3): importeCambiaCentimos y guarda interna de calcularRepartoPostEdi
     assert.deepEqual(sinCambio.ajustes, []);
 });
 
-test('H2 (D-4): planCuadraCentimos exige igualdad exacta en 0 céntimos', () => {
-    assert.equal(planCuadraCentimos('30.00', '30.00'), true);
-    assert.equal(planCuadraCentimos('30.02', '30.01'), false);
-    assert.equal(planCuadraCentimos('300.02', '300.01'), false);
-    assert.equal(planCuadraCentimos('300.01', '300.00'), false);
-    assert.equal(planCuadraCentimos('10.02', '10.01'), false);
-});
-
 test('Casos #344 y bordes adversariales (un solo pago, 0,01 €, sobre sugerido, DECIMAL(10,2), dos ediciones)', () => {
     // #344 baja y sube
     const baja = calcularRepartoPostEdicion({
@@ -208,7 +201,7 @@ test('Casos #344 y bordes adversariales (un solo pago, 0,01 €, sobre sugerido,
     assert.equal(k0.conciliado, false);
     assert.equal(k0.descuadreCentimos, 200);
 
-    // Imposible T < k con cuota intermedia alta ([0.01, 0.50, 0.01] -> 1º a 0.51)
+    // 0,01 € para dos cuotas ([0.01, 0.50, 0.01] -> 1º a 0.51): la última se agota (DC-98)
     const imp = calcularRepartoPostEdicion({
         previousImporte: 0.01,
         newImporte: 0.51,
@@ -220,10 +213,10 @@ test('Casos #344 y bordes adversariales (un solo pago, 0,01 €, sobre sugerido,
         ],
         sumaOtrosPendientes: 0.51
     });
-    assert.equal(imp.conciliado, false);
+    assert.equal(imp.conciliado, true);
     assert.deepEqual(
         imp.pagosFinales.map((p) => p.importe),
-        [0.01, 0.01]
+        [0.01, 0]
     );
 
     // Extremos DECIMAL(10,2)

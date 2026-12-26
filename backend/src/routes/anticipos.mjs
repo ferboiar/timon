@@ -130,6 +130,7 @@ router.get('/:anticipoId/pagos', autorizar('anticipos', 'lectura'), async (req, 
 });
 
 // Guardar un pago (crear o actualizar). Un pago pagado no puede pasar a cancelado (400, DC-38)
+// Al editar, `plan` resume cómo ha quedado conciliado el plan, o es null si no hacía falta (F-82, DC-98)
 router.post('/pagos', autorizar('anticipos', 'escritura'), async (req, res) => {
     const { id, anticipo_id, importe, fecha, tipo, descripcion, estado, cuenta_destino_id } = req.body;
     try {
@@ -142,9 +143,9 @@ router.post('/pagos', autorizar('anticipos', 'escritura'), async (req, res) => {
             throw new ErrorDeNegocio('El pago no pertenece al anticipo indicado.', 400, 'PADRE_INCORRECTO');
         }
 
-        await pushPago(id, anticipo_id, importe, fecha, tipo, descripcion, estado, cuenta_destino_id, req.usuario.id);
+        const resultado = await pushPago(id, anticipo_id, importe, fecha, tipo, descripcion, estado, cuenta_destino_id, req.usuario.id);
         console.log('anticipos - pago guardado: pago ' + (id || 'nuevo') + ' del anticipo ' + (id ? registro.anticipo_id : anticipo_id));
-        res.status(201).json({ message: 'Pago insertado o actualizado correctamente' });
+        res.status(201).json({ message: 'Pago insertado o actualizado correctamente', plan: id ? resultado : null });
     } catch (error) {
         responderError(res, error, 'No se ha podido guardar el pago.', { contexto: 'anticipos - guardado del pago' });
     }
