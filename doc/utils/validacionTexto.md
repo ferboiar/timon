@@ -29,7 +29,7 @@ Archivo: `backend/src/utils/validacionFechaDecimal.mjs` (`O-40`, `F-78`, `DC-96`
 | Función | Descripción |
 |---|---|
 | `esFechaCalendarioISO(valor)` | Devuelve `true` si `valor` es una cadena `YYYY-MM-DD` con una fecha de calendario real entre `1000-01-01` y `9999-12-31`, el rango que MariaDB documenta para `DATE` (`DC-96`). No usa `Date.UTC`, que interpreta los años 0000-0099 como 1900-1999. |
-| `validarDecimal(valor, opciones)` | Acepta un número finito o una cadena decimal estándar, sin exponente y con espacios exteriores admitidos. Lanza `ErrorDeNegocio` `400` con el mensaje de la primera regla que falle: ausencia, formato, finitud, rango, signo y decimales. |
+| `validarDecimal(valor, opciones)` | Acepta un número finito o una cadena decimal estándar, sin exponente y con espacios ASCII exteriores admitidos (`F-84`). Lanza `ErrorDeNegocio` `400` con el mensaje de la primera regla que falle: ausencia, formato, finitud, rango, signo y decimales. |
 
 Opciones de `validarDecimal`:
 
@@ -43,7 +43,7 @@ Opciones de `validarDecimal`:
 
 - **Más de dos decimales (`DC-97`):** la política común es rechazarlos con `mensajeDecimales`. La aplican Anticipos y Pagos (`F-76`), Ahorros y Cuentas (`F-83`); falta Recibos (`F-75`, [`#312`](https://github.com/ferboiar/timon/issues/312)). Límite conocido: cerca del máximo, JavaScript no distingue un exceso ínfimo en una cadena, y `'9999999999.9800001'` se acepta como `9999999999.98`.
 - **`signo: 'positivo'`:** por sí solo acepta `0.001`, que se guardaría como `0.00`. Lo rechaza la regla de decimales, así que conviene usarlo siempre con `mensajeDecimales`.
-- **Espacio duro:** `validarDecimal` recorta con `trim()`, que también quita `U+00A0`, y acepta `'\u00a05'`. Anticipos lo rechaza antes de llamarla; en Ahorros y Cuentas acaba en `500` (`F-84`, [`#361`](https://github.com/ferboiar/timon/issues/361)).
+- **Espacios (`F-84`):** alrededor del importe solo se admiten espacio, tabulador, salto de línea y retorno de carro. Los demás que quita `trim()` (`U+00A0`, `U+2003`, `U+FEFF`…, el tabulador vertical y el salto de página) se rechazan con `mensajeInvalido`. MariaDB no admite los que no son ASCII y respondía `500`.
 
 | Consumidor | Campo | Máximo | Signo | Obligatorio |
 |---|---|---|---|---|

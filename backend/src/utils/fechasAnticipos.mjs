@@ -49,7 +49,8 @@ export function fechaAnclada(fechaInicioISO, k, meses) {
 
 /**
  * Devuelve la primera fecha anclada estrictamente posterior a ultimaFechaISO.
- * Se usa para continuar el plan a partir del último pago existente sin arrastrar desvíos.
+ * Se usa para continuar el plan a partir del último pago existente sin arrastrar desvíos. Puede devolver una fecha
+ * posterior a 9999: quien la guarde debe comprobarla (F-85).
  * @param {string} ultimaFechaISO - Última fecha de pago existente, en YYYY-MM-DD
  * @param {string} fechaInicioISO - Ancla de la secuencia, en YYYY-MM-DD
  * @param {number} meses - Meses por periodo
@@ -63,7 +64,9 @@ export function siguienteFechaAnclada(ultimaFechaISO, fechaInicioISO, meses) {
     const [anioInicio, mesInicio] = inicio.split('-').map(Number);
     const mesesEntre = (anioUltima - anioInicio) * 12 + (mesUltima - mesInicio);
     let k = Math.max(0, Math.ceil(mesesEntre / meses));
-    while (fechaAnclada(inicio, k, meses) <= ultima) k++;
+    // k cae en el mes de la última fecha o después: basta avanzar un periodo. En bucle seguía hasta el año 99990, porque
+    // se comparan textos y '10000-…' es menor que '9999-…' (F-85)
+    if (fechaAnclada(inicio, k, meses) <= ultima) k++;
     return fechaAnclada(inicio, k, meses);
 }
 

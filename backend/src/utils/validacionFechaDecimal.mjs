@@ -6,6 +6,8 @@
  * - Más de dos decimales solo se rechazan si el dominio pasa `mensajeDecimales` (DC-97); sin él se aceptan y
  *   MariaDB redondea al guardar. `signo: 'positivo'` sin `mensajeDecimales` acepta `0.001`, que se guardaría
  *   como `0.00`.
+ * - Alrededor de un importe en texto solo se admiten espacio, tabulador, salto de línea y retorno de carro
+ *   (F-84). No se usa `trim()`, que quita también espacios que MariaDB no admite, como `U+00A0`.
  */
 import { ErrorDeNegocio } from './errorDeNegocio.mjs';
 
@@ -13,7 +15,7 @@ import { ErrorDeNegocio } from './errorDeNegocio.mjs';
 const ANIO_MINIMO = 1000;
 const PATRON_FECHA_ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DIAS_POR_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const PATRON_DECIMAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
+const PATRON_DECIMAL = /^[ \t\n\r]*[+-]?(?:\d+(?:\.\d+)?|\.\d+)[ \t\n\r]*$/;
 
 /** Indica si `valor` es una fecha de calendario real `YYYY-MM-DD` entre 1000-01-01 y 9999-12-31. */
 export function esFechaCalendarioISO(valor) {
@@ -52,9 +54,8 @@ export function validarDecimal(valor, { maximo, obligatorio = false, signo = 'li
     if (typeof valor === 'number') {
         numero = valor;
     } else if (typeof valor === 'string') {
-        const texto = valor.trim();
-        if (!PATRON_DECIMAL.test(texto)) throw new ErrorDeNegocio(mensajeInvalido, 400);
-        numero = Number(texto);
+        if (!PATRON_DECIMAL.test(valor)) throw new ErrorDeNegocio(mensajeInvalido, 400);
+        numero = Number(valor);
     } else {
         throw new ErrorDeNegocio(mensajeInvalido, 400);
     }

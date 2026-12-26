@@ -30,8 +30,6 @@ const ID_MAXIMO = 2147483647; // INT de MariaDB: un id mayor no puede existir
 
 /** Valida un importe; `mensaje` cubre ausencia, formato y signo. */
 function validarImporte(valor, nombre, mensaje, { signo = 'noNegativo', obligatorio = true } = {}) {
-    // validarDecimal recorta con trim(), que también quita el espacio duro: aquí solo se admiten espacios ASCII
-    if (typeof valor === 'string' && /[^\t\n\r -~]/.test(valor)) throw new ErrorDeNegocio(mensaje, 400);
     validarDecimal(valor, {
         maximo: IMPORTE_MAXIMO_ANTICIPO,
         obligatorio,

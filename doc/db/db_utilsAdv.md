@@ -84,7 +84,7 @@ El algoritmo para `recalculatePaymentPlan` delega en `calcularCuotasPlan` (`back
 1. Obtiene todos los pagos existentes del anticipo
 2. Calcula en céntimos enteros el importe que falta por planificar (el importe pendiente menos los pagos pendientes), sin residuos de coma flotante (F-36, DC-94)
 3. Determina la fecha del próximo pago basándose en la periodicidad
-4. Si queda importe por planificar, exige que el sugerido sea finito y positivo y comprueba el límite de 1.200 pagos mediante producto entero (`porPlanificarC > 1200 * pagoSugeridoC`, de modo que `2412,00 € / 2,01 €` con exactamente 1.200 cuotas se acepta). Si falla no inserta pagos y, como va en la transacción de quien la llama, tampoco se guarda el anticipo ni cambia nada (F-02, F-24, F-27, DC-39)
+4. Si queda importe por planificar, exige que el sugerido sea finito y positivo y comprueba el límite de 1.200 pagos mediante producto entero (`porPlanificarC > 1200 * pagoSugeridoC`, de modo que `2412,00 € / 2,01 €` con exactamente 1.200 cuotas se acepta). Si falla no inserta pagos y, como va en la transacción de quien la llama, tampoco se guarda el anticipo ni cambia nada (F-02, F-24, F-27, DC-39) Antes de insertar cada cuota comprueba con `esFechaCalendarioISO` que su fecha no pasa del `9999-12-31` (F-85, DC-96); si pasa, responde 400 y quien llama deshace la transacción entera. Es el único punto que genera cuotas, así que la comprobación vale para todos los caminos.
 5. Crea nuevos pagos hasta cubrir el importe total del anticipo
 6. Actualiza la fecha fin prevista del anticipo
 

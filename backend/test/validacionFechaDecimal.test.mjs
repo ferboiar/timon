@@ -168,7 +168,7 @@ describe('diferencial de fechas frente a las copias anteriores', () => {
 
 const NUMEROS = [0, 0.001, 0.005, 0.01, 0.5, 5, 12.345, 1e3, 1e-7, 1e21, 99999999.98, 99999999.99, 99999999.991, 100000000, 9999999999.98, 9999999999.99, 9999999999.995, 10000000000, Number.MAX_VALUE, Number.MIN_VALUE, Infinity];
 const TEXTOS = ['', '0', '00', '007', '0.00', '0.001', '.5', '5.', '.', '5', '12.345', '1.2.3', '1,5', '1 000', '1_000', '1e3', '1E-3', '0x10', 'abc', 'NaN', 'Infinity', '99999999.98', '99999999.99', '99999999.991', '100000000.00', '100000000', '9999999999.98', '9999999999.99', '9999999999.991', '10000000000.00', '10000000000', '9'.repeat(400), '５'];
-const ESPACIOS = ['', ' ', '\t', '\n', '\u00A0'];
+const ESPACIOS = ['', ' ', '\t', '\n', '\r', '\v', '\f', '\u00A0', '\u2003', '\u2028', '\uFEFF'];
 const CORPUS_DECIMAL = [
     ...NUMEROS.flatMap((n) => [n, -n]),
     NaN,
@@ -261,9 +261,20 @@ describe('validarDecimal: mensajeDecimales rechaza más de dos decimales (F-76, 
 /** Más de dos decimales significativos, contados sobre el texto: no usa la fórmula de `validarDecimal`. */
 const tieneMasDeDosDecimales = (valor) => /\.\d\d\d*[1-9]|e-/.test(String(valor));
 
-// F-83 (DC-97): única diferencia frente a las copias anteriores a O-40. Lo que aceptaban con más de dos decimales es
-// ahora un 400 con el mensaje de la pantalla; todo lo demás conserva resultado, código y mensaje.
-describe('diferencial de decimales con las opciones de cada consumidor (diferencia declarada: F-83)', () => {
+/** Espacio que `trim()` quita y que no es uno de los cuatro admitidos: no usa el patrón de `validarDecimal`. */
+const tieneEspacioNoAdmitido = (valor) => typeof valor === 'string' && /[^\S \t\n\r]/.test(valor);
+
+// Diferencias declaradas frente a las copias anteriores a O-40; todo lo demás conserva resultado, código y mensaje:
+// - F-83 (DC-97): lo que aceptaban con más de dos decimales es ahora un 400 con el mensaje de la pantalla.
+// - F-84 (DC-97): cualquier texto con un espacio distinto de los cuatro ASCII admitidos da el 400 de formato, también
+//   si antes fallaba por rango o signo. Por HTTP, los no ASCII daban 500; \v y \f, 201.
+describe('diferencial de decimales con las opciones de cada consumidor (diferencias declaradas: F-83 y F-84)', () => {
+    const FORMATO_F84 = {
+        ahorrado: 'El importe ahorrado no es válido',
+        importe_periodico: 'El ahorro sugerido no es válido.',
+        'importe del movimiento': 'El importe del movimiento no es válido',
+        saldo_actual: 'El saldo actual no es válido'
+    };
     const RECHAZO_F83 = 'ErrorDeNegocio|400|null|El importe admite como máximo 2 decimales.';
     const NUMEROS_F83 = ['0.001', '0.005', '12.345', '1e-7', '5e-324'];
     const conSignos = (valores, signos) => signos.flatMap((s) => valores.map((v) => s + v));
@@ -288,19 +299,23 @@ describe('diferencial de decimales con las opciones de cada consumidor (diferenc
             (v) => validarSaldoActual(v)]
     ];
     for (const [nombre, actual, anterior] of consumidores) {
-        test(`${nombre}: solo cambia lo que tenía más de dos decimales; el resto, mismo resultado, código y mensaje`, () => {
+        test(`${nombre}: solo cambian los decimales (F-83) y los espacios (F-84); el resto, mismo resultado, código y mensaje`, () => {
             const vistos = new Set();
             const cambian = new Set();
+            const espacios = new Set();
             for (const valor of CORPUS_DECIMAL) {
                 const previo = resultado(() => anterior(valor));
-                const cambia = previo === 'acepta' && tieneMasDeDosDecimales(valor);
-                const esperado = cambia ? RECHAZO_F83 : previo;
+                const porEspacio = tieneEspacioNoAdmitido(valor);
+                const cambia = !porEspacio && previo === 'acepta' && tieneMasDeDosDecimales(valor);
+                const esperado = porEspacio ? 'ErrorDeNegocio|400|null|' + FORMATO_F84[nombre] : cambia ? RECHAZO_F83 : previo;
+                if (porEspacio && previo === 'acepta') for (const c of valor.match(/[^\S \t\n\r]/g)) espacios.add(c);
                 if (cambia) cambian.add(String(valor).trim());
                 vistos.add(previo);
                 assert.equal(resultado(() => actual(valor)), esperado, `${typeof valor} ${JSON.stringify(String(valor))}`);
             }
             assert.equal(vistos.size, nombre === 'importe_periodico' ? 4 : 3, 'el corpus alcanza todos los resultados');
-            assert.deepEqual([...cambian].sort(), [...CAMBIAN[nombre]].sort(), 'lista exacta de valores que cambian');
+            assert.deepEqual([...cambian].sort(), [...CAMBIAN[nombre]].sort(), 'F-83: lista exacta de valores que cambian');
+            assert.deepEqual([...espacios].sort(), ['\v', '\f', '\u00A0', '\u2003', '\u2028', '\uFEFF'].sort(), 'F-84: lista exacta de espacios que se aceptaban');
         });
     }
 
@@ -417,5 +432,37 @@ describe('F-83: decimales de Ahorros y Cuentas en todo el rango', () => {
         assert.equal(Number('9999999999.9800001'), 9999999999.98);
         assert.equal(resultado(() => ponerCuenta('9999999999.9800001')), 'acepta');
         assert.equal(resultado(() => ponerCuenta('9999999999.980001')), mensaje);
+    });
+});
+
+describe('F-84: espacios alrededor de un importe', () => {
+    const ADMITIDOS = [' ', '\t', '\n', '\r'];
+    const acepta = (valor) => resultado(() => validarDecimal(valor, { maximo: 100000, mensajeInvalido: 'formato', mensajeRango: 'rango' }));
+
+    test('los 65 536 códigos UTF-16 delante, detrás y en medio: solo se admiten cuatro espacios ASCII y solo por fuera', () => {
+        const limite = Error.stackTraceLimit;
+        Error.stackTraceLimit = 0;
+        try {
+            const vistos = { delante: [], detras: [], medio: [] };
+            for (let c = 0; c <= 0xffff; c += 1) {
+                const s = String.fromCharCode(c);
+                for (const [lugar, valor] of [['delante', s + '5.25'], ['detras', '5.25' + s], ['medio', '5' + s + '25']]) {
+                    const r = acepta(valor);
+                    if (r === 'acepta') vistos[lugar].push(s);
+                    else assert.equal(r, 'ErrorDeNegocio|400|null|formato', lugar + ' U+' + c.toString(16));
+                }
+            }
+            const cifras = [...'0123456789'];
+            assert.deepEqual(vistos.delante.sort(), [...ADMITIDOS, '+', '-', ...cifras].sort());
+            assert.deepEqual(vistos.detras.sort(), [...ADMITIDOS, ...cifras].sort());
+            assert.deepEqual(vistos.medio.sort(), ['.', ...cifras].sort());
+        } finally {
+            Error.stackTraceLimit = limite;
+        }
+    });
+
+    test('se admiten varios espacios seguidos por fuera, no un texto solo de espacios ni tras el signo', () => {
+        assert.equal(acepta(' \t\r\n5.25\n '), 'acepta');
+        for (const valor of ['', ' ', '\t\n', '- 5', '5 .25', '\u00a0', ' \u00a05']) assert.equal(acepta(valor), 'ErrorDeNegocio|400|null|formato', JSON.stringify(valor));
     });
 });
