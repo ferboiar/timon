@@ -3,7 +3,8 @@ import { formatearImporte } from '../../utils/importeFormato.js';
 
 // Tabla fija y no Intl: la abreviatura de septiembre cambia con la versión de ICU del navegador
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const mes = (fecha) => `${MESES[Number(fecha.slice(5, 7)) - 1]}-${fecha.slice(2, 4)}`;
+/** «mar-25» a partir de una fecha AAAA-MM-DD. */
+export const mesCorto = (fecha) => `${MESES[Number(fecha.slice(5, 7)) - 1]}-${fecha.slice(2, 4)}`;
 
 /** «Se ha creado 1 cuota de 34,00 € (sep-27).» o «Se han creado 3 cuotas (de sep-27 a nov-27).»; vacío si no hay cuotas. */
 function contarCuotas(participio, cuotas) {
@@ -13,12 +14,12 @@ function contarCuotas(participio, cuotas) {
         const [{ fecha, importe, importeAnterior }] = cuotas;
         const cambio = participio === 'ajustado' ? `${formatearImporte(importeAnterior)} a ${formatearImporte(importe)}` : formatearImporte(importe);
 
-        return `Se ha ${participio} 1 cuota de ${cambio} (${mes(fecha)}).`;
+        return `Se ha ${participio} 1 cuota de ${cambio} (${mesCorto(fecha)}).`;
     }
 
     const fechas = cuotas.map((c) => c.fecha).sort();
-    const desde = mes(fechas[0]);
-    const hasta = mes(fechas.at(-1));
+    const desde = mesCorto(fechas[0]);
+    const hasta = mesCorto(fechas.at(-1));
 
     return `Se han ${participio} ${cuotas.length} cuotas (${desde === hasta ? desde : `de ${desde} a ${hasta}`}).`;
 }

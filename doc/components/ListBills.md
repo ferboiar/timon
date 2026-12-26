@@ -88,10 +88,11 @@ El componente `ListBills` permite la administración completa de recibos periód
 | `openNew(periodicity)` | Inicializa un nuevo objeto recibo para la periodicidad indicada, en modo manual y sin fecha inicial (F-18) |
 | `guardarRecibo()` | Guarda un recibo nuevo o actualiza uno existente; si no ha cambiado nada y `modoFechas` sigue en manual, avisa «No se ha cambiado nada.» y no envía la petición (DC-30); elegir el modo automático cuenta como cambio (F-45). Antes de enviar comprueba que todas las fechas sean del año del recibo (DC-14) y envía `permitirFueraDeAnio` (DC-29). El servidor guarda el concepto en minúsculas (DC-31) y la pantalla lo capitaliza al mostrarlo |
 | `editBill(prod, openFCDialog)` | Carga los datos de un recibo existente para su edición, siempre en modo de fechas manual (F-04); guarda el año de su `fecha_inicial` en `anioReciboGuardado` (DC-14) |
-| `confirmDeleteBill(prod)` | Prepara la eliminación de un recibo |
-| `deleteBill()` | Elimina un recibo seleccionado |
-| `confirmDeleteSelected()` | Prepara la eliminación de recibos seleccionados |
-| `deleteSelectedBills()` | Elimina los recibos seleccionados |
+| `confirmDeleteBill(prod, { inactivo })` | Pregunta por el cargo si la fila lleva `fecha`; si no, o en «Inactivos», consulta antes el recibo entero (`BillService.getBills`) y pregunta por él o explica por qué no se puede borrar (U-38) |
+| `deleteBill()` | Elimina el cargo o el recibo de `borrado` y recarga, también si falla (U-39) |
+| `recargarTrasBorrar()` | Recarga las cuatro tarjetas e «Inactivos», y quita de la selección lo que ya no está en pantalla (U-39) |
+| `confirmDeleteSelected()` | Abre el diálogo de la selección; con el interruptor de DC-21, consulta antes qué pagados se perderían |
+| `deleteSelectedBills()` | Elimina los seleccionados con una petición por recibo y fecha, cuenta los borrados y los fallidos y deja marcados solo estos (U-39) |
 
 ### Carga de Datos Relacionados
 
@@ -204,7 +205,22 @@ Antes de enviar, `guardarRecibo()` comprueba también que todas las fechas sean 
 
 Cada tabla de periodicidad mantiene **su propia** selección: `selectedAnualBills`, `selectedQuarterlyBills`, `selectedBimonthlyBills` y `selectedMonthlyBills`. La de trimestrales usa `selectedQuarterlyBills` desde F-30; antes compartía el estado de bimestrales, de modo que seleccionar en una tabla afectaba a la otra. El botón «Borrar» de la barra reúne las cuatro selecciones.
 
-El diálogo de confirmación muestra el **concepto** del recibo (`bill.concepto`). Hasta F-31 usaba `bill.name`, un campo que no existe en los datos, así que el nombre salía vacío. Lo cubren la guarda estática `backend/test/plantillasRecibos.test.mjs` y el spec `e2e/tests/recibosBorrado.spec.mjs`, que abre el diálogo de un recibo real y cancela sin borrar nada.
+### Qué se borra y qué se avisa (U-38, U-39)
+
+Los textos y las comprobaciones están en `src/views/pages/borradoRecibos.js`, funciones puras probadas en `backend/test/borradoRecibos.test.mjs`.
+
+| Papelera | Qué borra | Pregunta |
+|---|---|---|
+| De un cargo, incluida una fila de Anuales | Ese cargo | «…borrar el cargo del 10/11/26 del recibo «X»?» |
+| De un recibo agrupado o de «Inactivos» | El recibo entero | «…borrar el recibo «X» (2025) con sus 3 cargos?» |
+
+- **«Inactivos»** tiene una fila por recibo, con el año de su `fecha_inicial`, y no depende del selector de año. Antes de preguntar comprueba el recibo y, si no se puede borrar, dice por qué y no envía nada: tiene cargos activos, hay un recibo de un año posterior o tiene cargos pagados sin el interruptor de DC-21. **El bloqueo por cargos activos es solo de la pantalla:** el servidor borraría el recibo con ellos.
+- **Interruptor de DC-21:** si se van a perder cargos pagados, el diálogo lo avisa en rojo con su número y sus meses. Vale para «Inactivos», los recibos agrupados, un cargo pagado suelto y la selección múltiple.
+- **Si la consulta previa falla**, se muestra el error y no se pregunta.
+- **Anuales** usa el cargo (`fc_id`) como clave de fila, así que se marca solo el pulsado.
+- **Tras borrar se recarga todo**, también si falla. Un fallo en un borrado suelto deja el diálogo abierto; en uno múltiple se ve «Borrados 1 de 2» con el motivo.
+
+El diálogo de confirmación muestra el **concepto** del recibo. Hasta F-31 usaba `bill.name`, un campo que no existe en los datos, así que el nombre salía vacío. Lo cubren la guarda estática `backend/test/plantillasRecibos.test.mjs` y el spec `e2e/tests/recibosBorrado.spec.mjs`, que abre el diálogo de un recibo real y cancela sin borrar nada.
 
 U-22 amplía la cobertura del mismo spec: crea un `e2e_anual_…` y un `e2e_mensual_…`, activa la multiselección de las dos tarjetas, comprueba que las selecciones son independientes (`selectedAnualBills` frente a `selectedMonthlyBills`), que cancelar el borrado múltiple no envía ninguna petición y que confirmarlo borra los dos recibos. `e2e/tests/recibosTrimestrales.spec.mjs` crea siempre su `e2e_bimestral_…` de apoyo y filtra las tarjetas por el buscador. El guardado sin cambios y el paso a modo de fechas automático (F-45, DC-30) y la normalización a minúsculas (F-44) se cubren en `e2e/tests/guardadoYNormalizacion.spec.mjs`, que cuenta las peticiones con `page.route`.
 
@@ -229,10 +245,10 @@ U-22 amplía la cobertura del mismo spec: crea un `e2e_anual_…` y un `e2e_mens
 - toggleCardMenu construye las opciones Añadir, Actualizar, Multiselección y Exportar; en trimestrales, bimestrales y mensuales añade Expandir y Contraer.
 - La plantilla monta un único `<Menu id="config_menu" ref="menuRef">` para las cuatro tarjetas (U-17); antes había uno por tarjeta con el mismo `id` y el mismo `ref`.
 - showSelector alterna la columna de selección múltiple. Las tablas trimestral y bimestral mantienen selecciones independientes (F-30).
-- agruparPorRecibo agrupa filas por ID y controla la visibilidad de inactivos; groupedInactiveBills se construye aparte.
+- agruparPorRecibo agrupa filas por ID y controla la visibilidad de inactivos; groupedInactiveBills agrupa también por ID, con los datos del primer cargo inactivo, que son los que usa su lápiz.
 - copiarExpansion y restaurarExpansion conservan las filas abiertas al recargar; el cambio de año las contrae.
 - expandir, contraer, toggleExpandCollapseAll y checkGlobalExpandState controlan la expansión global y por tabla.
 - toggleComment, saveComment y hideComment gestionan las ventanas emergentes de comentarios.
 - exportCSV admite una periodicidad o all; el botón superior exporta todas a allBills.csv. Usa el importe del cargo si existe, BOM UTF-8, separador punto y coma y coma decimal. Desde F-19 construye el fichero con la utilidad común ([utils/csv](../utils/csv.md)): escape de `;`, comillas y saltos de línea, neutralización de fórmulas y `null`/`undefined` como campo vacío.
 - El botón Actualizar fechas y el botón Cargar están comentados en la plantilla.
-- El diálogo de borrado muestra `bill.concepto` (F-31).
+- El diálogo de borrado muestra el concepto guardado (F-31).

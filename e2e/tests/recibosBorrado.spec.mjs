@@ -6,7 +6,7 @@
  * - `src/router/index.js`: ruta `/pages/bills` (componente `ListBills.vue`).
  * - `ListBills.vue`: toolbar con «Nuevo» y, en cada fila (`table tbody tr`), un botón con
  *   `pi-trash` que llama a `confirmDeleteBill`; el diálogo es `header="Confirmar"` con
- *   «No» y «Sí» y el texto «¿Seguro que quieres borrar el recibo <b>concepto</b>?».
+ *   «No» y «Sí» y el texto que compone `borradoRecibos.js`: por el cargo o por el recibo entero (U-38).
  * - `ListBills.vue` (U-22): cada tarjeta enlaza su propia selección (`selectedAnualBills`,
  *   `selectedMonthlyBills`, …) y el botón «Borrar» de la barra reúne las cuatro y abre
  *   `deleteSelectedBillsDialog` («¿Seguro que quieres borrar los recibos seleccionados?»).
@@ -23,12 +23,15 @@
  * comprueba que las dos tarjetas mantienen selecciones independientes, que cancelar el borrado
  * múltiple no envía ninguna petición y que confirmarlo borra los dos recibos; limpieza por API en
  * `afterEach`. No se toca ningún otro dato.
+ *
+ * El último bloque (U-38, U-39) crea recibos `e2e_…` inactivos y anuales con varios cargos y comprueba qué se pide, qué
+ * se impide, qué queda en la base y qué queda en pantalla y en la selección.
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { peticionApi } from './helpers/api.mjs';
+import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
-import { urlDe } from './helpers/timon.mjs';
+import { abrirAjustes, exigirBaseDePrueba, urlDe } from './helpers/timon.mjs';
 import { abrirRecibos, dialogoConfirmar, filas, filtrar, recargarRecibos, tarjeta } from './helpers/ui.mjs';
 
 test.describe('Recibos: diálogo de borrado (F-31)', () => {
@@ -66,7 +69,8 @@ test.describe('Recibos: diálogo de borrado (F-31)', () => {
         const texto = (await dialogo.innerText()).replace(/\s+/g, ' ').trim();
 
         // F-31: hay un nombre detrás de «el recibo» y no es un campo ausente
-        expect(texto).toMatch(/borrar el recibo \S{2,}/i);
+        // Una fila de Anuales es un cargo; una agrupada, el recibo entero (U-38)
+        expect(texto).toMatch(/borrar el (cargo del \S+ del recibo|recibo) «\S{2,}»/i);
         expect(texto.toLowerCase()).not.toContain('undefined');
         expect(texto.toLowerCase()).not.toContain('null');
 
@@ -261,5 +265,279 @@ test.describe('Recibos: selección de anuales y mensuales y borrado múltiple (U
         await expect(filaMensual).toHaveCount(0);
         await expect.poll(() => idsDelConcepto(page, { ...estado, concepto: estado.anual, periodicidad: 'anual' })).toEqual([]);
         await expect.poll(() => idsDelConcepto(page, { ...estado, concepto: estado.mensual, periodicidad: 'mensual' })).toEqual([]);
+    });
+});
+
+test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-39)', () => {
+    const ANIO = new Date().getFullYear();
+    const ANTES = ANIO - 1;
+    let api;
+    let borrados = [];
+    const anotar = (peticion) => {
+        if (peticion.method() === 'DELETE' && peticion.url().includes('/api/recibos/')) borrados.push(new URL(peticion.url()).searchParams);
+    };
+
+    test.beforeEach(async ({ paginaSesion: page }) => {
+        ({ api } = await abrirRecibos(page));
+        borrados = [];
+        page.on('request', anotar);
+    });
+
+    test.afterEach(async ({ paginaSesion: page }, testInfo) => {
+        page.off('request', anotar);
+        if (testInfo.status !== testInfo.expectedStatus) await adjuntarDiagnostico(testInfo, page, 'fallo al borrar recibos (U-38, U-39)');
+        await registro.limpiar(clienteDePagina(page, api));
+    });
+
+    /** Crea un recibo con sus cargos `[fecha, estado, activo]` y devuelve su id. */
+    const crear = async (page, concepto, periodicidad, cargos) => {
+        registro.recibo(concepto);
+        const categoria = (await listadoApi(page, api, '/api/categorias'))[0].nombre;
+        const cuenta_id = (await listadoApi(page, api, '/api/cuentas'))[0].id;
+        const previos = new Set((await listadoApi(page, api, '/api/recibos')).map((r) => r.id));
+        const cargo = cargos.map(([fecha, estado = 'pendiente', activo = 0]) => ({ fecha, estado, comentario: '', activo }));
+        const alta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo: { concepto, periodicidad, importe: 10, categoria, cuenta_id, modoFechas: 'manual', cargo } });
+        expect(alta.status, alta.texto).toBe(201);
+
+        return (await listadoApi(page, api, '/api/recibos')).find((r) => !previos.has(r.id)).id;
+    };
+    const fechas = async (page, id) =>
+        (await listadoApi(page, api, '/api/recibos'))
+            .filter((r) => r.id === id)
+            .map((r) => r.fecha)
+            .sort();
+    const enTarjeta = (page, titulo, concepto) =>
+        tarjeta(page, titulo)
+            .locator('table tbody tr')
+            .filter({ hasText: new RegExp(concepto, 'i') });
+    const papelera = (fila) => fila.locator('button:has(.pi-trash)').first().click();
+    const confirmar = async (page, pregunta) => {
+        const dialogo = dialogoConfirmar(page, pregunta);
+        await expect(dialogo).toBeVisible();
+        await dialogo.getByRole('button', { name: 'Sí' }).click();
+    };
+    /** Activa el interruptor de DC-21 sin recargar la página, porque solo dura la sesión. */
+    const permitirPagados = async (page) => {
+        await page.locator('.layout-topbar button:has(.pi-user)').click();
+        await page.getByRole('menuitem', { name: 'Ajustes' }).click();
+        await page.getByRole('tab', { name: 'Administrar recibos' }).click();
+        // La pestaña es otra tarjeta que contiene a esta: la última es la de la opción
+        const opcion = tarjeta(page, 'Permitir editar/borrar recibos pagados').last();
+        await opcion.getByRole('switch').click();
+        await expect(opcion.getByText('Activada', { exact: true })).toBeVisible();
+        await page.locator('a[href$="/pages/bills"]').first().click();
+        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
+    };
+
+    test('Inactivos: una fila por recibo con su año, y la papelera borra ese recibo entero', async ({ paginaSesion: page }) => {
+        const concepto = await nombre('e2e_bimestral', LIMITES.recibos);
+        const viejo = await crear(page, concepto, 'bimestral', [[`${ANTES}-02-10`], [`${ANTES}-04-10`]]);
+        const nuevo = await crear(page, concepto, 'bimestral', [[`${ANIO}-02-10`], [`${ANIO}-04-10`], [`${ANIO}-06-10`]]);
+        await recargarRecibos(page);
+
+        const filasInactivas = enTarjeta(page, 'Inactivos', concepto);
+        await expect(filasInactivas).toHaveCount(2);
+        const delAnio = (anio) => filasInactivas.filter({ has: page.getByRole('cell', { name: String(anio), exact: true }) });
+        await expect(delAnio(ANTES)).toHaveCount(1);
+
+        // El lápiz de cada fila edita su propio recibo y envía el mismo cargo que antes
+        const dialogo = page.getByRole('dialog', { name: 'Detalle del recibo' });
+        for (const [anio, id] of [
+            [ANTES, viejo],
+            [ANIO, nuevo]
+        ]) {
+            await delAnio(anio).locator('button:has(.pi-pencil)').click();
+            await dialogo.locator('#importe').fill('25');
+            const [guardado] = await Promise.all([page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/recibos')), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
+            await expect(dialogo).toBeHidden();
+            const enviado = guardado.postDataJSON();
+            expect([enviado.id, enviado.importe, enviado.cargo.filter((c) => c.id).map((c) => [c.fecha, c.activo])]).toEqual([id, 25, [[`${anio}-02-10`, 0]]]);
+        }
+
+        await papelera(delAnio(ANIO));
+        await confirmar(page, `borrar el recibo «${concepto}» (${ANIO}) con sus 3 cargos?`);
+        await expect(page.getByText('Recibo eliminado', { exact: true })).toBeVisible();
+        await expect(filasInactivas).toHaveCount(1);
+        await expect(delAnio(ANTES)).toHaveCount(1);
+        expect(borrados.map((b) => b.has('fecha'))).toEqual([false]);
+        expect([await fechas(page, nuevo), await fechas(page, viejo)]).toEqual([[], [`${ANTES}-02-10`, `${ANTES}-04-10`]]);
+    });
+
+    test('Inactivos: dice por qué no se puede borrar y no envía nada', async ({ paginaSesion: page }) => {
+        const mixto = await nombre('e2e_bimestral', LIMITES.recibos);
+        await crear(page, mixto, 'bimestral', [[`${ANIO}-02-10`], [`${ANIO}-04-10`, 'pendiente', 1]]);
+        const pagado = await nombre('e2e_trimestral', LIMITES.recibos);
+        await crear(page, pagado, 'trimestral', [[`${ANTES}-03-10`, 'cargado'], [`${ANTES}-06-10`]]);
+        await recargarRecibos(page);
+
+        for (const [concepto, motivo] of [
+            [mixto, 'Tiene 1 cargo activo. Edítalo y desactívalo entero antes de borrarlo.'],
+            [pagado, `No se puede borrar «${pagado}» (${ANTES}): tiene 1 cargo pagado.`]
+        ]) {
+            await papelera(enTarjeta(page, 'Inactivos', concepto));
+            await expect(page.getByText(motivo, { exact: true })).toBeVisible();
+            await expect(dialogoConfirmar(page)).toBeHidden();
+        }
+
+        // Si la consulta previa falla, tampoco se pregunta
+        const TODOS = /\/api\/recibos$/;
+        await page.route(TODOS, (ruta) => ruta.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'fallo simulado' }) }));
+        await papelera(enTarjeta(page, 'Inactivos', pagado));
+        await expect(page.getByText('No se ha podido comprobar el recibo, así que no se borra: fallo simulado')).toBeVisible();
+        await expect(dialogoConfirmar(page)).toBeHidden();
+        await page.unroute(TODOS);
+        expect(borrados).toEqual([]);
+    });
+
+    test('Inactivos: un recibo con otro posterior indica cuál hay que borrar antes', async ({ paginaSesion: page }) => {
+        const concepto = await nombre('e2e_gen_rec', LIMITES.recibos);
+        await crear(page, concepto, 'bimestral', [[`${ANTES}-02-10`], [`${ANTES}-04-10`]]);
+        await abrirAjustes(page, 'Base de Datos');
+        await exigirBaseDePrueba(page);
+        expect((await peticionApi(page, api, { metodo: 'POST', ruta: '/api/ajustes/recibos/generar-anio', cuerpo: { simular: false } })).status).toBe(200);
+
+        await abrirRecibos(page);
+        const fila = enTarjeta(page, 'Inactivos', concepto).filter({ has: page.getByRole('cell', { name: String(ANTES), exact: true }) });
+        await papelera(fila);
+        await expect(page.getByText(`No se puede borrar «${concepto}» (${ANTES}): ya existe el de ${ANIO}. Borra antes el de ${ANIO}.`, { exact: true })).toBeVisible();
+        expect(borrados).toEqual([]);
+    });
+
+    test('con el interruptor de DC-21 avisa de los pagados que se pierden, en Inactivos, agrupados y selección', async ({ paginaSesion: page }) => {
+        const inactivo = await nombre('e2e_bimestral', LIMITES.recibos);
+        const idInactivo = await crear(page, inactivo, 'bimestral', [[`${ANIO}-02-10`, 'cargado'], [`${ANIO}-04-10`, 'cargado'], [`${ANIO}-06-10`]]);
+        const agrupado = await nombre('e2e_trimestral', LIMITES.recibos);
+        const idAgrupado = await crear(page, agrupado, 'trimestral', [
+            [`${ANIO}-03-10`, 'cargado', 1],
+            [`${ANIO}-12-10`, 'pendiente', 1]
+        ]);
+        const c = String(ANIO).slice(-2);
+        await recargarRecibos(page);
+
+        // Sin el interruptor, el recibo agrupado se pregunta sin ese aviso y el servidor lo rechaza
+        await papelera(enTarjeta(page, 'Trimestrales', agrupado));
+        await expect(dialogoConfirmar(page, 'con sus 2 cargos?')).toBeVisible();
+        await expect(page.getByText(/Se perder/)).toHaveCount(0);
+        await dialogoConfirmar(page).getByRole('button', { name: 'No' }).click();
+
+        await permitirPagados(page);
+        await papelera(enTarjeta(page, 'Inactivos', inactivo));
+        await confirmar(page, `Se perderán 2 cargos pagados (de feb-${c} a abr-${c}).`);
+        await expect(enTarjeta(page, 'Inactivos', inactivo)).toHaveCount(0);
+
+        await activarMultiseleccion(page, 'Trimestrales');
+        await enTarjeta(page, 'Trimestrales', agrupado).locator('td').first().click();
+        await page.getByRole('button', { name: 'Borrar', exact: true }).click();
+        await expect(dialogoConfirmar(page, 'recibos seleccionados')).toContainText(`Se perderá 1 cargo pagado (mar-${c}).`);
+        await dialogoConfirmar(page).getByRole('button', { name: 'No' }).click();
+
+        await papelera(enTarjeta(page, 'Trimestrales', agrupado));
+        await confirmar(page, `Se perderá 1 cargo pagado (mar-${c}).`);
+        await expect(enTarjeta(page, 'Trimestrales', agrupado)).toHaveCount(0);
+        expect([await fechas(page, idInactivo), await fechas(page, idAgrupado)]).toEqual([[], []]);
+    });
+
+    test('un cargo que ya no existe: avisa y la lista se recarga sola, también en Inactivos', async ({ paginaSesion: page }) => {
+        const mensual = await nombre('e2e_mensual', LIMITES.recibos);
+        const id = await crear(page, mensual, 'mensual', [
+            [`${ANIO}-11-10`, 'pendiente', 1],
+            [`${ANIO}-12-10`, 'pendiente', 1]
+        ]);
+        const inactivo = await nombre('e2e_bimestral', LIMITES.recibos);
+        const idInactivo = await crear(page, inactivo, 'bimestral', [[`${ANIO}-02-10`]]);
+        await recargarRecibos(page);
+        await enTarjeta(page, 'Mensuales', mensual).locator('button[aria-expanded]').click();
+        const cargos = page.locator('tr.p-datatable-row-expansion table tbody tr:has(.pi-trash)');
+        await expect(cargos).toHaveCount(2);
+
+        // Otra persona borra el cargo y el recibo inactivo
+        for (const ruta of [`/api/recibos/${id}?fecha=${ANIO}-11-10`, `/api/recibos/${idInactivo}`]) expect((await peticionApi(page, api, { metodo: 'DELETE', ruta })).status).toBe(200);
+        await papelera(cargos.first());
+        await confirmar(page, `borrar el cargo del 10/11/${String(ANIO).slice(-2)} del recibo «${mensual}»?`);
+        await expect(page.getByText('Error al eliminar el cargo: El recibo no tiene ningún cargo en esa fecha.')).toBeVisible();
+        await expect(cargos).toHaveCount(1);
+        await expect(enTarjeta(page, 'Inactivos', inactivo)).toHaveCount(0);
+        await dialogoConfirmar(page).getByRole('button', { name: 'No' }).click();
+
+        await papelera(cargos.first());
+        await confirmar(page, 'borrar el cargo del 10/12/');
+        await expect(page.getByText('Cargo eliminado', { exact: true })).toBeVisible();
+        await expect(enTarjeta(page, 'Mensuales', mensual)).toHaveCount(0);
+    });
+
+    test('Anuales: marca solo el cargo pulsado, no repite la fecha y deja seleccionado lo que falla', async ({ paginaSesion: page }) => {
+        const marcadas = (filasTabla) => filasTabla.evaluateAll((nodos) => nodos.map((n) => n.getAttribute('data-p-selected')));
+        const borrarSeleccion = async () => {
+            await page.getByRole('button', { name: 'Borrar', exact: true }).click();
+            await confirmar(page, 'recibos seleccionados');
+        };
+        const concepto = await nombre('e2e_anual', LIMITES.recibos);
+        const libre = await crear(page, concepto, 'anual', [
+            [`${ANIO}-10-10`, 'pendiente', 1],
+            [`${ANIO}-10-10`, 'pendiente', 1],
+            [`${ANIO}-11-10`, 'pendiente', 1]
+        ]);
+        const cerrado = await crear(page, concepto, 'anual', [[`${ANTES}-12-10`, 'pendiente', 1]]);
+        await recargarRecibos(page);
+        await activarMultiseleccion(page, 'Anuales');
+        const filasAnual = enTarjeta(page, 'Anuales', concepto);
+        await expect(filasAnual).toHaveCount(4);
+        const deFecha = (texto) => filasAnual.filter({ hasText: texto });
+        const [oct, nov, dic] = [
+            ['10', ANIO],
+            ['11', ANIO],
+            ['12', ANTES]
+        ].map(([mes, anio]) => `10/${mes}/${String(anio).slice(-2)}`);
+
+        await deFecha(nov).locator('td').first().click();
+        expect(await marcadas(deFecha(nov))).toEqual(['true']);
+        expect(await marcadas(deFecha(oct))).toEqual(['false', 'false']);
+
+        // Los dos del mismo día van en una petición. El de diciembre se paga y queda cerrado: falla y sigue marcado
+        for (const i of [0, 1]) await deFecha(oct).nth(i).locator('td').first().click();
+        await deFecha(dic).locator('td').first().click();
+        expect(await marcadas(filasAnual)).toEqual(['true', 'true', 'true', 'true']);
+        const fila = (await listadoApi(page, api, '/api/recibos')).find((r) => r.id === cerrado);
+        const pagar = {
+            id: cerrado,
+            concepto,
+            periodicidad: 'anual',
+            importe: 10,
+            categoria: fila.categoria,
+            cuenta_id: fila.cuenta_id,
+            modoFechas: 'manual',
+            cargo: [{ id: fila.fc_id, fecha: fila.fecha, estado: 'cargado', comentario: '', activo: 1 }]
+        };
+        expect((await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo: pagar })).status).toBe(201);
+
+        await borrarSeleccion();
+        await expect(page.getByText(`Borrados 3 de 4. «${concepto}»: No se puede borrar un cargo pagado de un mes anterior: ese periodo está cerrado.`)).toBeVisible();
+        expect(borrados.map((b) => b.get('fecha')).sort()).toEqual([`${ANTES}-12-10`, `${ANIO}-10-10`, `${ANIO}-11-10`]);
+        await expect(dialogoConfirmar(page)).toBeHidden();
+        expect([await fechas(page, libre), await fechas(page, cerrado)]).toEqual([[], [`${ANTES}-12-10`]]);
+        // El atrasado ya está pagado: no sale en el año en curso (DC-18) y no queda nada marcado que no se vea
+        await expect(filasAnual).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Borrar', exact: true })).toBeDisabled();
+    });
+
+    test('un borrado múltiple a medias deja marcada solo la fila que ha fallado', async ({ paginaSesion: page }) => {
+        const concepto = await nombre('e2e_trimestral', LIMITES.recibos);
+        const conPagado = await crear(page, concepto, 'trimestral', [
+            [`${ANIO}-03-10`, 'cargado', 1],
+            [`${ANIO}-12-10`, 'pendiente', 1]
+        ]);
+        const libre = await crear(page, concepto, 'trimestral', [[`${ANIO}-12-11`, 'pendiente', 1]]);
+        await recargarRecibos(page);
+        await activarMultiseleccion(page, 'Trimestrales');
+        const filasTabla = enTarjeta(page, 'Trimestrales', concepto);
+        await expect(filasTabla).toHaveCount(2);
+        for (const i of [0, 1]) await filasTabla.nth(i).locator('td').first().click();
+        await page.getByRole('button', { name: 'Borrar', exact: true }).click();
+        await confirmar(page, 'recibos seleccionados');
+
+        await expect(page.getByText(`Borrados 1 de 2. «${concepto}»: No se puede borrar un recibo con cargos pagados.`)).toBeVisible();
+        await expect(filasTabla).toHaveCount(1);
+        await expect(filasTabla).toHaveAttribute('data-p-selected', 'true');
+        expect([(await fechas(page, conPagado)).length, (await fechas(page, libre)).length]).toEqual([2, 0]);
     });
 });
