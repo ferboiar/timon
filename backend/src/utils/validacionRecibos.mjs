@@ -138,3 +138,9 @@ export function validarRecibo({ id, concepto, periodicidad, importe, categoria, 
         throw new ErrorDeNegocio('Para editar un recibo en modo manual hay que indicar cargo.', 400);
     }
 }
+
+/** Valida el id y la fecha de un borrado (F-87); sin fecha se borra el recibo entero, así que una vacía se rechaza. */
+export function validarBorradoRecibo({ id, fecha } = {}) {
+    leerEnteroPositivo(id, 'id');
+    if (fecha !== undefined && fecha !== null) validarFecha(fecha, 'La fecha del cargo');
+}

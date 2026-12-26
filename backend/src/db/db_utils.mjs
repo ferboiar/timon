@@ -13,7 +13,7 @@ import { hoyEnZona } from './db_ajustes.mjs';
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
-import { fechasInformadas, normalizarConceptoRecibo, validarRecibo } from '../utils/validacionRecibos.mjs';
+import { fechasInformadas, normalizarConceptoRecibo, validarBorradoRecibo, validarRecibo } from '../utils/validacionRecibos.mjs';
 
 const validFilters = ['periodicidad', 'fecha', 'año', 'concepto', 'categoria', 'estado', 'activo'];
 
@@ -720,9 +720,11 @@ class ErrorDeRecibo extends ErrorDeNegocio {
  *   Excepción: un cargo pagado suelto sí se puede borrar durante el mes en que vence (para rectificar); los de meses anteriores están cerrados.
  *   Con forzar = true (opción de sesión del administrador, DC-21) también se pueden borrar los cargos pagados de meses cerrados.
  * - Al borrar un recibo que procede de otro, el origen queda con replicar = 0 para que el evento anual no lo recree.
+ * - Si el recibo no tiene ningún cargo en la fecha pedida, lanza un 404 y no escribe nada (F-87).
  * @returns {boolean} - false si el recibo no existe
  */
 async function deleteRecibo(id, fecha, periodicidad, hoy, forzar = false, usuarioId = null) {
+    validarBorradoRecibo({ id, fecha });
     let connection;
     usuarioId = usuarioId ?? null;
     try {
@@ -738,19 +740,21 @@ async function deleteRecibo(id, fecha, periodicidad, hoy, forzar = false, usuari
         const reciboOrigenId = recibos[0].recibo_origen_id;
 
         const soloUnaFecha = Boolean(fecha);
-        const fechaFormateada = soloUnaFecha ? new Date(fecha).toISOString().split('T')[0] : null;
         const filtroFecha = soloUnaFecha ? ' AND fecha = ?' : '';
-        const parametros = soloUnaFecha ? [id, fechaFormateada] : [id];
+        const parametros = soloUnaFecha ? [id, fecha] : [id];
 
         const mesActual = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
         const filtroPagados = soloUnaFecha ? filtroFecha + " AND DATE_FORMAT(fecha, '%Y-%m') <> ?" : '';
-        const parametrosPagados = soloUnaFecha ? [id, fechaFormateada, mesActual] : [id];
+        const parametrosPagados = soloUnaFecha ? [id, fecha, mesActual] : [id];
         const [[pagados]] = await connection.execute(`SELECT COUNT(*) AS total FROM fechas_cargo WHERE recibo_id = ? AND estado = 'cargado'${filtroPagados}`, parametrosPagados);
         if (!forzar && Number(pagados.total) > 0) {
             throw new ErrorDeRecibo(soloUnaFecha ? 'No se puede borrar un cargo pagado de un mes anterior: ese periodo está cerrado.' : 'No se puede borrar un recibo con cargos pagados.', 409);
         }
 
-        await connection.execute(`DELETE FROM fechas_cargo WHERE recibo_id = ?${filtroFecha}`, parametros);
+        const [cargos] = await connection.execute(`DELETE FROM fechas_cargo WHERE recibo_id = ?${filtroFecha}`, parametros);
+        if (soloUnaFecha && cargos.affectedRows === 0) {
+            throw new ErrorDeRecibo('El recibo no tiene ningún cargo en esa fecha.', 404);
+        }
 
         if (soloUnaFecha) {
             const [[restantes]] = await connection.execute('SELECT COUNT(*) AS total FROM fechas_cargo WHERE recibo_id = ?', [id]);
