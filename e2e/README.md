@@ -44,7 +44,7 @@ Para ejecutar la **suite completa**, la forma recomendada es usar la **réplica 
 cd e2e
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia (recomendado)
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias   # argumentos para Playwright
-npx playwright test --list         # los 94 tests declarados en 23 ficheros, sin ejecutarlos
+npx playwright test --list         # los 103 tests declarados en 24 ficheros, sin ejecutarlos
 ```
 
 > [!WARNING]
@@ -118,7 +118,7 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 | `scripts/setup.mjs` / `scripts/teardown.mjs` | `globalSetup` y `globalTeardown` de Playwright (entorno y parada ordenada) |
 | `scripts/ultimo-verde.mjs` | Guarda y compara `.last-green.json` para el triage |
 | `scripts/mapa-fuentes.mjs` | Mapa spec → ficheros de Timón que justifican cada aserción |
-| `scripts/lista-specs.mjs` | `npm run e2e:lista`: catálogo de los 23 specs y sus fuentes; falla si falta alguno |
+| `scripts/lista-specs.mjs` | `npm run e2e:lista`: catálogo de los 24 specs y sus fuentes; falla si falta alguno |
 | `scripts/tiempo.mjs` | `conTiempo`: duración de los scripts propios, también cuando fallan |
 | `tests/fixtures.mjs` | Conexión CDP, contexto aislado de auth y contexto de sesión compartida |
 | `tests/helpers/timon.mjs` | `asegurarSesion`, login, navegación y CRUD de categorías |
@@ -135,6 +135,7 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 | `tests/recibosBorrado.spec.mjs` | Recibos: el diálogo de borrado muestra el concepto del recibo (no crea ni borra datos) y la selección independiente de anuales y mensuales con el borrado múltiple desde la barra (U-22); crea y borra sus recibos `e2e_anual_…` y `e2e_mensual_…` |
 | `tests/anticiposBorradoMultiple.spec.mjs` | Anticipos: borrado múltiple desde la barra (F-39); «No» no envía ninguna petición y conserva la selección, «Sí» borra los dos anticipos (uno con pago) con un único `DELETE /api/anticipos` y avisa «Éxito», y un 500 avisa «Error» y conserva las filas; crea y borra anticipos `e2e_f39_ant_…` |
 | `tests/anticiposFechaPropuesta.spec.mjs` | Anticipos: la fecha propuesta de un pago manual respeta la periodicidad (F-40); un anticipo trimestral con `fecha_inicio` 2027-01-31 y un pago del 2027-03-31 propone 2027-06-30 (anclaje en el día 31) en «Añadir un pago» y en «Añadirlo en un nuevo»; crea y borra un `e2e_f40_ant_…` |
+| `tests/anticiposConciliacion.spec.mjs` | Anticipos: resumen del plan al editar o cancelar un pago, advertencias que no caducan, avisos previos al cancelar y recuperar, y los tres 400 con el diálogo abierto (F-82, U-36, DC-98); respuestas reales del servidor, salvo la que quita `plan`; crea y borra un `e2e_f82_ant_…` por prueba |
 | `tests/recibosTrimestrales.spec.mjs` | Recibos: selección propia de trimestrales frente a bimestrales (F-30) y concepto en el diálogo (F-31); crea un `e2e_trimestral_…` y siempre un `e2e_bimestral_…` de apoyo, y los borra |
 | `tests/guardadoYNormalizacion.spec.mjs` | Guardar sin cambios y normalización (U-21), edición de ahorro con `descripcion` `NULL` (F-67), límite de 30 caracteres en `#concepto` y mínimo `0` en `#importe_periodico` (U-30, D-U30) y edición de anticipo con `descripcion` `NULL` (F-79): sin petición al guardar sin tocar nada (DC-30) y con una al pasar a modo de fechas automático (F-45); concepto en mayúsculas guardado en minúsculas, con la API en minúsculas exactas y la pantalla comparada sin distinguir mayúsculas (F-44); edición en Ahorros y en Anticipos sin `pageerror` manteniendo DC-30 y conservando `descripcion: null` por API (F-67, F-79); atributo/recorte `maxlength="30"` en `#concepto` y `#importe_periodico` con `-25` → error visible (`role="alert"`, `aria-invalid="true"`) y `Guardar` bloqueado sin descartar `-` en silencio (D-U30); datos `e2e_f45_rec_…`, `e2e_f44_rec_…`, `e2e_dc30_aho_…`, `e2e_f44_aho_…` y `e2e_f16_ant_…` |
 | `tests/importesEntrada.spec.mjs` | Entrada de importes en texto (`ImporteInput.vue` + `src/utils/importeFormato.js`, `DC-93`, `U-34`, `U-33`, `U-35`, `D-U30`): `O1` (`0` avisos intermedios y `0 px` de desplazamiento en `1.000`, `12.345`, `1.234,56`), edición al enfocar (`D1-A`), rechazo al confirmar (`25.5`, `25.50`, `1.0`, `.5`, `25,555`, `1,234.56`) con `Guardar` bloqueado incluso sin `Tab`, corrección inmediata en `input`, reglas `D6` (`25.`, `25,`, `,5`), `NumpadDecimal` con `.` → `,`, `insertText` (`O5`), límites simétricos sin clamp en Cuentas (`±9999999999,99`) y Ahorros (`±99999999,99`, `importe_periodico >= 0`), guardado `201` en las 4 vistas, `DC-30` al editar cadenas `DECIMAL` de la API y alta manual de un pago de Anticipos en céntimos enteros (`F-81`: `0,20` sobre `0,30 − 0,10` sin aviso falso, `0,21` ajustado a `0,20` con aviso y bloqueo con `0,90` cubierto por `0,29 + 0,30 + 0,31`); crea y borra datos `e2e_*` |

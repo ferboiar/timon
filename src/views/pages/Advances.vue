@@ -8,6 +8,7 @@ import { construirCsv } from '@/utils/csv';
 import { fechaIsoDeCalendario } from '@/utils/fechasFormulario';
 import { cargarZonaHoraria, fechaDeCalendario, hoyEnZona } from '@/composables/useZonaHoraria';
 import { mesesDePeriodicidad, sumarMesAnclado } from '@/utils/fechasAnticipos';
+import { resumirPlanPago } from './resumenPlanPago';
 import { useToast } from 'primevue/usetoast';
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue';
 
@@ -241,10 +242,39 @@ const pago = ref({
 
 const originalImporte = ref(0); // Almacenar el importe original para comparar
 const pagoEstabaPagado = ref(false); // DC-38: un pago que estaba pagado no se puede cancelar
+const pagoEstabaCancelado = ref(false);
 
 const isImporteModificado = computed(() => {
     return pago.value.id && Math.abs(pago.value.importe - originalImporte.value) > 0.001;
 });
+
+// DC-98: se avisa solo cuando el servidor va a conciliar el plan; un pago que sigue cancelado no lo cambia
+const avisoPrevioPago = computed(() => {
+    if (!pago.value.id) return '';
+
+    const cancelado = pago.value.estado === 'cancelado';
+
+    if (cancelado && pagoEstabaCancelado.value) return '';
+    if (cancelado) return '¡Atención! Cancelar este pago lo aplaza, no perdona deuda: su importe pasará a otras cuotas o a una nueva.';
+    if (pagoEstabaCancelado.value) return '¡Atención! Al recuperar este pago, su importe vuelve a contar en el plan: pueden bajar o eliminarse otras cuotas pendientes.';
+    if (!isImporteModificado.value) return '';
+    if (pago.value.estado === 'pagado') return '¡Atención! Este pago está pagado: al cambiar su importe cambia el saldo pendiente del anticipo y el plan se ajustará. Pueden cambiar, crearse o eliminarse pagos pendientes.';
+
+    return '¡Atención! Al modificar el importe del pago, el plan se ajustará. Pueden cambiar, crearse o eliminarse pagos pendientes.';
+});
+
+// F-82, U-36: las advertencias van en un grupo propio para retirar la anterior sin cerrar otros avisos
+const GRUPO_ADVERTENCIA_PLAN = 'plan-anticipo';
+
+function mostrarResumenPlan(plan, anticipo) {
+    toast.removeGroup(GRUPO_ADVERTENCIA_PLAN);
+
+    const resumen = resumirPlanPago(plan, anticipo);
+    if (!resumen) return;
+
+    if (resumen.advertencia) toast.add({ group: GRUPO_ADVERTENCIA_PLAN, severity: 'warn', summary: 'Aviso', detail: resumen.texto });
+    else toast.add({ severity: 'info', summary: 'Aviso', detail: resumen.texto, life: 10000 });
+}
 
 const pagos = ref({});
 // DC-94, F-81: los importes se suman y comparan en céntimos enteros; en euros, 0.30 - 0.10 < 0.20
@@ -344,6 +374,7 @@ function editPago(p) {
     pago.value = { ...p, fecha: fechaDeCalendario(p.fecha) };
     originalImporte.value = parseFloat(p.importe); // Guardar el importe original
     pagoEstabaPagado.value = p.estado === 'pagado';
+    pagoEstabaCancelado.value = p.estado === 'cancelado';
     pagoImporteInvalido.value = false;
     advancePagoDialog.value = true;
 }
@@ -358,8 +389,13 @@ async function savePago() {
 
         // Verificar si se está editando un pago existente
         if (pago.value.id) {
-            await AdvService.savePago({ ...pago.value, fecha: fechaPago });
+            const respuesta = await AdvService.savePago({ ...pago.value, fecha: fechaPago });
             toast.add({ severity: 'success', summary: 'Pago actualizado', detail: 'El pago ha sido actualizado correctamente.', life: 3000 });
+            // Antes de recargar: el resumen compara con la fecha fin que tenía el anticipo
+            mostrarResumenPlan(
+                respuesta?.plan,
+                advances.value.find((a) => a.id === pago.value.anticipo_id)
+            );
 
             // Actualizar los anticipos y pagos relacionados
             await fetchAdvances();
@@ -649,6 +685,8 @@ async function handleCreatePaymentPlan() {
 
 <template>
     <div class="flex flex-col">
+        <!-- Abajo a la derecha: arriba taparía los avisos generales de AppLayout -->
+        <Toast group="plan-anticipo" position="bottom-right" />
         <div class="card">
             <Toolbar class="mb-6">
                 <template #start>
@@ -941,12 +979,7 @@ async function handleCreatePaymentPlan() {
             </div>
             <template #footer>
                 <div class="w-full">
-                    <p v-if="isImporteModificado && pago.estado === 'pendiente'" class="text-red-500 mb-2 font-bold text-sm">
-                        ¡Atención! Al modificar el importe del pago, el plan se ajustará para que siga cuadrando. Pueden cambiar, crearse o eliminarse pagos pendientes.
-                    </p>
-                    <p v-if="isImporteModificado && pago.estado === 'pagado'" class="text-red-500 mb-2 font-bold text-sm">
-                        ¡Atención! Este pago está pagado: al cambiar su importe cambia el saldo pendiente del anticipo y el plan se ajustará para que siga cuadrando. Pueden cambiar, crearse o eliminarse pagos pendientes.
-                    </p>
+                    <p v-if="avisoPrevioPago" class="text-red-500 mb-2 font-bold text-sm">{{ avisoPrevioPago }}</p>
                     <div class="flex justify-end">
                         <Button label="Cancelar" icon="pi pi-times" text @click="advancePagoDialog = false" />
                         <Button label="Guardar" icon="pi pi-check" @click="savePago" :disabled="!isPagoFormValid || !pago.cuenta_destino_id" />

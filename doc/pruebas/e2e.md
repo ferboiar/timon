@@ -16,6 +16,7 @@ del despliegue.
 | `tests/erroresConexion.spec.mjs` | Pestaña Base de Datos: una prueba de conexión con una dirección inalcanzable (`127.0.0.1` y un puerto sin escuchar) muestra el mensaje de usuario completo, sin código del sistema, y no guarda nada |
 | `tests/usuarios.spec.mjs` | Pestaña Usuarios: alta de un usuario `e2e_` y rechazo del nombre duplicado con el mensaje completo del servidor (409, `USUARIO_DUPLICADO`) |
 | `tests/recibosBorrado.spec.mjs` | Recibos: el diálogo de borrado muestra el concepto del recibo y no un nombre vacío (F-31; no crea ni borra datos: abre el diálogo y cancela) y la selección independiente de las tablas de anuales y mensuales con el borrado múltiple desde la barra (U-22): cancelar no envía peticiones y confirmar borra los dos recibos, con datos `e2e_anual_*` y `e2e_mensual_*` y limpieza por API |
+| `tests/anticiposConciliacion.spec.mjs` | Anticipos: qué se ve al editar o cancelar un pago (F-82, U-36, DC-98). Resumen con cuotas creadas, eliminadas y ajustadas; pendiente y fecha fin actualizados sin recargar la página; advertencias de importe sin planificar y de sobrante; avisos previos al cancelar y al recuperar; los tres 400 con su mensaje y el diálogo abierto; y guardado normal si `plan` es `null` o falta. Datos `e2e_f82_ant_*` |
 | `tests/recibosTrimestrales.spec.mjs` | Recibos: crea un `e2e_trimestral_…` y siempre un `e2e_bimestral_…` de apoyo, comprueba que la selección de trimestrales es propia frente a la de bimestrales (F-30) y que el diálogo muestra el concepto (F-31), y los borra por la interfaz; limpieza por API si el test falla |
 | `tests/anticiposBorradoMultiple.spec.mjs` | Anticipos: borrado múltiple desde la barra (F-39). «No» no envía ninguna petición y conserva la selección; «Sí» borra los dos anticipos (uno con pago) con un único `DELETE /api/anticipos` y avisa «Éxito»; un 500 avisa «Error» y conserva las filas. Datos `e2e_f39_ant_*` |
 | `tests/anticiposFechaPropuesta.spec.mjs` | Anticipos: la fecha propuesta de un pago manual respeta la periodicidad (F-40); un trimestral con `fecha_inicio` 2027-01-31 y un pago del 2027-03-31 propone 2027-06-30 (anclaje en el día 31). Datos `e2e_f40_ant_*` |
@@ -86,8 +87,8 @@ Comandos (desde `e2e/`, tras `npm ci`; forma recomendada para la suite completa 
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                       # suite completa sobre réplica (recomendado)
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- tests/auth.spec.mjs
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias
-npm run e2e:lista                 # catálogo: los 23 specs y sus fuentes (falla si falta alguno)
-npx playwright test --list        # los 94 tests declarados en 23 ficheros, sin ejecutarlos
+npm run e2e:lista                 # catálogo: los 24 specs y sus fuentes (falla si falta alguno)
+npx playwright test --list        # los 103 tests declarados en 24 ficheros, sin ejecutarlos
 ```
 
 Sin variables de entorno, `npm run e2e` apunta a `conta_hogar` (`E2E_BASES_PERMITIDAS || 'conta_hogar'` en `e2e/scripts/entorno.mjs`): solo es válido bajo **DC-59**, exige tener sembrado el plantel fijo y excluye la pestaña Base de Datos.

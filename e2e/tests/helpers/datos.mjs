@@ -40,7 +40,7 @@ const PREFIJOS = Object.freeze({
         ])
     }),
     anticipos: Object.freeze({
-        larga: Object.freeze(['e2e_f39_ant', 'e2e_f40_ant', 'e2e_f16_ant']),
+        larga: Object.freeze(['e2e_f39_ant', 'e2e_f40_ant', 'e2e_f82_ant', 'e2e_f16_ant']),
         corta: Object.freeze(['e2e_sub_ant_admin', 'e2e_sub_ant_limited', 'e2e_sub_ant_ajeno', 'e2e_priv_ant_marca', 'e2e_priv_ant_publico', 'e2e_priv_ant_vw'])
     }),
     ahorros: Object.freeze({
