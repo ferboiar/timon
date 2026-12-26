@@ -34,8 +34,9 @@ El botón Guardar exige concepto, cuenta, fecha inicial e importes válidos; pag
 |---|---|
 | `fetchPagos(id)` / `fetchAllPagos()` | Cargan uno o todos los conjuntos de pagos; la segunda usa Promise.all |
 | `openNewPago(id)` | Propone el sugerido, la cuenta origen como destino y la fecha siguiente según la periodicidad del anticipo (F-40; un mes si no la tiene), anclada en el día de `fecha_inicio` (F-46); sin pagos, desde hoy |
-| `editPago(p)` | Copia los datos, normaliza la fecha y guarda el importe original |
-| `savePago()` | Para nuevos pagos limita el importe, con un aviso, al importe pendiente no cubierto por los pagos pendientes y no crea el pago si ya lo cubren; suma y compara en céntimos enteros (`aCentimos`, DC-94, F-81); al editar envía directamente el formulario; si es una sustitución llama a `AdvService.replacePago`, una sola petición atómica (F-27, DC-39) |
+| `editPago(p)` | Copia los datos, normaliza la fecha y guarda el importe original y si el pago estaba pagado o cancelado |
+| `savePago()` | Para nuevos pagos limita el importe, con un aviso, al importe pendiente no cubierto por los pagos pendientes y no crea el pago si ya lo cubren; suma y compara en céntimos enteros (`aCentimos`, DC-94, F-81); al editar envía directamente el formulario y muestra el resumen del plan (`mostrarResumenPlan`); si es una sustitución llama a `AdvService.replacePago`, una sola petición atómica (F-27, DC-39) |
+| `mostrarResumenPlan(plan, anticipo)` | Retira la advertencia anterior y, si hay algo que contar, muestra el texto de `resumirPlanPago` (`src/views/pages/resumenPlanPago.js`) |
 | `deletePago(p)` | Prepara el diálogo, excluye el pago elegido de los pendientes y calcula el aviso de importe no planificado |
 | `confirmDeletePago()` | Borra con `handlePaymentDeletion(id)` sin reparto |
 | `recalculatePayments()` | Borra con `handlePaymentDeletion(id, true)` y muestra los contadores de cuotas ajustadas y nuevas; usa `getApiErrorMessage` en su error |
@@ -43,7 +44,25 @@ El botón Guardar exige concepto, cuenta, fecha inicial e importes válidos; pag
 
 `isPagoFormValid` comprueba fecha y tipo; Guardar exige además cuenta destino, pero no valida importe positivo en ese computed. El botón Recalcular pagos solo se deshabilita si faltan sugerido positivo o periodicidad.
 
-La sustitución excluye el pago antiguo del cálculo de pendientes y llama a `AdvService.replacePago`: el servidor crea el pago nuevo y borra el antiguo en una sola transacción (F-25, F-27, DC-39). Los borrados usan `DELETE …/pagos/:id?redistribuir=…` a través de `AdvService.handlePaymentDeletion`. Al editar no se aplica el límite del importe pendiente que se aplica a las altas. Si el importe supera lo que queda por pagar, el servidor responde 400 con el máximo (F-82, DC-98). Al cambiar el importe de un pago pendiente o pagado, el diálogo avisa de que el plan se ajustará y pueden cambiar, crearse o eliminarse pagos pendientes. El desplegable de estado no permite cancelar un pago que estaba pagado.
+La sustitución excluye el pago antiguo del cálculo de pendientes y llama a `AdvService.replacePago`: el servidor crea el pago nuevo y borra el antiguo en una sola transacción (F-25, F-27, DC-39). Los borrados usan `DELETE …/pagos/:id?redistribuir=…` a través de `AdvService.handlePaymentDeletion`. Al editar no se aplica el límite del importe pendiente que se aplica a las altas. Si el importe supera lo que queda por pagar, el servidor responde 400 con el máximo (F-82, DC-98). El desplegable de estado no permite cancelar un pago que estaba pagado.
+
+### Avisos del plan al editar un pago (F-82, U-36, DC-98)
+
+**Antes de guardar**, el diálogo muestra como mucho un aviso (`avisoPrevioPago`), y solo si el servidor va a conciliar el plan:
+
+- El pago pasa a cancelado: cancelar lo aplaza, no perdona deuda; su importe pasará a otras cuotas o a una nueva.
+- El pago deja de estar cancelado: su importe vuelve a contar y pueden bajar o eliminarse otras cuotas pendientes.
+- Cambia el importe de un pago pendiente o pagado: el plan se ajustará y pueden cambiar, crearse o eliminarse pagos pendientes.
+
+Un pago que sigue cancelado no avisa, aunque cambie su importe.
+
+**Después de guardar**, además de «Pago actualizado», un aviso resume el `plan` de la respuesta. Empieza por el concepto y cuenta las cuotas creadas, eliminadas o ajustadas: con su importe y mes si es una, con el número y el rango de meses si son varias. Por ejemplo, «Se han ajustado 9 cuotas (de dic-26 a ago-27).». Añade la fecha fin prevista solo si cambia.
+
+- **Informativo**, 10 segundos, si el plan queda cuadrado.
+- **Advertencia** sin caducidad, abajo a la derecha, si queda importe sin planificar o los pagos superan el del anticipo. Usa el grupo de toast `plan-anticipo`, propio de esta vista: se retira al cerrarla a mano, al guardar otra edición de un pago o al salir de Anticipos.
+- **Nada**, si `plan` es `null`, falta o no trae cambios.
+
+Si el servidor rechaza la edición con 400, se muestra su mensaje y el diálogo sigue abierto.
 
 ## Tabla, expansión y exportación
 
@@ -69,7 +88,7 @@ Los pies de diálogo usan «Cancelar»/«Guardar» y «No»/«Sí», el título 
 
 ## Fallos y límites documentados, no corregidos aquí
 
-- F-14 / DC-38: el importe pendiente se deriva y es coherente; al cambiar el importe de un pago, o cancelarlo, el servidor concilia el plan (DC-98); el diálogo avisa de que pueden cambiar, crearse o eliminarse pagos, pero todavía no muestra el resumen que devuelve el servidor (F-82, parte 2); del paso c siguen pendientes el modo automático o manual por anticipo y la vista previa. No se debe prometer conciliación automática del plan pendiente.
+- F-14 / DC-38: el importe pendiente se deriva y es coherente; al cambiar el importe de un pago, o cancelarlo, el servidor concilia el plan (DC-98); la pantalla avisa antes de guardar y resume después lo que ha cambiado (F-82, U-36); del paso c siguen pendientes el modo automático o manual por anticipo y la vista previa. No se debe prometer conciliación automática del plan pendiente.
 - F-16: las fechas del formulario se mutan antes de confirmar el éxito, y un reintento tras fallo puede fallar por tipo.
 - F-27 (resuelto en el servidor, DC-39): las operaciones compuestas del backend son transaccionales y la sustitución es una sola petición.
 - F-28: los avisos de guardar y borrar anticipos y pagos, generar el plan y recalcular muestran el mensaje del servidor con `getApiErrorMessage` (DC-39); el resto siguen usando `error.message`.
