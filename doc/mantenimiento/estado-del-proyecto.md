@@ -25,6 +25,12 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
     a toda la API.
   - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
     pantalla siempre lo envía. Anotado en [#320](https://github.com/ferboiar/timon/issues/320), junto a `F-77`.
+- Recibos, orden acordado (2026-12-26): `U-40` ([#377](https://github.com/ferboiar/timon/issues/377)), histórico pagado visible en los inactivos; `F-91` ([#379](https://github.com/ferboiar/timon/issues/379)),
+  que el servidor proteja los pagados al editar; `F-89` ([#376](https://github.com/ferboiar/timon/issues/376)), limpiar los cargos sin pagar y conservar los
+  pagados; `F-90` ([#378](https://github.com/ferboiar/timon/issues/378)), generación anual de los inactivos, con migración. Las dependencias se intercalan.
+  - Por decidir: si el borrado de un recibo agrupado en las demás tarjetas sigue la política de `F-89`. Hoy, con algún
+    pagado, responde `409`.
+  - Medido, menor: `POST /api/recibos/:id/generar-fechas` responde `500`, sin escribir nada, con un id mal formado.
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
   que no había ninguno.
