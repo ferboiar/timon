@@ -149,10 +149,12 @@ export const MAPA_FUENTES = {
         'src/service/AdvService.js',
         'src/service/BillService.js',
         'backend/src/routes/cuentas.mjs',
+        'backend/src/routes/recibos.mjs',
         'backend/src/utils/validacionCuentas.mjs',
         'backend/src/utils/validacionAhorros.mjs',
         'backend/src/utils/validacionFechaDecimal.mjs',
-        'backend/src/utils/validacionAnticipos.mjs'
+        'backend/src/utils/validacionAnticipos.mjs',
+        'backend/src/utils/validacionRecibos.mjs'
     ],
     'tests/guardadoYNormalizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',

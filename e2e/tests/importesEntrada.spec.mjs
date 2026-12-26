@@ -472,6 +472,10 @@ test.describe('NumpadDecimal, guardado 201 en las 4 vistas y DC-30 con cadenas D
             await dlgRec.locator('#periodicidad').click();
             await page.getByRole('option', { name: 'Anual' }).click();
 
+            // Un alta manual exige al menos una fecha (F-75)
+            await dlgRec.locator('#fecha input').fill(`15/06/${new Date().getFullYear()}`);
+            await dlgRec.locator('#fecha input').press('Tab');
+
             const impRec = dlgRec.locator('#importe');
             await limpiarCampo(impRec);
             await impRec.pressSequentially('25.5');
