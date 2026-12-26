@@ -1,6 +1,7 @@
 // F-69: validación Unicode, tipo estricto y normalización de concepto y descripciones en Anticipos y Pagos,
 // sin base de datos. Corpus C4, idempotencia y diferencial C8 con el conjunto de diferencias esperado explícito.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
 
 import {
@@ -322,5 +323,15 @@ describe('F-76: fechas, estados, tipos, cuentas y periodicidad', () => {
             delete mal[campo];
         }
         assert.doesNotThrow(() => sustitucion(mal));
+    });
+});
+
+describe('U-35: paridad del límite de importes con Advances.vue', () => {
+    test('IMPORTE_MAXIMO_ANTICIPO en Advances.vue coincide con validacionAnticipos.mjs', () => {
+        const fuente = fs.readFileSync(new URL('../../src/views/pages/Advances.vue', import.meta.url), 'utf8');
+        const coincidencia = fuente.match(/const\s+IMPORTE_MAXIMO_ANTICIPO\s*=\s*([0-9_]+(?:\.[0-9_]+)?)\s*;/);
+
+        assert.ok(coincidencia, 'Advances.vue debe declarar const IMPORTE_MAXIMO_ANTICIPO = ...;');
+        assert.equal(Number(coincidencia[1].replaceAll('_', '')), IMPORTE_MAXIMO_ANTICIPO);
     });
 });

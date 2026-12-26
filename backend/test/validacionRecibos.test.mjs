@@ -1,5 +1,6 @@
 // F-69, F-71, F-75: validación de recibos y sus cargos sin base de datos.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
 
 import {
@@ -197,5 +198,15 @@ describe('F-75, F-71: importes, fechas, cuenta y cargos', () => {
 
     test('un segundo cargo no válido se rechaza aunque el primero lo sea', () => {
         rechaza({ cargo: [CARGO, { ...CARGO, importe: 'x' }] }, IMPORTE_CARGO);
+    });
+});
+
+describe('U-35: paridad del límite de importes con ListBills.vue', () => {
+    test('IMPORTE_MAXIMO_RECIBO en ListBills.vue coincide con validacionRecibos.mjs', () => {
+        const fuente = fs.readFileSync(new URL('../../src/views/pages/ListBills.vue', import.meta.url), 'utf8');
+        const coincidencia = fuente.match(/const\s+IMPORTE_MAXIMO_RECIBO\s*=\s*([0-9_]+(?:\.[0-9_]+)?)\s*;/);
+
+        assert.ok(coincidencia, 'ListBills.vue debe declarar const IMPORTE_MAXIMO_RECIBO = ...;');
+        assert.equal(Number(coincidencia[1].replaceAll('_', '')), IMPORTE_MAXIMO_RECIBO);
     });
 });

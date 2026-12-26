@@ -749,6 +749,167 @@ test.describe('NumpadDecimal, guardado 201 en las 4 vistas y DC-30 con cadenas D
     });
 });
 
+test.describe('Límites de importe en Anticipos y Recibos (U-35, F-75, F-76)', () => {
+    const POR_ENCIMA = '100000000';
+    const MAXIMO = '99999999,99';
+    let envios = [];
+    const anotar = (peticion) => {
+        if (peticion.method() === 'POST' && /\/api\/(anticipos|anticipos\/pagos|recibos)$/.test(peticion.url())) envios.push(peticion.postDataJSON());
+    };
+
+    test.beforeEach(async ({ paginaSesion: page }) => {
+        estado = { api: await origenApi(page) };
+        envios = [];
+        page.on('request', anotar);
+    });
+
+    test.afterEach(async ({ paginaSesion: page }, testInfo) => {
+        page.off('request', anotar);
+        if (testInfo.status !== testInfo.expectedStatus) {
+            await adjuntarDiagnostico(testInfo, page, 'fallo en límites de Anticipos y Recibos (U-35)');
+        }
+        await registro.limpiar(clienteDePagina(page, estado.api));
+    });
+
+    const guardarDe = (dialogo) => dialogo.getByRole('button', { name: 'Guardar' });
+    const teclear = async (campo, texto) => {
+        await limpiarCampo(campo);
+        if (texto) await campo.pressSequentially(texto);
+        await campo.press('Tab');
+    };
+    /** El texto se conserva sin recortar, el error se ve y Guardar queda bloqueado. */
+    const rechaza = async (dialogo, campo, texto, mensaje) => {
+        await teclear(campo, texto);
+        await expect(campo).toHaveValue(texto);
+        await expect(campo).toHaveAttribute('aria-invalid', 'true');
+        await expect(dialogo.getByRole('alert')).toHaveText(mensaje);
+        await expect(guardarDe(dialogo)).toBeDisabled();
+    };
+    const acepta = async (dialogo, campo, texto) => {
+        await teclear(campo, texto);
+        await expect(dialogo.getByRole('alert')).toHaveCount(0);
+        await expect(guardarDe(dialogo)).toBeEnabled();
+    };
+    /** Vacío no es un error de formato: lo bloquea la vista con su propio texto. */
+    const exige = async (dialogo, campo, mensaje) => {
+        await teclear(campo, '');
+        await expect(dialogo.getByText(mensaje, { exact: true })).toBeVisible();
+        await expect(guardarDe(dialogo)).toBeDisabled();
+    };
+    const guardar = async (page, dialogo, ruta) => {
+        const respuesta = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(ruta));
+        await guardarDe(dialogo).click();
+        expect((await respuesta).status()).toBe(201);
+        await expect(dialogo).toBeHidden();
+    };
+
+    test('Anticipos: importe y pago sugerido de 0 al máximo, y pago desde 0,01 €', async ({ paginaSesion: page }) => {
+        const concepto = await nombre('e2e_f16_ant', LIMITES.anticipos);
+        registro.anticipo(concepto);
+
+        await abrirAnticipos(page);
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        const dlg = page.getByRole('dialog', { name: 'Detalle del anticipo' });
+        await dlg.locator('#concepto').fill(concepto);
+        await dlg.locator('#cuenta_origen_id').click();
+        await page.getByRole('option').first().click();
+
+        const original = dlg.locator('#importe_original');
+        const sugerido = dlg.locator('#pago_sugerido');
+        await rechaza(dlg, original, POR_ENCIMA, /entre 0,00\s€ y 99\.999\.999,99\s€/);
+        await rechaza(dlg, original, '-0,01', 'El importe no puede ser negativo.');
+        await exige(dlg, original, 'El importe es obligatorio');
+        await acepta(dlg, original, '0');
+        await acepta(dlg, original, MAXIMO);
+        await rechaza(dlg, sugerido, POR_ENCIMA, /entre 0,00\s€ y 99\.999\.999,99\s€/);
+        await rechaza(dlg, sugerido, '-5', 'El importe no puede ser negativo.');
+        await acepta(dlg, sugerido, '');
+        await acepta(dlg, original, '100');
+        expect(envios).toEqual([]);
+        await guardar(page, dlg, '/api/anticipos');
+        expect([envios[0].importe_original, envios[0].pago_sugerido]).toEqual([100, null]);
+
+        // Sin pago sugerido, el alta de un pago se abre sin importe: Guardar está bloqueado y se dice por qué
+        await filaUi(page, concepto).locator('button:has(.pi-plus)').click();
+        const dlgPago = page.getByRole('dialog', { name: 'Detalle del pago' });
+        const importe = dlgPago.locator('#pago_importe');
+        await expect(dlgPago.getByText('El importe debe ser mayor que 0', { exact: true })).toBeVisible();
+        await expect(guardarDe(dlgPago)).toBeDisabled();
+        await rechaza(dlgPago, importe, '0', /mayor o igual que 0,01\s€/);
+        await rechaza(dlgPago, importe, '-1', /mayor o igual que 0,01\s€/);
+        await rechaza(dlgPago, importe, POR_ENCIMA, /entre 0,01\s€ y 99\.999\.999,99\s€/);
+        await acepta(dlgPago, importe, MAXIMO);
+        await exige(dlgPago, importe, 'El importe debe ser mayor que 0');
+        envios = [];
+        await acepta(dlgPago, importe, '0,01');
+        await guardar(page, dlgPago, '/api/anticipos/pagos');
+        expect(envios.map((e) => e.importe)).toEqual([0.01]);
+    });
+
+    test('Recibos: importe hasta el máximo, con 0 y vacío en «Faltan datos», e importe del cargo de 0 al máximo', async ({ paginaSesion: page }) => {
+        const FUERA = /entre 0,01\s€ y 99\.999\.999,99\s€/;
+        const concepto = await nombre('e2e_bimestral', LIMITES.recibos);
+        registro.recibo(concepto);
+
+        await abrirRecibos(page);
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        const dlg = page.getByRole('dialog', { name: 'Detalle del recibo' });
+        await dlg.locator('#concepto').fill(concepto);
+        await dlg.locator('#cuenta').click();
+        await page.getByRole('option').first().click();
+        await dlg.locator('#periodicidad').click();
+        await page.getByRole('option', { name: 'Bimestral' }).click();
+        const importe = dlg.locator('#importe');
+
+        await rechaza(dlg, importe, POR_ENCIMA, FUERA);
+        await rechaza(dlg, importe, '-0,01', FUERA);
+        // Falta también la categoría: el aviso sigue enumerando todo lo que falta
+        for (const texto of ['0', '']) {
+            await acepta(dlg, importe, texto);
+            await guardarDe(dlg).click();
+            const aviso = page.getByText('Faltan campos obligatorios: importe (mayor que 0), categoría.', { exact: true });
+            await expect(aviso.first()).toBeVisible();
+            await page.locator('.p-toast-close-button').first().click();
+            await expect(aviso).toHaveCount(0);
+        }
+        expect(envios).toEqual([]);
+
+        await dlg.locator('#categoria').click();
+        await page.getByRole('option').first().click();
+        await dlg.locator('#fecha input').fill(`15/06/${new Date().getFullYear()}`);
+        await dlg.locator('#fecha input').press('Tab');
+        await acepta(dlg, importe, MAXIMO);
+        await acepta(dlg, importe, '0,01');
+        await guardar(page, dlg, '/api/recibos');
+        expect(envios.map((e) => e.importe)).toEqual([0.01]);
+
+        // Diálogo del recibo agrupado
+        const filaRecibo = filaUi(page, concepto);
+        await filaRecibo.locator('button:has(.pi-pencil)').first().click();
+        await rechaza(dlg, dlg.locator('#importe'), POR_ENCIMA, FUERA);
+        await acepta(dlg, dlg.locator('#importe'), '50');
+        envios = [];
+        await guardar(page, dlg, '/api/recibos');
+        expect(envios.map((e) => e.importe)).toEqual([50]);
+
+        // Diálogo de una fecha de cargo
+        await filaUi(page, concepto).locator('button[aria-expanded]').click();
+        const expansion = page.locator('tr.p-datatable-row-expansion').filter({ has: page.locator('.pi-pencil') });
+        await expansion.locator('button:has(.pi-pencil)').first().click();
+        const cargo = dlg.locator('#importe_cargo');
+        await rechaza(dlg, cargo, POR_ENCIMA, /entre 0,00\s€ y 99\.999\.999,99\s€/);
+        await rechaza(dlg, cargo, '-5', 'El importe no puede ser negativo.');
+        await acepta(dlg, cargo, MAXIMO);
+        await exige(dlg, cargo, 'El importe es obligatorio.');
+        envios = [];
+        await acepta(dlg, cargo, '0');
+        await guardar(page, dlg, '/api/recibos');
+        expect(envios.map((e) => e.cargo.map((c) => c.importe))).toEqual([[0]]);
+        const [guardado] = (await listadoApi(page, estado.api, '/api/recibos')).filter((r) => r.concepto === concepto);
+        expect([Number(guardado.importe), Number(guardado.importe_cargo)]).toEqual([50, 0]);
+    });
+});
+
 test.describe('Alta manual de un pago de Anticipos en céntimos enteros (F-81, DC-94)', () => {
     let altas = [];
     const anotarAlta = (peticion) => {
