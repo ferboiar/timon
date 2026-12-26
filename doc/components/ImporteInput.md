@@ -45,8 +45,10 @@ Emite `update:modelValue`, `update:invalid`, `input`, `focus` y `blur`.
 Las 10 instancias en vistas de producción:
 - [Accounts.vue](./Accounts.md): `#saldo_actual` (`±9 999 999 999,99 €`)
 - [Savings.vue](./Savings.md): `#importe`, `#ahorrado` (`±99 999 999,99 €`), `#importe_periodico` (`[0, 99 999 999,99 €]`)
-- [Advances.vue](./Advances.md): `#importe_original`, `#pago_sugerido`, `#pago_importe`
-- [ListBills.vue](./ListBills.md): `#importe` (diálogos anual y agrupado), `#importe_cargo`
+- [Advances.vue](./Advances.md): `#importe_original`, `#pago_sugerido` (`[0, 99 999 999,99 €]`), `#pago_importe` (`[0,01, 99 999 999,99 €]`)
+- [ListBills.vue](./ListBills.md): `#importe` (diálogos anual y agrupado) e `#importe_cargo` (`[0, 99 999 999,99 €]`; la vista exige que `#importe` sea mayor que 0)
+
+El componente da por válido el vacío. Si el campo es obligatorio, lo comprueba la vista.
 
 Excluidos (plantilla/demo, `U-08`/`U-03`): `Crud.vue` y `views/uikit/*`.
 
