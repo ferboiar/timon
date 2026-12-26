@@ -41,7 +41,7 @@ Opciones de `validarDecimal`:
 | `mensajeDecimales` | Si se indica, rechaza con ese texto más de dos decimales (`12.345`; `12.340` se acepta) | Sin valor: se aceptan |
 | `mensajeInvalido`, `mensajeRango`, `mensajeSigno` | Texto de cada rechazo; `mensajeSigno` solo hace falta si `signo` no es `'libre'` | Sin valor |
 
-- **Más de dos decimales (`DC-97`):** la política común es rechazarlos con `mensajeDecimales`. La aplican Anticipos y Pagos (`F-76`), Ahorros y Cuentas (`F-83`); falta Recibos (`F-75`, [`#312`](https://github.com/ferboiar/timon/issues/312)). Límite conocido: cerca del máximo, JavaScript no distingue un exceso ínfimo en una cadena, y `'9999999999.9800001'` se acepta como `9999999999.98`.
+- **Más de dos decimales (`DC-97`):** la política común es rechazarlos con `mensajeDecimales`. La aplican Anticipos y Pagos (`F-76`), Ahorros y Cuentas (`F-83`) y Recibos (`F-75`). Límite conocido: cerca del máximo, JavaScript no distingue un exceso ínfimo en una cadena, y `'9999999999.9800001'` se acepta como `9999999999.98`.
 - **`signo: 'positivo'`:** por sí solo acepta `0.001`, que se guardaría como `0.00`. Lo rechaza la regla de decimales, así que conviene usarlo siempre con `mensajeDecimales`.
 - **Espacios (`F-84`):** alrededor del importe solo se admiten espacio, tabulador, salto de línea y retorno de carro. Los demás que quita `trim()` (`U+00A0`, `U+2003`, `U+FEFF`…, el tabulador vertical y el salto de página) se rechazan con `mensajeInvalido`. MariaDB no admite los que no son ASCII y respondía `500`.
 
@@ -54,8 +54,10 @@ Opciones de `validarDecimal`:
 | `validarAnticipo` | `importe_original` | `99999999.99` | `noNegativo` | Sí |
 | `validarAnticipo` | `pago_sugerido` | `99999999.99` | `noNegativo` | No |
 | `validarPago` y `validarSustitucionPago` | `importe` | `99999999.99` | `positivo` | Sí |
+| `validarRecibo` | `importe` | `99999999.99` | `positivo` | Sí (lo comprueba el dominio) |
+| `validarRecibo` | `cargo[].importe` | `99999999.99` | `noNegativo` | No |
 
-`esFechaCalendarioISO` la usan `validarAhorro` (`fecha_objetivo`), `validarMovimientoAhorro` (`fecha`), `validarAnticipo` (`fecha_inicio` y `fecha_fin_prevista`), `validarPago` (`fecha`) y `validarSustitucionPago` (`fecha`).
+`esFechaCalendarioISO` la usan `validarAhorro` (`fecha_objetivo`), `validarMovimientoAhorro` (`fecha`), `validarAnticipo` (`fecha_inicio` y `fecha_fin_prevista`), `validarPago` (`fecha`), `validarSustitucionPago` (`fecha`) y `validarRecibo` (`fecha_inicial` y `cargo[].fecha`).
 
 ## Referencias
 
