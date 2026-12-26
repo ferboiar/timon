@@ -2,11 +2,13 @@
 // No necesita base de datos: el pool de mysql2 es perezoso y no conecta al crearse.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import dotenv from 'dotenv';
-import { CLAVES_PERMITIDAS, saveDbConfig, serializarValor } from '../src/db/db_utilsConn.mjs';
+import mysql from 'mysql2/promise';
+import { CLAVES_PERMITIDAS, saveDbConfig, serializarValor, testDbConnection } from '../src/db/db_utilsConn.mjs';
 import { closePool, configuracionEfectiva, construirConfiguracionPool, initPool, recrearPool } from '../src/db/db_connection.mjs';
 
 /** Sin fichero de conexión utilizable, la prueba de recreación no aplica. */
@@ -105,6 +107,63 @@ describe('S-03: TLS configurable', () => {
     test('sin CA mantiene la conexión sin verificar', () => {
         assert.deepEqual(construirConfiguracionPool(entorno).ssl, { rejectUnauthorized: false });
     });
+});
+
+// S-38: un servidor que saluda sin ofrecer TLS. Si el cliente siguiera adelante, le enviaría el usuario y la contraseña.
+describe('S-03, S-38: el TLS es incondicional', () => {
+    /** Saludo del protocolo de MariaDB; el bit 0x0800 de las capacidades es el de TLS. */
+    const saludo = (conTls) => {
+        const cuerpo = Buffer.concat([
+            Buffer.from([10]),
+            Buffer.from('11.8.8-MariaDB\0'),
+            Buffer.from([1, 0, 0, 0]),
+            Buffer.from('12345678\0'),
+            Buffer.from([0x08, 0x82 | (conTls ? 0x08 : 0)]), // CONNECT_WITH_DB, PROTOCOL_41, SECURE_CONNECTION
+            Buffer.from([45, 2, 0, 0x08, 0, 21]), // PLUGIN_AUTH
+            Buffer.alloc(10),
+            Buffer.from('123456789012\0mysql_native_password\0')
+        ]);
+        return Buffer.concat([Buffer.from([cuerpo.length, 0, 0, 0]), cuerpo]);
+    };
+    /** Conecta con `conectar(puerto)` y devuelve si falla y lo que ha enviado el cliente. */
+    const probar = async (conTls, conectar) => {
+        const recibido = [];
+        const servidor = net.createServer((socket) => {
+            socket.on('error', () => {});
+            socket.on('data', (datos) => {
+                recibido.push(datos);
+                socket.destroy();
+            });
+            socket.write(saludo(conTls));
+        });
+        await new Promise((resolver) => servidor.listen(0, '127.0.0.1', resolver));
+        const falla = await conectar(servidor.address().port).then(() => false, () => true);
+        await new Promise((resolver) => servidor.close(resolver));
+        return { falla, enviado: Buffer.concat(recibido) };
+    };
+    const datos = (puerto) => ({ DB_HOST: '127.0.0.1', DB_PORT: String(puerto), DB_USER: 'usuario_s38', DB_PASSWORD: 'p', DB_DATABASE: 'd' });
+    const formas = {
+        'Probar conexión': (puerto) => testDbConnection(datos(puerto)),
+        'el pool de la aplicación': async (puerto) => {
+            const pool = mysql.createPool(construirConfiguracionPool(datos(puerto)));
+            try {
+                await pool.getConnection();
+            } finally {
+                await pool.end();
+            }
+        }
+    };
+
+    for (const [nombre, conectar] of Object.entries(formas)) {
+        test(nombre + ': sin TLS en el servidor falla sin enviar nada; con TLS lo negocia antes que el usuario', async () => {
+            const sin = await probar(false, conectar);
+            assert.deepEqual([sin.falla, sin.enviado.length], [true, 0]);
+            const con = await probar(true, conectar);
+            assert.equal(con.falla, true, 'el servidor falso no termina la conexión');
+            assert.ok(con.enviado.length >= 36 && con.enviado[5] & 0x08, 'pide TLS');
+            assert.equal(con.enviado.includes('usuario_s38'), false);
+        });
+    }
 });
 
 describe('S-03/V6: precedencia de la configuración', () => {

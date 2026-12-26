@@ -4210,3 +4210,57 @@ describe('F-87: el borrado de un recibo solo afecta a la fecha y al id pedidos',
         assert.ok((await lineas(String(entero))).some((l) => l.includes('recibos - borrado: recibo ' + entero + ' entero')));
     });
 });
+
+// S-38: la gestión de usuarios y las preferencias de estilo usan `query`, que compone el SQL en el cliente. Estos casos
+// pasaban igual con mysql2 3.24.6, salvo el de NO_BACKSLASH_ESCAPES (GHSA-f763-mv98-7rv9).
+describe('S-38: consultas con query y marcadores', () => {
+    const HOSTILES = ["o'brien", "x' OR '1'='1", "\\", "\\'", "\\\\' -- ", 'comillas "dobles"', 'a\u0000b\nc\td\u001a', 'ñ€😀', '?', '%_', ''];
+    const q = async (sql, p) => (await banco.db.query(sql, p))[0];
+
+    after(async () => {
+        await q('DELETE FROM users_style_preferences WHERE user_id IN (?, ?)', [USUARIOS.usuario.id, USUARIOS.victima.id]);
+        await q("DELETE FROM users WHERE email LIKE '%@s38.invalid'");
+    });
+
+    test('las preferencias de estilo se guardan, se actualizan y se leen íntegras, y solo cambian las propias', async () => {
+        const ruta = '/api/users/style-preferences';
+        const ajenas = { colorScheme: 'dark', nota: 'ajena' };
+        assert.equal((await peticion('PUT', ruta, { token: banco.tokens.victima, cuerpo: ajenas })).estado, 200);
+        // La primera vuelta inserta y las demás actualizan
+        for (const valor of HOSTILES) {
+            const cuerpo = { colorScheme: 'light', nota: valor, ['clave ' + valor]: [valor, null, 1.5, true, { otra: valor }] };
+            assert.equal((await peticion('PUT', ruta, { token: banco.tokens.usuario, cuerpo })).estado, 200, JSON.stringify(valor));
+            assert.deepEqual((await peticion('GET', ruta, { token: banco.tokens.usuario })).cuerpo, cuerpo, JSON.stringify(valor));
+        }
+        assert.deepEqual((await peticion('GET', ruta, { token: banco.tokens.victima })).cuerpo, ajenas);
+    });
+
+    test('alta, edición y borrado de usuarios con texto hostil afectan solo a esas filas', async () => {
+        const { createUser, deleteUsers, updateUser } = await import('../src/db/db_utilsUsers.mjs');
+        const otros = async () => JSON.stringify(await q("SELECT * FROM users WHERE email NOT LIKE '%@s38.invalid' ORDER BY id"));
+        const antes = await otros();
+        const ids = [];
+        for (const [i, valor] of HOSTILES.filter(Boolean).entries()) {
+            const creado = await createUser({ username: 's38 ' + valor, email: i + '@s38.invalid', password: 'x', rol: 'reader' });
+            await updateUser(creado.id, { username: 's38 b' + valor, email: i + '@s38.invalid', rol: 'reader' });
+            assert.equal((await q('SELECT HEX(username) AS h FROM users WHERE id = ?', [creado.id]))[0].h, Buffer.from('s38 b' + valor).toString('hex').toUpperCase(), JSON.stringify(valor));
+            ids.push(creado.id);
+        }
+        await deleteUsers(ids);
+        assert.equal((await q("SELECT COUNT(*) AS n FROM users WHERE email LIKE '%@s38.invalid'"))[0].n, 0);
+        assert.equal(await otros(), antes);
+    });
+
+    test('con NO_BACKSLASH_ESCAPES en la sesión, un texto no se convierte en SQL', async () => {
+        const [{ modo }] = await q('SELECT @@SESSION.sql_mode AS modo');
+        try {
+            await q("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')");
+            for (const valor of ["x' OR '1'='1", "' UNION SELECT 'inyectado' -- ", "o'brien", '\\', "\\'"]) {
+                const filas = await q('SELECT ? AS v', [valor]);
+                assert.deepEqual(filas.map((f) => f.v), [valor], JSON.stringify(valor));
+            }
+        } finally {
+            await q('SET SESSION sql_mode = ?', [modo]);
+        }
+    });
+});
