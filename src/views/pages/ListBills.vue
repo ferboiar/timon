@@ -8,6 +8,7 @@ import { permitirEditarPagados, permitirFechasFueraDeAnio } from '@/composables/
 import { anioEnCurso, cargarZonaHoraria, fechaDeCalendario, hoyEnZona } from '@/composables/useZonaHoraria';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
+import { formatearImporte } from '@/utils/importeFormato';
 import { FilterMatchMode } from '@primevue/core/api';
 import { useToast } from 'primevue/usetoast';
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue';
@@ -465,6 +466,11 @@ const filtersMensual = ref({
     activo: { value: 1, matchMode: FilterMatchMode.EQUALS }
 });
 
+// Espejo de IMPORTE_MAXIMO_RECIBO en backend/src/utils/validacionRecibos.mjs (DECIMAL(10,2), F-75, U-35)
+const IMPORTE_MAXIMO_RECIBO = 99999999.99;
+// El mínimo del recibo es 0,01 €, pero el campo deja pasar el 0: lo avisa «Faltan datos» junto con lo demás que falte
+const MENSAJE_RANGO_RECIBO = `El importe debe estar entre ${formatearImporte(0.01)} y ${formatearImporte(IMPORTE_MAXIMO_RECIBO)}.`;
+
 const submitted = ref(false);
 const importeAnualInputRef = ref(null);
 const importeAgrupadoInputRef = ref(null);
@@ -472,6 +478,8 @@ const importeCargoInputRef = ref(null);
 const importeAnualInvalido = ref(false);
 const importeAgrupadoInvalido = ref(false);
 const importeCargoInvalido = ref(false);
+// Vacío, el servidor conserva el importe anterior (DC-15): se pide en lugar de dar por guardado un cambio que no lo es
+const faltaImporteCargo = computed(() => !importeCargoInvalido.value && bill.value.cargo?.[0]?.importe === null);
 
 function openNew(periodicity) {
     bill.value = {
@@ -1646,7 +1654,16 @@ const inactiveBillsCount = (periodicity) => {
                     </div>
                     <div class="col-span-3">
                         <label for="importe" class="block font-bold mb-3">Importe</label>
-                        <ImporteInput id="importe" ref="importeAnualInputRef" v-model="bill.importe" @update:invalid="importeAnualInvalido = $event" />
+                        <ImporteInput
+                            id="importe"
+                            ref="importeAnualInputRef"
+                            v-model="bill.importe"
+                            :min="0"
+                            :max="IMPORTE_MAXIMO_RECIBO"
+                            :mensajeMinimo="MENSAJE_RANGO_RECIBO"
+                            :mensajeRango="MENSAJE_RANGO_RECIBO"
+                            @update:invalid="importeAnualInvalido = $event"
+                        />
                     </div>
                     <div class="col-span-4">
                         <label for="periodicidad" class="block font-bold mb-3">Periodicidad</label>
@@ -1855,7 +1872,16 @@ const inactiveBillsCount = (periodicity) => {
                     </div>
                     <div class="col-span-3">
                         <label for="importe" class="block font-bold mb-3">Importe</label>
-                        <ImporteInput id="importe" ref="importeAgrupadoInputRef" v-model="bill.importe" @update:invalid="importeAgrupadoInvalido = $event" />
+                        <ImporteInput
+                            id="importe"
+                            ref="importeAgrupadoInputRef"
+                            v-model="bill.importe"
+                            :min="0"
+                            :max="IMPORTE_MAXIMO_RECIBO"
+                            :mensajeMinimo="MENSAJE_RANGO_RECIBO"
+                            :mensajeRango="MENSAJE_RANGO_RECIBO"
+                            @update:invalid="importeAgrupadoInvalido = $event"
+                        />
                     </div>
                     <div class="col-span-4">
                         <label for="periodicidad" class="block font-bold mb-3">Periodicidad</label>
@@ -1908,14 +1934,15 @@ const inactiveBillsCount = (periodicity) => {
                     </div>
                     <div class="col-span-4">
                         <label for="importe_cargo" class="block font-bold mb-3">Importe</label>
-                        <ImporteInput id="importe_cargo" ref="importeCargoInputRef" v-model="bill.cargo[0].importe" @update:invalid="importeCargoInvalido = $event" />
+                        <ImporteInput id="importe_cargo" ref="importeCargoInputRef" v-model="bill.cargo[0].importe" :min="0" :max="IMPORTE_MAXIMO_RECIBO" @update:invalid="importeCargoInvalido = $event" />
+                        <small v-if="faltaImporteCargo" class="block -mt-5 text-red-500">El importe es obligatorio.</small>
                     </div>
                 </div>
             </div>
 
             <template #footer>
                 <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeCargoInvalido" />
+                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeCargoInvalido || faltaImporteCargo" />
             </template>
         </Dialog>
 

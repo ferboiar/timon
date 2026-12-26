@@ -12,6 +12,9 @@ import { resumirPlanPago } from './resumenPlanPago';
 import { useToast } from 'primevue/usetoast';
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue';
 
+// Espejo de IMPORTE_MAXIMO_ANTICIPO en backend/src/utils/validacionAnticipos.mjs (DECIMAL(10,2), F-76, U-35)
+const IMPORTE_MAXIMO_ANTICIPO = 99999999.99;
+
 const advances = ref([]);
 
 // U-11: por defecto solo se ven los anticipos activos; el botón muestra u oculta pausados, cancelados y completados
@@ -59,6 +62,9 @@ const pagoImporteInputRef = ref(null);
 const importeOriginalInvalido = ref(false);
 const pagoSugeridoInvalido = ref(false);
 const pagoImporteInvalido = ref(false);
+// ImporteInput da por válido el vacío; si ya muestra un error propio, no se añade otro
+const faltaImporteOriginal = computed(() => !importeOriginalInvalido.value && advance.value.importe_original === null);
+const faltaImportePago = computed(() => !pagoImporteInvalido.value && !(Number(pago.value.importe) > 0));
 
 // DC-30: copia del anticipo al abrir el diálogo de edición, para avisar si se guarda sin cambios
 const advanceOriginal = ref(null);
@@ -626,7 +632,7 @@ const checkGlobalExpandState = () => {
 };
 
 const isPagoFormValid = computed(() => {
-    return pago.value.fecha && pago.value.tipo && !pagoImporteInvalido.value;
+    return pago.value.fecha && pago.value.tipo && !pagoImporteInvalido.value && !faltaImportePago.value;
 });
 
 onMounted(async () => {
@@ -861,11 +867,12 @@ async function handleCreatePaymentPlan() {
                     </div>
                     <div class="flex-1">
                         <label for="importe_original" class="block font-bold mb-3">Importe</label>
-                        <ImporteInput id="importe_original" ref="importeOriginalInputRef" v-model="advance.importe_original" @update:invalid="importeOriginalInvalido = $event" />
+                        <ImporteInput id="importe_original" ref="importeOriginalInputRef" v-model="advance.importe_original" :min="0" :max="IMPORTE_MAXIMO_ANTICIPO" @update:invalid="importeOriginalInvalido = $event" />
+                        <small v-if="faltaImporteOriginal" class="block -mt-5 text-red-500">El importe es obligatorio</small>
                     </div>
                     <div class="flex-1">
                         <label for="pago_sugerido" class="block font-bold mb-3">Pago Sugerido</label>
-                        <ImporteInput id="pago_sugerido" ref="pagoSugeridoInputRef" v-model="advance.pago_sugerido" @update:invalid="pagoSugeridoInvalido = $event" />
+                        <ImporteInput id="pago_sugerido" ref="pagoSugeridoInputRef" v-model="advance.pago_sugerido" :min="0" :max="IMPORTE_MAXIMO_ANTICIPO" @update:invalid="pagoSugeridoInvalido = $event" />
                         <small v-if="advance.periodicidad && (!advance.pago_sugerido || advance.pago_sugerido <= 0)" class="text-red-500"> Obligatorio si se especifica periodicidad </small>
                     </div>
                 </div>
@@ -915,6 +922,7 @@ async function handleCreatePaymentPlan() {
                         !advance.cuenta_origen_id ||
                         !advance.fecha_inicio ||
                         importeOriginalInvalido ||
+                        faltaImporteOriginal ||
                         pagoSugeridoInvalido ||
                         (advance.periodicidad && (!advance.pago_sugerido || advance.pago_sugerido <= 0)) ||
                         (advance.pago_sugerido > 0 && !advance.periodicidad)
@@ -928,7 +936,8 @@ async function handleCreatePaymentPlan() {
                 <div class="grid grid-cols-12 gap-4">
                     <div class="col-span-3">
                         <label for="pago_importe" class="block font-bold mb-3">Importe</label>
-                        <ImporteInput id="pago_importe" ref="pagoImporteInputRef" v-model="pago.importe" autofocus @update:invalid="pagoImporteInvalido = $event" />
+                        <ImporteInput id="pago_importe" ref="pagoImporteInputRef" v-model="pago.importe" :min="0.01" :max="IMPORTE_MAXIMO_ANTICIPO" autofocus @update:invalid="pagoImporteInvalido = $event" />
+                        <small v-if="faltaImportePago" class="block -mt-5 text-red-500">El importe debe ser mayor que 0</small>
                     </div>
                     <div class="col-span-5">
                         <label for="pago_fecha" class="block font-bold mb-3">Fecha</label>

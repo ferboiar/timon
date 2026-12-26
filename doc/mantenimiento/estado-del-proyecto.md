@@ -20,11 +20,14 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   restauración y doble aplicación en una base `_test`; el procedimiento queda con 8 326 B y
   `LOCK IN SHARE MODE`, a nombre de `timon_admin`.
 - Siguiente trabajo y bloqueos: en los issues del Project. O-36 queda en observación.
-- Hallazgos de Recibos vistos al hacer `F-75` y dejados fuera, sin ID ni issue hasta que el propietario decida:
-  - Medido: un alta por API con `fecha_inicial`, sin `modoFechas` ni `cargo`, crea el recibo sin ninguna fecha.
-  - Medido: `DELETE /api/recibos/:id` con `fecha=no-fecha` responde `500`, y con `fecha=2026-02-31` responde
-    «Recibo eliminado correctamente» aunque no haya borrado nada. **Sin demostrar:** por el código, esa fecha
-    se convierte en 3 de marzo, así que podría borrar el cargo de ese día.
+- Límites de Recibos vistos en `F-75`, sin ID ni issue:
+  - Medido: una petición de más de 100 KB responde `500` antes de llegar a la ruta. Es el límite de Express, común
+    a toda la API.
+  - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
+    pantalla siempre lo envía. Anotado en [#320](https://github.com/ferboiar/timon/issues/320), junto a `F-77`.
+- Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
+  plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
+  que no había ninguno.
 - Dependabot: se aborda al preparar la release 1.0; no se abren hallazgos por avisos sueltos. El aviso
   `minimatch` consta como S-24, con issue #155, y queda aplazado a esa release.
 - Identificadores: `npm run iter:ids` da el último de cada familia antes de asignar uno nuevo.

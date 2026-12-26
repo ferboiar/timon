@@ -53,7 +53,7 @@ Esta ruta permite crear un nuevo recibo o actualizar uno existente si se proporc
 | `cuenta_id` | Number | ID de la cuenta bancaria asociada al recibo: entero positivo de una cuenta que exista | Sí |
 | `cargo` | Array | Lista de fechas de cargo con sus estados. En modo automático se ignora, salvo el `activo` del primer elemento al editar | En modo manual |
 | `fecha_inicial` | String | Fecha desde la que se generan las fechas de cargo en modo automático (YYYY-MM-DD). Obligatoria con `modoFechas` = `auto` | No |
-| `modoFechas` | String | `manual` o `auto`. Con `auto` el servidor genera las fechas; ausente equivale a `manual`, sin exigir `cargo` en el alta. Cualquier otro valor responde 400. **Hallazgo abierto:** un alta con `fecha_inicial`, sin este campo y sin `cargo`, crea el recibo sin ninguna fecha | No |
+| `modoFechas` | String | `manual` o `auto`. Con `auto` el servidor genera las fechas; ausente equivale a `manual`, sin exigir `cargo` en el alta. Cualquier otro valor responde 400. **Hallazgo abierto (`F-86`, [#368](https://github.com/ferboiar/timon/issues/368)):** un alta con `fecha_inicial`, sin este campo y sin `cargo`, crea el recibo sin ninguna fecha. Al editar sin este campo ni `cargo`, 400 «Para editar un recibo en modo manual hay que indicar cargo.» | No |
 | `permitirFueraDeAnio` | Boolean | `true` para no rechazar fechas fuera del año del recibo (DC-14). Solo se respeta si quien guarda es administrador; de otro usuario se ignora y se deja una traza (DC-29) | No |
 | `es_privado` | Number | `0` compartido, `1` privado (DC-48, DC-75). **Omitido**: se conserva el valor guardado (`COALESCE`). Un valor distinto del actual solo lo escribe el propietario del recibo o un administrador: si no, 403 con `codigo: PRIVACIDAD_NO_PERMITIDA`. En Recibos el valor se aplica a todos los años del mismo recibo (cadena `recibo_origen_id`) | No |
 
@@ -62,7 +62,7 @@ Cada elemento del array `cargo` debe contener:
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | `id` | Number | ID de la fecha de cargo, entero positivo (solo para actualización: en el alta se ignora) |
-| `fecha` | String | Fecha del cargo: de calendario, `YYYY-MM-DD`, entre los años 1000 y 9999 (DC-96). Vacía o `1970-01-01`, el cargo se ignora; si está vacía y trae `id`, se actualiza el resto y se conserva la fecha |
+| `fecha` | String | Fecha del cargo: de calendario, `YYYY-MM-DD`, entre los años 1000 y 9999 (DC-96). Un cargo sin fecha (vacía) ni `id`, o con `1970-01-01`, se ignora: no se guarda ni se validan sus demás campos, salvo el `activo` del primero al editar. Sin fecha pero con `id`, al editar se actualiza el resto y se conserva la fecha |
 | `estado` | String | Estado del cargo: `pendiente`, `cargado` o `rechazado` (DC-01). Obligatorio con fecha, donde `''` equivale a `pendiente`; al editar sin fecha, si se omite se conserva |
 | `importe` | Number o texto decimal | Importe real del cargo: de 0 a `99999999.99` y con dos decimales como máximo. Omitido, `null` o `''` cuenta como no indicado; un texto no válido, como un espacio, responde 400 y no se toma por 0 (F-75). Al pasarlo a cargado siempre se guarda; en un cargo pendiente solo si difiere del importe del recibo (si coincide, el cargo sigue al recibo). Si no se indica, se conserva el que ya tuviera o, al pagar, el del recibo (DC-15) |
 | `comentario` | String | Comentario opcional, texto bien formado de hasta 65 535 bytes UTF-8, medidos sobre el texto tal como se guarda (F-71). `null` se guarda vacío |
