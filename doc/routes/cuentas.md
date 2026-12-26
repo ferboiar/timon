@@ -49,6 +49,8 @@ Mensajes: «El tipo de la cuenta es obligatorio.» / «El tipo de la cuenta debe
 
 **Más de dos decimales** (F-83, DC-97, [#360](https://github.com/ferboiar/timon/issues/360)): `saldo_actual` con más de dos decimales pasa de `201` con redondeo a `400` «El importe admite como máximo 2 decimales.», el mismo texto que la pantalla. `12.340` se sigue aceptando. Un `id` inexistente con ese dato responde `400` en lugar de `404`.
 
+**Espacios en `saldo_actual`** (F-84, [#361](https://github.com/ferboiar/timon/issues/361)): Los importes en texto solo admiten por fuera espacio, tabulador, salto de línea y retorno de carro. Los que no son ASCII, como el espacio duro, pasan de `500` a `400`; el tabulador vertical y el salto de página, de `201` a `400`, con «El saldo actual no es válido».
+
 ### Eliminar cuentas (DELETE /api/cuentas)
 
 Esta ruta permite eliminar una o más cuentas basándose en sus IDs. Acepta un array de IDs en el cuerpo de la petición bajo la propiedad `accounts`.

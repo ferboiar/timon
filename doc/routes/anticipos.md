@@ -82,7 +82,7 @@ Los tres `POST` que escriben validan todos los campos con `validacionAnticipos.m
 | `periodicidad` | Valores del `ENUM`, leídos de la base | Se guarda `NULL` |
 | `cuenta_origen_id` y `cuenta_destino_id` | Entero positivo de una cuenta que existe | 400 |
 
-- **Importes:** número o cadena decimal estándar, hasta `99 999 999,99` y con dos decimales como máximo: `12.345` y `0.001` se rechazan; `12.340` se acepta. No se admiten exponentes, booleanos ni espacios que no sean ASCII, como el espacio duro. Se guarda el número validado, no el texto recibido.
+- **Importes:** número o cadena decimal estándar, hasta `99 999 999,99` y con dos decimales como máximo: `12.345` y `0.001` se rechazan; `12.340` se acepta. No se admiten exponentes ni booleanos. Por fuera solo se admiten espacio, tabulador, salto de línea y retorno de carro (regla común desde F-84). Se guarda el número validado, no el texto recibido.
 - **Mayúsculas:** `estado`, `tipo` y `periodicidad` no las distinguen y se guardan en minúsculas. La sustitución es la excepción: exige `tipo` en minúsculas, como antes de `F-76`.
 - **Orden:** `401` y `403` de rol, validación de campos, `404`, `403` de propiedad y `PADRE_INCORRECTO`. La lista de periodicidades y la existencia de la cuenta se comprueban después, porque necesitan la base.
 - **Fuera de esta validación:** un pago que supera lo que queda por pagar se acepta. Depende de la política de conciliación de `F-82` ([#356](https://github.com/ferboiar/timon/issues/356)).

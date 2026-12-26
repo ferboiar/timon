@@ -3503,3 +3503,65 @@ describe('F-83: más de dos decimales en Ahorros y Cuentas por HTTP', () => {
         for (const [campo, ruta, , base] of campos) assert.equal((await enviar(ruta, base({ [campo]: 12.345 }), banco.tokens.reader)).estado, 403, campo + ': rol lector');
     });
 });
+
+// F-84 (#361), DC-97. Medido antes del cambio (2026-12-26): en Ahorros y Cuentas, los espacios no ASCII respondían 500 y
+// el tabulador vertical y el salto de página, 201. Anticipos y Pagos ya respondían 400.
+describe('F-84: espacios no admitidos en los importes por HTTP', () => {
+    const enviar = (ruta, cuerpo) => peticion('POST', ruta, { token: banco.tokens.admin, cuerpo });
+    const filas = async (tabla) => (await banco.db.query('SELECT * FROM ' + tabla + ' ORDER BY id'))[0];
+    const foto = async () => JSON.stringify(await Promise.all(['ahorros', 'ahorros_movimientos', 'cuentas', 'anticipos', 'anticipos_pagos'].map(filas)));
+    let campos;
+
+    before(async () => {
+        const crear = async (ruta, tabla, cuerpo) => {
+            const alta = await enviar(ruta, cuerpo);
+            assert.equal(alta.estado, 201, JSON.stringify(alta));
+            return (await filas(tabla)).at(-1).id;
+        };
+        const { cuenta_id } = await datosDeRecibo();
+        const ahorro = (extra) => ({ concepto: 'http_f84_a', ahorrado: 10, importe_periodico: 5, activo: 1, ...extra });
+        const cuenta = (extra) => ({ nombre: 'http_f84_c', tipo: 'corriente', iban: null, saldo_actual: 10, activa: 1, ...extra });
+        const anticipo = (extra) => ({ concepto: 'http_f84_t', importe_original: 100, fecha_inicio: '2026-01-01', cuenta_origen_id: cuenta_id, estado: 'activo', ...extra });
+        const libre = await crear('/api/ahorros', 'ahorros', ahorro());
+        const padre = await crear('/api/ahorros', 'ahorros', ahorro({ concepto: 'http_f84_p', ahorrado: 0 }));
+        const movimiento = (extra) => ({ ahorro_id: padre, importe: 10, fecha: '2026-01-02', tipo: 'regular', ...extra });
+        const mov = await crear('/api/ahorros/movimientos', 'ahorros_movimientos', movimiento());
+        const cta = await crear('/api/cuentas', 'cuentas', cuenta());
+        const ant = await crear('/api/anticipos', 'anticipos', anticipo());
+        const pago = (extra) => ({ anticipo_id: ant, importe: 10, fecha: '2026-01-02', tipo: 'regular', cuenta_destino_id: cuenta_id, ...extra });
+        const pag = await crear('/api/anticipos/pagos', 'anticipos_pagos', pago());
+        campos = [
+            ['ahorrado', '/api/ahorros', 'ahorros', ahorro, libre, 'El importe ahorrado no es válido'],
+            ['importe_periodico', '/api/ahorros', 'ahorros', ahorro, libre, 'El ahorro sugerido no es válido.'],
+            ['importe', '/api/ahorros/movimientos', 'ahorros_movimientos', movimiento, mov, 'El importe del movimiento no es válido'],
+            ['saldo_actual', '/api/cuentas', 'cuentas', cuenta, cta, 'El saldo actual no es válido'],
+            ['importe_original', '/api/anticipos', 'anticipos', anticipo, ant, 'El importe del anticipo debe ser un número mayor o igual que 0'],
+            ['importe', '/api/anticipos/pagos', 'anticipos_pagos', pago, pag, 'El importe del pago debe ser un número mayor que 0']
+        ];
+    });
+
+    after(async () => {
+        await banco.db.query("DELETE FROM ahorros WHERE concepto LIKE 'http\\_f84\\_%'");
+        await banco.db.query("DELETE FROM anticipos WHERE concepto LIKE 'http\\_f84\\_%'");
+        await banco.db.query("DELETE FROM cuentas WHERE nombre LIKE 'http\\_f84\\_%'");
+    });
+
+    test('alta y edición responden 400 con el mensaje de importe no válido, sin escribir ni abrir transacción', async () => {
+        const antes = await foto();
+        for (const [campo, ruta, , base, id, mensaje] of campos) for (const espacio of ['\u00a0', '\u2003', '\u2009', '\u2028', '\ufeff', '\v', '\f']) for (const [valor, extra] of [[espacio + '5.25', {}], ['5.25' + espacio, { id }]]) {
+            const { resultado, lineas } = await conCapturaDeConsola(() => enviar(ruta, { ...base({ [campo]: valor }), ...extra }));
+            const etiqueta = ruta + ' ' + campo + ' U+' + espacio.charCodeAt(0).toString(16) + (extra.id ? ' edición' : ' alta');
+            assert.deepEqual([resultado.estado, resultado.cuerpo], [400, { error: mensaje }], etiqueta);
+            assert.equal(lineas.some((l) => /[Tt]ransacción/.test(l)), false, etiqueta + ': sin transacción');
+        }
+        assert.equal(await foto(), antes, 'ninguna fila cambia');
+    });
+
+    test('espacio, tabulador, salto de línea y retorno de carro por fuera se siguen guardando igual', async () => {
+        for (const [campo, ruta, tabla, base, id] of campos) for (const espacio of [' ', '\t', '\n', '\r']) {
+            const r = await enviar(ruta, { id, ...base({ [campo]: espacio + '5.25' + espacio }) });
+            assert.equal(r.estado, 201, ruta + ' ' + campo + ' ' + JSON.stringify([espacio, r]));
+            assert.equal((await filas(tabla)).find((f) => f.id === id)[campo], '5.25', ruta + ' ' + campo);
+        }
+    });
+});
