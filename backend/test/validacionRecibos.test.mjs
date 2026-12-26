@@ -1,15 +1,22 @@
-// F-69: validación Unicode, tipo estricto y normalización del concepto en recibos sin base de datos.
+// F-69, F-71, F-75: validación de recibos y sus cargos sin base de datos.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+    BYTES_MAXIMOS_COMENTARIO_CARGO,
+    IMPORTE_MAXIMO_RECIBO,
     LONGITUD_MAXIMA_CONCEPTO_RECIBO,
+    fechasInformadas,
     normalizarConceptoRecibo,
     validarRecibo
 } from '../src/utils/validacionRecibos.mjs';
 
+const CARGO = { fecha: '2026-04-10', estado: 'pendiente', comentario: '', activo: 1 };
+const VALIDO = { concepto: 'luz', periodicidad: 'anual', importe: 50, categoria: 'hogar', cuenta_id: 1, modoFechas: 'manual', cargo: [CARGO] };
+const acepta = (datos, etiqueta) => assert.doesNotThrow(() => validarRecibo({ ...VALIDO, ...datos }), etiqueta);
+
 function rechaza(datos, mensaje) {
-    assert.throws(() => validarRecibo(datos), (error) => {
+    assert.throws(() => validarRecibo({ ...VALIDO, ...datos }), (error) => {
         assert.equal(error.name, 'ErrorDeNegocio');
         assert.equal(error.status, 400);
         assert.equal(error.message, mensaje);
@@ -40,22 +47,22 @@ describe('F-69: concepto de recibo', () => {
         assert.equal(normalizarConceptoRecibo(null), null);
         assert.equal(normalizarConceptoRecibo(undefined), undefined);
 
-        assert.doesNotThrow(() => validarRecibo({ concepto: 'a'.repeat(30) }));
-        assert.doesNotThrow(() => validarRecibo({ concepto: '  ' + 'a'.repeat(30) + '  ' }));
+        acepta({ concepto: 'a'.repeat(30) });
+        acepta({ concepto: '  ' + 'a'.repeat(30) + '  ' });
         rechaza({ concepto: 'a'.repeat(31) }, 'El concepto del recibo no puede superar los 30 caracteres.');
 
         // 'İ' pasa de 1 a 2 puntos de código en minúsculas (U+0069 + U+0307)
-        assert.doesNotThrow(() => validarRecibo({ concepto: '  ' + 'İ'.repeat(15) + '  ' }));
+        acepta({ concepto: '  ' + 'İ'.repeat(15) + '  ' });
         rechaza({ concepto: 'İ'.repeat(16) }, 'El concepto del recibo no puede superar los 30 caracteres.');
 
         // Emojis, ZWJ y secuencias combinantes dentro del límite en puntos de código
-        assert.doesNotThrow(() => validarRecibo({ concepto: '😀'.repeat(16) }));
-        assert.doesNotThrow(() => validarRecibo({ concepto: '😀'.repeat(30) }));
+        acepta({ concepto: '😀'.repeat(16) });
+        acepta({ concepto: '😀'.repeat(30) });
         rechaza({ concepto: '😀'.repeat(31) }, 'El concepto del recibo no puede superar los 30 caracteres.');
-        assert.doesNotThrow(() => validarRecibo({ concepto: '👨‍👩‍👧‍👦' }));
-        assert.doesNotThrow(() => validarRecibo({ concepto: 'e\u0301'.repeat(15) }));
-        assert.doesNotThrow(() => validarRecibo({ concepto: 'a\u0000b' }));
-        assert.doesNotThrow(() => validarRecibo({ concepto: '\uFFFD' }));
+        acepta({ concepto: '👨‍👩‍👧‍👦' });
+        acepta({ concepto: 'e\u0301'.repeat(15) });
+        acepta({ concepto: 'a\u0000b' });
+        acepta({ concepto: '\uFFFD' });
 
         for (const concepto of ['\ud83d', 'a\ud83db', '\udc00']) {
             rechaza({ concepto }, 'El concepto del recibo contiene caracteres no válidos.');
@@ -109,7 +116,7 @@ describe('C4 y C8: idempotencia y diferencial de Recibos', () => {
         };
         const estadoNuevo = (v) => {
             try {
-                validarRecibo({ concepto: v });
+                validarRecibo({ ...VALIDO, concepto: v });
                 return 'acepta';
             } catch (e) {
                 return e.status === 400 ? 'rechaza_400' : 'otro';
@@ -130,5 +137,65 @@ describe('C4 y C8: idempotencia y diferencial de Recibos', () => {
             'emoji_30:rechaza_400->acepta',
             'padded_30:rechaza_400->acepta'
         ]);
+    });
+});
+
+describe('F-75, F-71: importes, fechas, cuenta y cargos', () => {
+    const cargo = (extra) => ({ cargo: [{ ...CARGO, ...extra }] });
+    const IMPORTE = 'El importe debe ser un número positivo.';
+    const IMPORTE_CARGO = 'El importe del cargo debe ser un número mayor o igual que 0.';
+
+    test('importe: mayor que 0, hasta el máximo, con dos decimales y texto con la regla común de espacios', () => {
+        assert.equal(IMPORTE_MAXIMO_RECIBO, 99999999.99);
+        for (const v of [0.01, 12.34, 99999999.99, '10', '10.00', '12.340', ' 5 ', '\t5\n']) acepta({ importe: v }, JSON.stringify(v));
+        for (const v of [undefined, null, '', 0, false, NaN]) rechaza({ importe: v }, 'Faltan campos obligatorios: importe (vacío o 0).');
+        for (const v of [-1, '-1', '0', '0.00', ' ', '\u00a0', '\u00a05', '5\v', '1e3', '0x10', '5,5', 'abc', true, [], [5], {}, Infinity]) rechaza({ importe: v }, IMPORTE);
+        for (const v of [99999999.994, 100000000, '100000000']) rechaza({ importe: v }, 'El importe supera el límite permitido.');
+        for (const v of [0.001, 12.345, '12.345', 0.1 + 0.2]) rechaza({ importe: v }, 'El importe admite como máximo 2 decimales.');
+    });
+
+    test('cargo[].importe: 0 es válido, omitido, null y vacío no se convierten, y el texto inválido no es ni 0 ni ausencia', () => {
+        for (const v of [undefined, null, '', 0, '0', '0.00', 12.34, '12.340', ' 5 ', 99999999.99]) acepta(cargo({ importe: v }), JSON.stringify(v));
+        for (const v of [' ', '\u00a0', '\u00a05', '5\v', '5.', '1e3', '0x10', 'abc', true, false, [], [5], {}, -0.01, '-1', NaN]) rechaza(cargo({ importe: v }), IMPORTE_CARGO);
+        rechaza(cargo({ importe: 100000000 }), 'El importe del cargo supera el límite permitido.');
+        for (const v of [0.001, 12.345]) rechaza(cargo({ importe: v }), 'El importe del cargo admite como máximo 2 decimales.');
+    });
+
+    test('fechas de calendario AAAA-MM-DD entre 1000 y 9999; vacía o 1970-01-01 no cuenta como informada', () => {
+        for (const v of ['1000-01-01', '2028-02-29', '9999-12-31']) {
+            acepta({ fecha_inicial: v }, v);
+            acepta(cargo({ fecha: v }), v);
+        }
+        for (const v of ['0999-12-31', '2026-02-29', '2026-2-1', '2026/02/01', ' 2026-02-01', '2026-02-01T00:00:00Z', 20260201, true]) {
+            rechaza({ fecha_inicial: v }, 'La fecha inicial debe ser una fecha válida con el formato AAAA-MM-DD.');
+            rechaza(cargo({ fecha: v }), 'La fecha del cargo debe ser una fecha válida con el formato AAAA-MM-DD.');
+        }
+        for (const v of [undefined, null, '', 0, false, '1970-01-01']) rechaza(cargo({ fecha: v }), 'Indica al menos una fecha de cargo.');
+        assert.deepEqual(fechasInformadas([{ fecha: null }, { fecha: '1970-01-01' }, { fecha: '2026-09-09' }, {}, { fecha: '2026-02-02' }]), ['2026-09-09', '2026-02-02']);
+    });
+
+    test('comentario: el tope se mide en bytes UTF-8 del texto tal como se guarda', () => {
+        assert.equal(BYTES_MAXIMOS_COMENTARIO_CARGO, 65535);
+        for (const v of [undefined, null, '', ' x ', 'a\0b', 'a'.repeat(65535), 'ñ'.repeat(32767) + 'a', '€'.repeat(21845), '😀'.repeat(16383) + 'abc']) acepta(cargo({ comentario: v }));
+        for (const v of ['a'.repeat(65536), ' '.repeat(65536), 'ñ'.repeat(32768), '€'.repeat(21845) + 'a', '😀'.repeat(16384)]) rechaza(cargo({ comentario: v }), 'El comentario del cargo es demasiado largo.');
+        for (const v of [0, false, 5, [], {}]) rechaza(cargo({ comentario: v }), 'El comentario del cargo debe ser texto.');
+        rechaza(cargo({ comentario: '\udc00' }), 'El comentario del cargo contiene caracteres no válidos.');
+    });
+
+    test('solo se valida lo que la operación usa', () => {
+        const malo = { fecha: 'x', importe: 'x', comentario: 5, estado: 'otro', activo: '0', id: 'x' };
+        for (const lista of [undefined, null, 'x', 5, {}, [null], ['x'], [malo]]) acepta({ modoFechas: 'auto', cargo: lista }, 'alta auto ' + JSON.stringify(lista));
+        for (const lista of [undefined, null, 'x', 5, {}, [null], ['x'], [{ ...malo, activo: 0 }], [CARGO, malo]]) acepta({ id: 1, modoFechas: 'auto', cargo: lista }, 'edición auto ' + JSON.stringify(lista));
+        rechaza({ id: 1, modoFechas: 'auto', cargo: [malo] }, 'El campo activo del cargo debe ser 0 o 1.');
+        acepta(cargo({ id: 'x' }), 'el alta no usa cargo[].id');
+        rechaza({ id: 1, ...cargo({ id: 'x' }) }, 'El parámetro cargo.id debe ser un número entero positivo');
+        acepta({ cargo: [CARGO, { ...malo, fecha: null }] }, 'un cargo sin fecha no se guarda en el alta');
+        acepta({ id: 1, cargo: [CARGO, { ...malo, fecha: null, id: null }] }, 'ni en la edición si tampoco tiene id');
+        rechaza({ id: 1, cargo: [{ ...malo, fecha: null, id: null }] }, 'El campo activo del cargo debe ser 0 o 1.');
+        acepta({ id: 1, cargo: [{ id: null, fecha: null }] }, 'la edición no exige fechas');
+    });
+
+    test('un segundo cargo no válido se rechaza aunque el primero lo sea', () => {
+        rechaza({ cargo: [CARGO, { ...CARGO, importe: 'x' }] }, IMPORTE_CARGO);
     });
 });
