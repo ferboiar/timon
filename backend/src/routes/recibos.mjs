@@ -16,7 +16,7 @@ import { leerEsPrivado } from '#backend/utils/parametros.mjs';
 import { filtrarVisibles } from '../utils/autorizacion.mjs';
 import { asegurarBorrado, asegurarCambioPrivacidad, asegurarEdicion, privacidadParaGuardar, registroDeRecibo } from '../utils/propiedad.mjs';
 import { detalleParaLog, responderError } from '../utils/errorDeNegocio.mjs';
-import { validarRecibo } from '../utils/validacionRecibos.mjs';
+import { validarBorradoRecibo, validarRecibo } from '../utils/validacionRecibos.mjs';
 import { Router } from 'express';
 
 // Creamos una instancia de Router
@@ -116,14 +116,18 @@ router.delete('/:id', autorizar('recibos', 'borrado'), async (req, res) => {
         const { id } = req.params;
         const { fecha, periodicidad } = req.query;
         const forzar = req.query.permitirPagados === '1' && req.usuario.rol === 'admin'; // Opción de sesión del administrador (DC-21)
+        // F-87, DC-91: el 400 precede al 404 y al 403 del registro
+        validarBorradoRecibo({ id, fecha });
         asegurarBorrado(req.usuario, await registroDeRecibo(id), 'recibos');
         const success = await deleteRecibo(id, fecha, periodicidad, undefined, forzar, req.usuario.id);
         if (success) {
+            console.log('recibos - borrado: recibo ' + id + (fecha ? ', cargo del ' + fecha : ' entero'));
             res.status(200).send({ message: 'Recibo eliminado correctamente' });
         } else {
             res.status(404).send({ message: 'Recibo no encontrado' });
         }
     } catch (error) {
+        console.log('recibos - borrado rechazado: ' + detalleParaLog(error));
         responderError(res, error, 'No se pudo eliminar el recibo.', { clave: 'message', contexto: 'recibos - DELETE' });
     }
 });

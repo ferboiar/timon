@@ -9,6 +9,7 @@ import {
     LONGITUD_MAXIMA_CONCEPTO_RECIBO,
     fechasInformadas,
     normalizarConceptoRecibo,
+    validarBorradoRecibo,
     validarRecibo
 } from '../src/utils/validacionRecibos.mjs';
 
@@ -208,5 +209,14 @@ describe('U-35: paridad del límite de importes con ListBills.vue', () => {
 
         assert.ok(coincidencia, 'ListBills.vue debe declarar const IMPORTE_MAXIMO_RECIBO = ...;');
         assert.equal(Number(coincidencia[1].replaceAll('_', '')), IMPORTE_MAXIMO_RECIBO);
+    });
+});
+
+describe('F-87: borrado de un recibo o de una fecha', () => {
+    test('el id es obligatorio y entero; sin fecha se borra entero, y vacía no es lo mismo que sin fecha', () => {
+        for (const datos of [{ id: 1 }, { id: '12', fecha: null }, { id: 12, fecha: undefined }, { id: 12, fecha: '2028-02-29' }]) assert.doesNotThrow(() => validarBorradoRecibo(datos));
+        const falla = (datos, message) => assert.throws(() => validarBorradoRecibo(datos), { name: 'ErrorDeNegocio', status: 400, message });
+        for (const id of [undefined, null, '', 0, '12x', '012', 1.5, [1]]) falla({ id }, 'El parámetro id debe ser un número entero positivo');
+        for (const fecha of ['', ' ', 0, false, '2026-02-31', '2026-02-29', '2026-3-1', '2026-03-01T00:00:00Z', ['2026-03-01'], {}, new Date()]) falla({ id: 1, fecha }, 'La fecha del cargo debe ser una fecha válida con el formato AAAA-MM-DD.');
     });
 });

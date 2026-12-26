@@ -4104,3 +4104,109 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         assert.deepEqual([col['fechas_cargo.comentario'].t, Number(col['fechas_cargo.comentario'].bytes)], ['text', val.BYTES_MAXIMOS_COMENTARIO_CARGO]);
     });
 });
+
+// F-87 (#369). Medido antes del cambio en esta misma base (2026-12-26): `2026-02-31` borraba el cargo del 3 de marzo,
+// `fecha=` vacía y un id como `12x` borraban el recibo entero, y sin cargo en la fecha se respondía 200.
+describe('F-87: el borrado de un recibo solo afecta a la fecha y al id pedidos', () => {
+    const FECHA = 'La fecha del cargo debe ser una fecha válida con el formato AAAA-MM-DD.';
+    const ID = 'El parámetro id debe ser un número entero positivo';
+    const SIN_CARGO = 'El recibo no tiene ningún cargo en esa fecha.';
+    let cat;
+    let cta;
+    const q = async (sql, p) => (await banco.db.query(sql, p))[0];
+    const borrar = (resto, token = banco.tokens.admin) => peticion('DELETE', '/api/recibos/' + resto, { token });
+    /** Las dos tablas completas: también detecta un `modificado_por` o un `updated_at` cambiados. */
+    const foto = async () => JSON.stringify([await q('SELECT * FROM recibos ORDER BY id'), await q('SELECT * FROM fechas_cargo ORDER BY id')]);
+    const crear = async (cargos, { propietario = 1, privado = 0, origen = null } = {}) => {
+        const id = (await q("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, es_privado, fecha_inicial, recibo_origen_id, updated_at) VALUES ('http_f87', 'mensual', 50, ?, ?, ?, ?, '2026-03-10', ?, '2026-01-01 00:00:00')", [cat, cta, propietario, privado, origen])).insertId;
+        for (const [fecha, estado = 'pendiente'] of cargos) await q("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, ?, ?, '')", [id, fecha, estado]);
+        return id;
+    };
+    const quedan = async (id) => (await q("SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS f FROM fechas_cargo WHERE recibo_id = ? ORDER BY id", [id])).map((c) => c.f);
+    const existe = async (id) => (await q('SELECT id FROM recibos WHERE id = ?', [id])).length === 1;
+    const rechaza = async (resto, esperado, token) => {
+        const antes = await foto();
+        const r = await borrar(resto, token);
+        assert.deepEqual([r.estado, r.cuerpo?.message], esperado, resto);
+        assert.equal(await foto(), antes, resto + ': nada escrito');
+    };
+
+    before(async () => {
+        cat = (await q("INSERT INTO categorias (nombre, propietario_id) VALUES ('http_f87_cat', 1)")).insertId;
+        cta = (await q("INSERT INTO cuentas (nombre, tipo, propietario_id) VALUES ('http_f87_cta', 'corriente', 1)")).insertId;
+    });
+
+    after(async () => {
+        await q("DELETE FROM fechas_cargo WHERE recibo_id IN (SELECT id FROM recibos WHERE concepto = 'http_f87')");
+        await q("UPDATE recibos SET recibo_origen_id = NULL WHERE concepto = 'http_f87'");
+        await q("DELETE FROM recibos WHERE concepto = 'http_f87'");
+        await q('DELETE FROM categorias WHERE id = ?', [cat]);
+        await q('DELETE FROM cuentas WHERE id = ?', [cta]);
+    });
+
+    test('una fecha no válida, vacía o repetida responde 400 sin borrar ni escribir nada', async () => {
+        const unico = await crear([['2026-03-03']]);
+        await rechaza(unico + '?fecha=2026-02-31', [400, FECHA]);
+        const id = await crear([['2026-03-03'], ['2026-03-10']]);
+        for (const fecha of ['fecha=2026-02-31', 'fecha=', 'fecha=%20', 'fecha=no-fecha', 'fecha=0', 'fecha=null', 'fecha=undefined', 'fecha=2026-3-10', 'fecha=2026/03/10', 'fecha=%202026-03-10', 'fecha=2026-03-10%20', 'fecha=2026-03-10T10:00:00Z', 'fecha=0999-01-01', 'fecha=2026-03-03&fecha=2026-03-10', 'fecha=2026-03-10&fecha=2026-03-10', 'fecha[]=2026-03-10', 'fecha[x]=2026-03-10']) {
+            await rechaza(id + '?' + fecha, [400, FECHA]);
+        }
+    });
+
+    test('un id mal formado responde 400: antes `12x` borraba el recibo 12', async () => {
+        const id = await crear([['2026-03-10']]);
+        for (const malo of [id + 'x', id + '.0', '0' + id, 'abc', '0', '-1', '1e1', '99999999999999999999']) await rechaza(malo, [400, ID]);
+    });
+
+    test('una fecha válida sin cargo responde 404 y no toca el recibo', async () => {
+        const id = await crear([['2026-03-10'], ['2026-06-10']]);
+        await rechaza(id + '?fecha=2026-05-05', [404, SIN_CARGO]);
+        await rechaza((await crear([])) + '?fecha=2026-05-05', [404, SIN_CARGO]);
+        const origen = await crear([['2025-03-10']]);
+        await crear([['2026-03-10']], { origen });
+        await rechaza(origen + '?fecha=2025-05-05', [404, SIN_CARGO]);
+    });
+
+    test('lo válido se borra igual que antes, incluidos dos cargos del mismo día', async () => {
+        const id = await crear([['2026-03-10'], ['2026-03-10'], ['2026-06-10']]);
+        assert.equal((await borrar(id + '?fecha=2026-03-10')).estado, 200);
+        assert.deepEqual([await quedan(id), await existe(id)], [['2026-06-10'], true]);
+        assert.equal((await q('SELECT modificado_por FROM recibos WHERE id = ?', [id]))[0].modificado_por, USUARIOS.admin.id);
+        assert.equal((await borrar(id + '?fecha=2026-06-10&periodicidad=mensual')).estado, 200);
+        assert.equal(await existe(id), false, 'el último cargo se lleva el recibo');
+        for (const cargos of [[['2026-03-10'], ['2026-06-10']], []]) {
+            const entero = await crear(cargos);
+            assert.equal((await borrar(entero + '?periodicidad=mensual')).estado, 200);
+            assert.deepEqual([await quedan(entero), await existe(entero)], [[], false], 'sin fecha se borra entero');
+        }
+    });
+
+    test('los 409 no cambian y dos cargos del mismo día no esquivan el que está pagado', async () => {
+        const CERRADO = 'No se puede borrar un cargo pagado de un mes anterior: ese periodo está cerrado.';
+        const id = await crear([['2020-03-10', 'cargado'], ['2020-03-10'], ['2020-06-10']]);
+        await rechaza(id + '?fecha=2020-03-10', [409, CERRADO]);
+        await rechaza(String(id), [409, 'No se puede borrar un recibo con cargos pagados.']);
+        const origen = await crear([['2025-03-10']]);
+        await crear([['2026-03-10']], { origen });
+        await rechaza(origen + '?fecha=2025-03-10', [409, 'No se puede borrar un recibo que tiene recibos de años posteriores.']);
+        assert.equal((await borrar(id + '?fecha=2020-03-10&permitirPagados=1')).estado, 200, 'el administrador lo fuerza (DC-21)');
+        assert.deepEqual(await quedan(id), ['2020-06-10']);
+    });
+
+    test('orden y traza: rol, 400 de campo, 404 y 403 del registro; cada borrado y cada rechazo quedan en el log', async () => {
+        const ajeno = await crear([['2026-03-10']], { privado: 1 });
+        const { usuario, reader } = banco.tokens;
+        for (const fecha of ['no-fecha', '2026-05-05']) assert.equal((await borrar(ajeno + '?fecha=' + fecha, reader)).estado, 403);
+        await rechaza('999999?fecha=no-fecha', [400, FECHA]);
+        await rechaza('999999?fecha=2026-03-10', [404, 'No se ha encontrado el registro.']);
+        await rechaza(ajeno + '?fecha=no-fecha', [400, FECHA], usuario);
+        await rechaza(ajeno + '?fecha=2026-05-05', [403, 'No tienes permisos para borrar este registro.'], usuario);
+
+        const lineas = async (resto) => (await conCapturaDeConsola(() => borrar(resto))).lineas;
+        assert.ok((await lineas(ajeno + '?fecha=2026-05-05')).some((l) => l.includes('recibos - borrado rechazado: ' + SIN_CARGO)));
+        assert.ok((await lineas(ajeno + '?fecha=no-fecha')).some((l) => l.includes('recibos - borrado rechazado: ' + FECHA)));
+        assert.ok((await lineas(ajeno + '?fecha=2026-03-10')).some((l) => l.includes('recibos - borrado: recibo ' + ajeno + ', cargo del 2026-03-10')));
+        const entero = await crear([['2026-03-10']]);
+        assert.ok((await lineas(String(entero))).some((l) => l.includes('recibos - borrado: recibo ' + entero + ' entero')));
+    });
+});
