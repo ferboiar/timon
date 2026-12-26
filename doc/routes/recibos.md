@@ -48,12 +48,12 @@ Esta ruta permite crear un nuevo recibo o actualizar uno existente si se proporc
 | `id` | Number | ID del recibo (solo para actualización) | No |
 | `concepto` | String | Descripción corta del recibo: obligatorio, tipo estricto (`400` a no texto), bien formado (sin sustitutos UTF-16 sueltos) y máximo 30 puntos de código Unicode sobre el valor normalizado (`trim().toLowerCase()`, DC-31, F-44, F-69) | Sí |
 | `periodicidad` | String | Frecuencia del recibo | Sí |
-| `importe` | Number | Cantidad del recibo | Sí |
+| `importe` | Number o texto decimal | Cantidad del recibo: mayor que 0, hasta `99999999.99` y con dos decimales como máximo. Se guarda el número validado (DC-97, F-75) | Sí |
 | `categoria` | String | Categoría a la que pertenece el recibo | Sí |
-| `cuenta_id` | Number | ID de la cuenta bancaria asociada al recibo | Sí |
-| `cargo` | Array | Lista de fechas de cargo con sus estados | Sí |
+| `cuenta_id` | Number | ID de la cuenta bancaria asociada al recibo: entero positivo de una cuenta que exista | Sí |
+| `cargo` | Array | Lista de fechas de cargo con sus estados. En modo automático se ignora, salvo el `activo` del primer elemento al editar | En modo manual |
 | `fecha_inicial` | String | Fecha desde la que se generan las fechas de cargo en modo automático (YYYY-MM-DD). Obligatoria con `modoFechas` = `auto` | No |
-| `modoFechas` | String | `manual` o `auto`. Con `auto` el servidor genera las fechas; sin este campo solo las genera si no llega `cargo` | No |
+| `modoFechas` | String | `manual` o `auto`. Con `auto` el servidor genera las fechas; ausente equivale a `manual`, sin exigir `cargo` en el alta. Cualquier otro valor responde 400. **Hallazgo abierto:** un alta con `fecha_inicial`, sin este campo y sin `cargo`, crea el recibo sin ninguna fecha | No |
 | `permitirFueraDeAnio` | Boolean | `true` para no rechazar fechas fuera del año del recibo (DC-14). Solo se respeta si quien guarda es administrador; de otro usuario se ignora y se deja una traza (DC-29) | No |
 | `es_privado` | Number | `0` compartido, `1` privado (DC-48, DC-75). **Omitido**: se conserva el valor guardado (`COALESCE`). Un valor distinto del actual solo lo escribe el propietario del recibo o un administrador: si no, 403 con `codigo: PRIVACIDAD_NO_PERMITIDA`. En Recibos el valor se aplica a todos los años del mismo recibo (cadena `recibo_origen_id`) | No |
 
@@ -61,12 +61,12 @@ Cada elemento del array `cargo` debe contener:
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
-| `id` | Number | ID de la fecha de cargo (solo para actualización) |
-| `fecha` | String | Fecha del cargo (formato YYYY-MM-DD) |
-| `estado` | String | Estado del cargo: `pendiente`, `cargado` o `rechazado` (DC-01) |
-| `importe` | Number | Importe real del cargo. Al pasarlo a cargado siempre se guarda; en un cargo pendiente solo si difiere del importe del recibo (si coincide, el cargo sigue al recibo). Si no se indica, se conserva el que ya tuviera o, al pagar, el del recibo (DC-15) |
-| `comentario` | String | Comentario opcional |
-| `activo` | Boolean/Number | Estado de actividad (1 activo, 0 inactivo) |
+| `id` | Number | ID de la fecha de cargo, entero positivo (solo para actualización: en el alta se ignora) |
+| `fecha` | String | Fecha del cargo: de calendario, `YYYY-MM-DD`, entre los años 1000 y 9999 (DC-96). Vacía o `1970-01-01`, el cargo se ignora; si está vacía y trae `id`, se actualiza el resto y se conserva la fecha |
+| `estado` | String | Estado del cargo: `pendiente`, `cargado` o `rechazado` (DC-01). Obligatorio con fecha, donde `''` equivale a `pendiente`; al editar sin fecha, si se omite se conserva |
+| `importe` | Number o texto decimal | Importe real del cargo: de 0 a `99999999.99` y con dos decimales como máximo. Omitido, `null` o `''` cuenta como no indicado; un texto no válido, como un espacio, responde 400 y no se toma por 0 (F-75). Al pasarlo a cargado siempre se guarda; en un cargo pendiente solo si difiere del importe del recibo (si coincide, el cargo sigue al recibo). Si no se indica, se conserva el que ya tuviera o, al pagar, el del recibo (DC-15) |
+| `comentario` | String | Comentario opcional, texto bien formado de hasta 65 535 bytes UTF-8, medidos sobre el texto tal como se guarda (F-71). `null` se guarda vacío |
+| `activo` | Boolean/Number | Estado de actividad (1 activo, 0 inactivo). Al editar, el del primer cargo se aplica a todas las fechas del recibo |
 
 #### Modo de fechas (`modoFechas`)
 
@@ -78,7 +78,7 @@ La respuesta 201 incluye, además de `message`, `fechasReescritas` y `fechasCons
 
 #### Año del recibo (DC-14, DC-29)
 
-Todas las fechas de un recibo deben caer en su año natural (el de su `fecha_inicial`; en un alta manual sin ella, el de la primera fecha de `cargo`). Si alguna cae fuera —una fecha de `cargo`, una `fecha_inicial` de otro año al editar, o fechas pendientes que el modo `auto` desplazaría al año siguiente—, `pushRecibo` lanza un error y la ruta responde 400 con el mensaje «Todas las fechas de un recibo deben ser del año AAAA…» en el campo `error`, sin modificar el recibo. Para otro año se usa otro recibo.
+Todas las fechas de un recibo deben caer en su año natural (el de su `fecha_inicial`; en un alta manual sin ella, el de la primera fecha de `cargo`). «Primera» es la primera informada en el orden de la lista, no la más antigua, y es la que se guarda como `fecha_inicial`. Un alta con `cargo` pero sin ninguna fecha responde 400 «Indica al menos una fecha de cargo.» (F-75). Si alguna cae fuera —una fecha de `cargo`, una `fecha_inicial` de otro año al editar, o fechas pendientes que el modo `auto` desplazaría al año siguiente—, `pushRecibo` lanza un error y la ruta responde 400 con el mensaje «Todas las fechas de un recibo deben ser del año AAAA…» en el campo `error`, sin modificar el recibo. Para otro año se usa otro recibo.
 
 Excepción: con `permitirFueraDeAnio: true` en el cuerpo, la ruta omite la comprobación solo si el usuario del token es administrador (`rol` = `admin`). La pantalla lo envía cuando está activo el interruptor de sesión «Permitir declarar fechas fuera del año en curso» (Ajustes › Administrar recibos).
 
@@ -129,7 +129,7 @@ recibo con `FOR UPDATE` y cascada el valor a los eslabones del mismo propietario
 
 ### Validación de Cuenta Bancaria
 
-El endpoint POST comprueba que se haya proporcionado cuenta_id; la existencia de la cuenta la respalda la clave foránea, no una validación completa de esta guarda:
+El endpoint POST comprueba que se haya proporcionado `cuenta_id` y que sea un entero positivo. La existencia la respalda la clave foránea: si la cuenta no existe, `pushRecibo` deshace la transacción y responde 400 «La cuenta indicada no existe» (F-75).
 
 ```javascript
 if (!cuenta_id) {
@@ -142,15 +142,33 @@ Este campo asocia el recibo con una cuenta bancaria específica, lo que permite 
 ## Validaciones
 
 La API implementa las siguientes validaciones:
-- El campo `cargo` debe ser un array
-- La ruta exige `cuenta_id` y `cargo` o `fecha_inicial` según el modo. Al entrar en `pushRecibo`, `validarRecibo` (`backend/src/utils/validacionRecibos.mjs`) valida `concepto` antes de comprobar el resto de campos obligatorios, de consultar catálogos en BD o de abrir conexión: si falta `concepto` (o solo contiene espacios/NBSP) responde `400` («El concepto del recibo es obligatorio.») antes que «Faltan campos obligatorios: …»; valores no texto (`0`, `false`, `true`, números, objetos) responden `400` («El concepto del recibo debe ser texto.»); los sustitutos UTF-16 sueltos responden `400` («El concepto del recibo contiene caracteres no válidos.»); y más de 30 puntos de código Unicode sobre el valor normalizado responden `400` («El concepto del recibo no puede superar los 30 caracteres.») (`F-69`, `DC-91`).
-- En edición (`id` informado), las comprobaciones de ruta de `cuenta_id`, existencia (`404`) y propiedad/privacidad (`403`) conservan su orden previo a `pushRecibo`.
+- El campo `cargo` debe ser un array de objetos, salvo en modo automático, donde se ignora
+- La ruta exige `cuenta_id` y `cargo` o `fecha_inicial` según el modo. Después, y otra vez al entrar en `pushRecibo`, `validarRecibo` (`backend/src/utils/validacionRecibos.mjs`) valida `concepto` antes de comprobar el resto de campos obligatorios, de consultar catálogos en BD o de abrir conexión: si falta `concepto` (o solo contiene espacios/NBSP) responde `400` («El concepto del recibo es obligatorio.») antes que «Faltan campos obligatorios: …»; valores no texto (`0`, `false`, `true`, números, objetos) responden `400` («El concepto del recibo debe ser texto.»); los sustitutos UTF-16 sueltos responden `400` («El concepto del recibo contiene caracteres no válidos.»); y más de 30 puntos de código Unicode sobre el valor normalizado responden `400` («El concepto del recibo no puede superar los 30 caracteres.») (`F-69`, `DC-91`).
+- **Orden (F-75, DC-91):** `403` de rol; `400` de modo, `cargo` y cuenta ausente; `es_privado`; `400` de campos; `404` y `403` del registro; `400` de periodicidad, categoría y estado; y, por último, año (DC-14), pertenencia del cargo (S-25) y existencia de la cuenta. `pushRecibo` repite la validación al entrar. Un `400` no deja ningún cambio escrito.
 - Si falta alguno de periodicidad, importe o categoría, `Faltan campos obligatorios: …` nombra los campos ausentes; un importe vacío o 0 cuenta como falta. El propietario no se envía: lo asigna el servidor desde el token
-- La ruta comprueba presencia de cuenta_id; la existencia de la cuenta queda respaldada por la clave foránea 
 - El campo `propietario_id` se obtiene automáticamente del token JWT del usuario autenticado
-- Validaciones adicionales de tipos y formatos se realizan en las funciones de base de datos
+- Periodicidad, categoría y estado se contrastan con la base en `pushRecibo`, después del `404` y el `403`
 - Todas las fechas deben caer en el año natural del recibo (DC-14): si no, 400 con el mensaje que nombra las fechas fuera de año; un administrador puede omitirlo con `permitirFueraDeAnio` (DC-29)
 - Los cargos con `id` deben pertenecer al recibo que se guarda (S-25): la lectura y el `UPDATE` se acotan con `recibo_id` y un identificador ajeno responde 400 sin modificar el cargo ni el recibo
+
+### Formatos que dejaron de admitirse (F-75)
+
+La pantalla no envía ninguno. Medido antes y después en `conta_hogar_http_test`; todos respondían `201` y ahora responden `400`, solo cuando la operación usa el campo:
+
+| Campo | Valores |
+|---|---|
+| `importe` y `cargo[].importe` | Más de dos decimales (se redondeaban); `99999999.994` |
+| `cargo[].importe` | `' '`, espacio duro, `false` y `[]` (se guardaban como 0); `true` (como 1); `'1e3'`, `'0x10'`, `'5.'`, `[5]` y 5 con espacio duro o tabulador vertical |
+| `cargo[].fecha` | `'2026/03/05'`, `'2026-3-5'`, con espacios o con hora, el número `20260305` y los años anteriores a 1000 |
+| `cuenta_id`, `id` y `cargo[].id` | `'1.0'` y `'01'`; en `cuenta_id`, también `true` |
+| `cargo[].comentario` | Números, booleanos, listas y objetos; sustitutos UTF-16 sueltos |
+| `cargo[].activo` | `'0'`, `'1'`, `''`, `'true'`, `'false'` y cualquier otro valor que no sea 0, 1, booleano o `null`. `'0'` se guardaba como 1 en modo manual, pero como 0 al editar en automático: también ahí deja de admitirse |
+| `modoFechas` | Valores distintos de `auto` y `manual` (se trataban como ausentes) |
+| `cargo` | Una lista dentro de la lista; `''` al editar sin `modoFechas` |
+
+Al revés, `importe` del recibo admite ahora texto decimal (`'10.00'`), como en los demás dominios, y `comentario: null` al editar ya no responde `500`.
+
+**El límite del cuerpo es otro:** Express admite hasta 100 KB de JSON. Un cuerpo mayor, por ejemplo con dos comentarios de 65 535 bytes, no llega a esta ruta y responde `500`.
 
 ## Manejo de Errores
 

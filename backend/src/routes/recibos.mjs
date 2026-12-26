@@ -16,6 +16,7 @@ import { leerEsPrivado } from '#backend/utils/parametros.mjs';
 import { filtrarVisibles } from '../utils/autorizacion.mjs';
 import { asegurarBorrado, asegurarCambioPrivacidad, asegurarEdicion, privacidadParaGuardar, registroDeRecibo } from '../utils/propiedad.mjs';
 import { detalleParaLog, responderError } from '../utils/errorDeNegocio.mjs';
+import { validarRecibo } from '../utils/validacionRecibos.mjs';
 import { Router } from 'express';
 
 // Creamos una instancia de Router
@@ -82,6 +83,8 @@ router.post('/', autorizar('recibos', 'escritura'), async (req, res) => {
 
         // DC-75: 0/1, o null si el campo no viaja (entonces se conserva el valor guardado)
         const privacidad = leerEsPrivado(es_privado);
+        // F-75, DC-91: el 400 de campo precede al 404 y al 403 del registro; el catch deja la traza (DC-09)
+        validarRecibo({ id, concepto, periodicidad, importe, categoria, cuenta_id, fecha_inicial, modoFechas, cargo });
 
         const propietarioId = req.usuario.id; // Obtenemos el ID del usuario del token JWT
 

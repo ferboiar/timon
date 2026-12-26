@@ -293,7 +293,7 @@ describe('F-42, F-43: validación antes de la base', () => {
         assert.match(tramo, /validarCuenta\(\{\s*nombre,\s*iban,\s*tipo,\s*saldo_actual,\s*activa,\s*descripcion\s*\}\)/);
     });
 
-    test('db_utils valida concepto al inicio de pushRecibo antes de faltantes, getValidValues y getConnection (F-69)', () => {
+    test('pushRecibo valida al inicio, antes de getValidValues y getConnection (F-69, F-75)', () => {
         const texto = leer('backend/src/db/db_utils.mjs');
         const cuerpo = texto
             .split('\n')
@@ -307,11 +307,9 @@ describe('F-42, F-43: validación antes de la base', () => {
         const idxPush = texto.indexOf('async function pushRecibo');
         const tramoPush = texto.slice(idxPush);
         const idxVal = tramoPush.indexOf('validarRecibo(');
-        const idxFalt = tramoPush.indexOf('const faltantes');
         const idxValidValues = tramoPush.indexOf('getValidValues(');
         const idxConn = tramoPush.indexOf('getConnection(');
-        assert.ok(idxVal !== -1 && idxFalt !== -1 && idxVal < idxFalt, 'validarRecibo debe ejecutarse antes de faltantes');
-        assert.ok(idxValidValues !== -1 && idxVal < idxValidValues, 'validarRecibo debe ejecutarse antes de getValidValues');
+        assert.ok(idxVal !== -1 && idxValidValues !== -1 && idxVal < idxValidValues, 'validarRecibo debe ejecutarse antes de getValidValues');
         assert.ok(idxConn !== -1 && idxVal < idxConn, 'validarRecibo debe ejecutarse antes de getConnection');
     });
 
@@ -366,13 +364,14 @@ describe('F-42, F-43: validación antes de la base', () => {
         assert.match(validador, /\besFechaCalendarioISO\(/);
     });
 
-    test('O-40: Ahorros, Anticipos y Cuentas usan las primitivas de validacionFechaDecimal.mjs y no conservan copias', () => {
+    test('O-40: Ahorros, Anticipos, Cuentas y Recibos usan las primitivas de validacionFechaDecimal.mjs y no conservan copias', () => {
         const comun = leer('backend/src/utils/validacionFechaDecimal.mjs');
         assert.match(comun, /export function esFechaCalendarioISO\s*\(/);
         assert.match(comun, /export function validarDecimal\s*\(/);
         for (const [fichero, primitivas] of [
             ['backend/src/utils/validacionAhorros.mjs', ['esFechaCalendarioISO', 'validarDecimal']],
             ['backend/src/utils/validacionCuentas.mjs', ['validarDecimal']],
+            ['backend/src/utils/validacionRecibos.mjs', ['esFechaCalendarioISO', 'validarDecimal']],
             ['backend/src/db/db_utilsAdv.mjs', []],
             ['backend/src/utils/validacionAnticipos.mjs', ['esFechaCalendarioISO', 'validarDecimal']]
         ]) {

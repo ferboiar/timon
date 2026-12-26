@@ -13,7 +13,7 @@ import { hoyEnZona } from './db_ajustes.mjs';
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
-import { normalizarConceptoRecibo, validarRecibo } from '../utils/validacionRecibos.mjs';
+import { fechasInformadas, normalizarConceptoRecibo, validarRecibo } from '../utils/validacionRecibos.mjs';
 
 const validFilters = ['periodicidad', 'fecha', 'año', 'concepto', 'categoria', 'estado', 'activo'];
 
@@ -326,20 +326,14 @@ async function aplicarPrivacidadEnCadena(connection, ids, reciboId, propietarioI
  * @throws {Error} - Si falta algún parámetro obligatorio o si algún parámetro no es válido.
  */
 async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo, propietarioId, cuenta_id, fecha_inicial, modoFechas, permitirFueraDeAnio = false, es_privado = null, usuarioId = null) {
-    validarRecibo({ concepto });
+    validarRecibo({ id, concepto, periodicidad, importe, categoria, cuenta_id, fecha_inicial, modoFechas, cargo });
+    importe = Number(importe); // DC-97: se guarda el número validado
     // S-01/DC-48: null conserva la privacidad en la edición; 0 pública; 1 solo propietario y admin
     const valorPrivado = es_privado === undefined || es_privado === null || es_privado === '' ? null : Number(es_privado) === 1 ? 1 : 0;
     usuarioId = usuarioId ?? null;
 
-    // Verificar que todos los parámetros obligatorios estén presentes
-    const faltantes = [];
-    if (!periodicidad) faltantes.push('periodicidad');
-    if (!importe) faltantes.push('importe (vacío o 0)');
-    if (!categoria) faltantes.push('categoría');
-    if (!propietarioId) faltantes.push('propietario (usuario no identificado)');
-    if (!cuenta_id) faltantes.push('cuenta');
-    if (faltantes.length > 0) {
-        throw new ErrorDeNegocio('Faltan campos obligatorios: ' + faltantes.join(', ') + '.');
+    if (!propietarioId) {
+        throw new ErrorDeNegocio('Faltan campos obligatorios: propietario (usuario no identificado).');
     }
 
     // Manejar validaciones específicas según el modo de fechas
@@ -363,7 +357,6 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
     const validCategorias = await getValidValues('nombre', 'categorias');
     const validPeriodicidades = await getValidValues('periodicidad');
     const validEstados = await getValidValues('estado', 'fechas_cargo');
-    const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
 
     // DC-14: un recibo es de un año natural; todas sus fechas caen en el año del recibo (DC-29: un administrador puede saltarse la regla)
     const textoDeFecha = (valor) => (valor instanceof Date && !Number.isNaN(valor.getTime()) ? valor.toISOString() : String(valor ?? ''));
@@ -391,16 +384,8 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
     if (!validPeriodicidades.includes(periodicidad)) {
         throw new ErrorDeNegocio(`La periodicidad debe ser una de las siguientes: ${validPeriodicidades.join(', ')}.`);
     }
-    if (typeof importe !== 'number' || importe < 0) {
-        throw new ErrorDeNegocio('El importe debe ser un número positivo.');
-    }
     if (!validCategorias.includes(categoria)) {
         throw new ErrorDeNegocio(`La categoría debe ser una de las siguientes: ${validCategorias.join(', ')}.`);
-    }
-
-    // Si se proporcionó fecha_inicial, validarla
-    if (fecha_inicial && !dateRegex.test(fecha_inicial)) {
-        throw new ErrorDeNegocio('La fecha inicial debe estar en el formato YYYY-MM-DD.');
     }
 
     // Determinar si necesitamos generar fechas automáticamente
@@ -413,7 +398,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
     const resultadoFechas = { fechasReescritas: 0, fechasConservadas: 0 };
 
     // DC-14: fechas que fija el usuario (en automático las genera el servidor dentro del año de fecha_inicial)
-    const fechasManuales = generarFechasAutomaticamente ? [] : (cargo ?? []).map((c) => c?.fecha).filter((f) => f && f !== '1970-01-01');
+    const fechasManuales = generarFechasAutomaticamente ? [] : fechasInformadas(cargo);
     if (!id) {
         const anioDelAlta = fecha_inicial ? anioDeFecha(fecha_inicial) : anioDeFecha(fechasManuales[0]);
         if (Number.isFinite(anioDelAlta)) rechazarFechasFueraDelAnio(anioDelAlta, fechasManuales);
@@ -425,19 +410,15 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
         fechasCargo = generarFechasDelAnio(fecha_inicial, periodicidad); // DC-16: solo hasta el 31 de diciembre del año de fecha_inicial
     } else {
         // En modo manual, validar el array de cargo proporcionado
-        // Filtrar elementos del array cargo que tienen fecha como null
-        fechasCargo = cargo.filter((c) => c.fecha !== null);
+        // Filtrar elementos del array cargo que tienen fecha como null; al editar uno guardado, sin fecha se actualiza el resto
+        fechasCargo = cargo.filter((c) => c.fecha !== null || (id && c.id));
 
         // Validar cada elemento del array
         for (const c of fechasCargo) {
-            if (c.fecha) {
-                if (!dateRegex.test(new Date(c.fecha).toISOString().split('T')[0])) {
-                    throw new ErrorDeNegocio('La fecha debe estar en el formato YYYY-MM-DD.');
-                }
-            }
             if (c.estado && !validEstados.includes(c.estado)) {
                 throw new ErrorDeNegocio(`El estado del cargo debe ser uno de los siguientes: ${validEstados.join(', ')}.`);
             }
+            if (c.fecha === null) continue; // Se conserva lo guardado que no llegue
             if (c.activo === undefined || c.activo === null) {
                 c.activo = 1; // Valor por defecto
             } else {
@@ -578,8 +559,8 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
 
                                 // Usar los valores existentes para los campos no proporcionados
                                 const estado = c.estado !== undefined ? c.estado : existingCargo[0].estado;
-                                const comentario = c.comentario !== undefined ? c.comentario : existingCargo[0].comentario;
-                                const activo = c.activo !== undefined ? c.activo : existingCargo[0].activo;
+                                const comentario = c.comentario !== undefined ? (c.comentario ?? '') : existingCargo[0].comentario;
+                                const activo = c.activo ?? existingCargo[0].activo;
 
                                 const importeCargo = importeDelCargo(estado, existingCargo[0], c, importe);
                                 // La fecha no se toca: el UPDATE no la incluye y se conserva la guardada. S-25: acotado al recibo
@@ -621,8 +602,8 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
 
                                 // Realizar la actualización
 
-                                // Asegurar que el comentario nunca sea undefined
-                                const comentarioFinal = c.comentario !== undefined ? c.comentario : '';
+                                // Asegurar que el comentario nunca sea undefined ni null
+                                const comentarioFinal = c.comentario ?? '';
 
                                 // DC-15: al pagar se fija el importe del cargo; al volver a pendiente se vacía
                                 const importeCargo = importeDelCargo(estado, existingCargo[0], c, importe);
@@ -644,8 +625,9 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                 }
 
                 // Actualizar el valor de activo para todas las fechas de cargo del recibo
-                if (cargo && cargo.length > 0 && cargo[0].activo !== undefined) {
-                    await connection.execute('UPDATE fechas_cargo SET activo = ?, modificado_por = ? WHERE recibo_id = ?', [cargo[0].activo, usuarioId, id]);
+                const activoDelRecibo = cargo?.[0]?.activo;
+                if (activoDelRecibo !== undefined && activoDelRecibo !== null) {
+                    await connection.execute('UPDATE fechas_cargo SET activo = ?, modificado_por = ? WHERE recibo_id = ?', [activoDelRecibo, usuarioId, id]);
                 }
             } else {
                 throw new ErrorDeNegocio('El recibo con el ID especificado no existe.', 404);
@@ -662,10 +644,10 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                 valuesPart += ', ?)';
                 params.push(fecha_inicial);
             } else if (cargo && cargo.length > 0) {
-                // Si no se proporcionó fecha_inicial pero sí cargo, usar la primera fecha de cargo como fecha_inicial
+                // Si no se proporcionó fecha_inicial pero sí cargo, usar la primera fecha informada, en el orden de la lista
                 query += ', fecha_inicial)';
                 valuesPart += ', ?)';
-                params.push(new Date(cargo[0].fecha).toISOString().split('T')[0]);
+                params.push(fechasManuales[0]);
             } else {
                 query += ')';
                 valuesPart += ')';
@@ -714,6 +696,9 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
     } catch (error) {
         if (connection) await connection.rollback();
         console.error('API. Error al insertar o actualizar el recibo: ', error);
+        if (error.code === 'ER_NO_REFERENCED_ROW_2' && String(error.message).includes('fk_recibos_cuenta')) {
+            throw new ErrorDeNegocio('La cuenta indicada no existe');
+        }
         throw error;
     } finally {
         if (connection) connection.release();
