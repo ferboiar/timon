@@ -110,6 +110,11 @@ async function guardarBien(page, dialogo) {
 /** Avisos del plan del anticipo de la prueba: empiezan por su concepto. */
 const avisosPlan = (page) => aviso(page, `Anticipo «${estado.concepto}»:`);
 
+/** Cuenta en el acto: `toHaveCount(0)` reintenta 20 s y daría por bueno un aviso que caduca antes. */
+async function sinAviso(avisos) {
+    expect(await avisos.count()).toBe(0);
+}
+
 test.describe('Anticipos: resumen del plan al editar o cancelar un pago (F-82, U-36)', () => {
     // Dos ediciones con recarga, y en un caso 12 s de espera, no caben en los 60 s por defecto
     test.describe.configure({ timeout: 120_000 });
@@ -261,8 +266,8 @@ test.describe('Anticipos: resumen del plan al editar o cancelar un pago (F-82, U
         await escribirImporte(dialogo, importe);
         expect((await guardar(page, dialogo)).status).toBe(400);
         await expect(aviso(page, mensaje)).toBeVisible();
-        await expect(aviso(page, 'Pago actualizado')).toHaveCount(0);
-        await expect(avisosPlan(page)).toHaveCount(0);
+        await sinAviso(aviso(page, 'Pago actualizado'));
+        await sinAviso(avisosPlan(page));
         await expect(dialogo).toBeVisible();
         await expect(dialogo.locator('#pago_importe')).toHaveValue(new RegExp(`^${importe}`));
         expect(await pagosGuardados(page)).toEqual(antes);
@@ -293,7 +298,7 @@ test.describe('Anticipos: resumen del plan al editar o cancelar un pago (F-82, U
 
         await dialogo.locator('#pago_descripcion').fill('sin conciliar');
         expect((await guardarBien(page, dialogo)).plan).toBeNull();
-        await expect(avisosPlan(page)).toHaveCount(0);
+        await sinAviso(avisosPlan(page));
 
         const sinPlan = async (ruta) => {
             const respuesta = await ruta.fetch();
@@ -310,8 +315,8 @@ test.describe('Anticipos: resumen del plan al editar o cancelar un pago (F-82, U
             dialogo = await abrirPago(page, 'mayo de 2027');
             await escribirImporte(dialogo, '60');
             expect(await guardarBien(page, dialogo)).not.toHaveProperty('plan');
-            await expect(avisosPlan(page)).toHaveCount(0);
-            await expect(aviso(page, 'Error')).toHaveCount(0);
+            await sinAviso(avisosPlan(page));
+            await sinAviso(aviso(page, 'Error'));
         } finally {
             await page.unroute(RUTA_PAGOS, sinPlan);
         }
