@@ -9,7 +9,7 @@ import { anioEnCurso, cargarZonaHoraria, fechaDeCalendario, hoyEnZona } from '@/
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
 import { formatearImporte } from '@/utils/importeFormato';
-import { anioDe, avisoPagados, motivoNoBorrable, preguntaBorrado, resumenMultiple, situacionDelRecibo } from './borradoRecibos';
+import { anioDe, avisoPagados, motivoNoBorrable, porAnios, preguntaBorrado, resumenMultiple, situacionDelRecibo } from './borradoRecibos';
 import { cargoVisible } from './visibilidadRecibos';
 import { FilterMatchMode } from '@primevue/core/api';
 import { useToast } from 'primevue/usetoast';
@@ -787,7 +787,7 @@ async function confirmDeleteBill(prod, { inactivo = false } = {}) {
 
     try {
         const situacion = situacionDelRecibo(await BillService.getBills(), prod.id);
-        const anio = anioDe({ ...prod, fecha: prod.fecha ?? prod.bills?.[0]?.fecha });
+        const anio = anioDe(prod);
 
         if (!situacion) {
             toast.add({ severity: 'error', summary: 'Error', detail: `El recibo «${concepto}» ya no existe.`, life: 5000 });
@@ -923,8 +923,15 @@ async function deleteSelectedBills() {
     // Dos cargos del mismo día se borran juntos en el servidor: una sola petición por recibo y fecha
     const clave = (b) => `${b.id}|${b.fecha ?? ''}`;
     const unicas = new Map(filas.map((b) => [clave(b), b]));
-    const resultados = await Promise.allSettled([...unicas.values()].map((b) => BillService.deleteBill(b.id, b.fecha, b.periodicidad, permitirEditarPagados.value)));
-    const motivos = new Map([...unicas.keys()].flatMap((k, i) => (resultados[i].status === 'rejected' ? [[k, getApiErrorMessage(resultados[i].reason)]] : [])));
+    const motivos = new Map();
+
+    // U-41: se espera a cada año antes de pedir el anterior; dentro de un año, todos a la vez
+    for (const grupo of porAnios([...unicas.values()])) {
+        const resultados = await Promise.allSettled(grupo.map((b) => BillService.deleteBill(b.id, b.fecha, b.periodicidad, permitirEditarPagados.value)));
+
+        resultados.forEach((r, i) => r.status === 'rejected' && motivos.set(clave(grupo[i]), getApiErrorMessage(r.reason)));
+    }
+
     const fallos = filas.filter((b) => motivos.has(clave(b))).map((b) => ({ concepto: b.concepto, motivo: motivos.get(clave(b)) }));
 
     if (fallos.length > 0) console.error('deleteSelectedBills(). Recibos sin eliminar: ', fallos);

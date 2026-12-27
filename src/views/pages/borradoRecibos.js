@@ -2,9 +2,9 @@ import { mesCorto } from './resumenPlanPago.js';
 
 const contar = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
-/** Año del recibo (DC-14): el de su fecha inicial o, si no la tiene, el de su cargo. */
-export function anioDe({ fecha_inicial, fecha }) {
-    const texto = fecha_inicial ?? fecha;
+/** Año del recibo (DC-14): el de su fecha inicial o, si no la tiene, el de su cargo (el primero, en una fila agrupada). */
+export function anioDe({ fecha_inicial, fecha, bills }) {
+    const texto = fecha_inicial ?? fecha ?? bills?.[0]?.fecha;
 
     return texto ? Number(String(texto).slice(0, 4)) : null;
 }
@@ -62,6 +62,16 @@ export function avisoPagados(fechas) {
     const hasta = mesCorto(orden.at(-1));
 
     return `Se ${fechas.length === 1 ? 'perderá' : 'perderán'} ${contar(fechas.length, 'cargo pagado', 'cargos pagados')} (${desde === hasta ? desde : `de ${desde} a ${hasta}`}).`;
+}
+
+/**
+ * Filas agrupadas por año, del más reciente al más antiguo (U-41): el servidor no borra un recibo mientras exista el
+ * de un año posterior, así que hay que esperar a que se borre este.
+ */
+export function porAnios(filas) {
+    const anios = [...new Set(filas.map(anioDe))].sort((a, b) => b - a);
+
+    return anios.map((anio) => filas.filter((f) => anioDe(f) === anio));
 }
 
 /** Resultado de un borrado múltiple. `fallos` trae una entrada por fila que no se ha borrado. */
