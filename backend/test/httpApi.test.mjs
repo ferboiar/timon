@@ -4523,6 +4523,7 @@ describe('F-89: limpiar los cargos sin pagar de un recibo inactivo', () => {
     const R = ['2020-12-10', 'rechazado'];
     let cat;
     let cta;
+    let anio;
     const q = async (sql, p) => (await banco.db.query(sql, p))[0];
     const foto = async () => JSON.stringify([await q('SELECT * FROM recibos ORDER BY id'), await q('SELECT * FROM fechas_cargo ORDER BY id')]);
     /** Todos los pagados de la base: ninguna limpieza, bien o mal hecha, puede quitar uno. */
@@ -4545,6 +4546,7 @@ describe('F-89: limpiar los cargos sin pagar de un recibo inactivo', () => {
     const conexion = async () => (await import('mysql2/promise')).default.createConnection({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT), user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.DB_DATABASE });
 
     before(async () => {
+        anio = (await (await import('../src/db/db_ajustes.mjs')).hoyEnZona()).getFullYear();
         cat = (await q("INSERT INTO categorias (nombre, propietario_id) VALUES ('http_f89_cat', 1)")).insertId;
         cta = (await q("INSERT INTO cuentas (nombre, tipo, propietario_id) VALUES ('http_f89_cta', 'corriente', 1)")).insertId;
     });
@@ -4764,6 +4766,71 @@ describe('F-89: limpiar los cargos sin pagar de un recibo inactivo', () => {
             assert.deepEqual([r.estado, r.cuerpo.message], [409, INICIO + medio + FIN[rol]]);
             assert.deepEqual(await leer(s.r), s.c);
         }
+    });
+
+    test('replicar solo vuelve a 1 al reactivar con el interruptor un recibo inactivo entero del año en curso o posterior (U-44)', async () => {
+        const VACIO = { id: null, fecha: null, activo: null };
+        const ACTIVAR = { ...VACIO, activo: 1 };
+        const guardar = (r, cargo, extra) => peticion('POST', '/api/recibos', { token: banco.tokens.admin, cuerpo: { id: r, concepto: 'http_f89', periodicidad: 'trimestral', importe: 50, categoria: 'http_f89_cat', cuenta_id: cta, modoFechas: 'manual', cargo, ...extra } });
+        const del = (a, ...cargos) => cargos.map(([mes, estado, activo]) => [`${a}-${mes}-10`, estado, activo]);
+        const INACTIVO = (a) => del(a, ['03', 'cargado', 0], ['06', 'pendiente', 0]);
+        const MIXTO = (a) => del(a, ['03', 'cargado', 0], ['06', 'pendiente', 1]);
+        const tal = (c, x) => ({ id: c.id, fecha: c.fecha, estado: c.estado, comentario: 'orig', ...x });
+        const AUTO = (a) => ({ modoFechas: 'auto', fecha_inicial: a + '-03-10' });
+        const activos = async (r) => (await q('SELECT activo FROM fechas_cargo WHERE recibo_id = ? ORDER BY id', [r])).map((c) => c.activo).join('');
+
+        // [nombre, cargos, replicar, cargo que se envía, replicar después, `replica` de la respuesta, activos, resto del cuerpo]
+        const casos = (a) => [
+            ['reactivar', INACTIVO(a), 0, () => [ACTIVAR], a >= anio ? 1 : 0, a >= anio, '11'],
+            ['reactivar con true', INACTIVO(a), 0, () => [{ ...VACIO, activo: true, fecha: '1970-01-01' }], a >= anio ? 1 : 0, a >= anio, '11'],
+            ['reactivar desde un cargo', INACTIVO(a), 0, (c) => [tal(c[1], { activo: 1 })], a >= anio ? 1 : 0, a >= anio, '11'],
+            ['reactivar en automático', INACTIVO(a), 0, () => [{ activo: 1 }], a >= anio ? 1 : 0, a >= anio, '11', AUTO(a)],
+            ['ya se replicaba', INACTIVO(a), 1, () => [ACTIVAR], 1, undefined, '11'],
+            // U-44: sin tocar el interruptor no hay reactivación
+            ['editar sin tocarlo', INACTIVO(a), 0, () => [VACIO], 0, undefined, '00'],
+            ['editar un cargo sin tocarlo', INACTIVO(a), 0, (c) => [VACIO, tal(c[1], { activo: 0, comentario: 'x' })], 0, undefined, '00'],
+            ['editar un cargo sin activo', INACTIVO(a), 0, (c) => [tal(c[1], { comentario: 'x' })], 0, undefined, '00'],
+            ['editar en automático', INACTIVO(a), 0, () => [{ activo: null }], 0, undefined, '00', AUTO(a)],
+            ['añadir una fecha activa sin tocarlo', INACTIVO(a), 0, () => [VACIO, { fecha: a + '-09-10', estado: 'pendiente', comentario: '', activo: 1 }], 0, undefined, '001'],
+            ['desactivar otra vez', INACTIVO(a), 0, () => [{ ...VACIO, activo: 0 }], 0, undefined, '00'],
+            ['mixto con activo 1', MIXTO(a), 0, () => [ACTIVAR], 0, undefined, '11'],
+            ['mixto sin tocarlo', MIXTO(a), 0, () => [VACIO], 0, undefined, '01'],
+            ['activo entero', del(a, ['03', 'pendiente', 1]), 0, () => [ACTIVAR], 0, undefined, '1'],
+            ['desactivar', del(a, ['03', 'pendiente', 1]), 1, () => [{ ...VACIO, activo: 0 }], 1, undefined, '0']
+        ];
+        for (const a of [anio - 1, anio, anio + 1]) for (const [nombre, cargos, replicar, cargo, despues, replica, act, extra] of casos(a)) {
+            const s = await sembrar(cargos, { replicar });
+            const { resultado: r, lineas } = await conCapturaDeConsola(() => guardar(s.r, cargo(s.c), extra));
+            assert.equal(r.estado, 201, JSON.stringify(r));
+            assert.deepEqual([(await leerRecibo(s.r)).replicar, r.cuerpo.replica, await activos(s.r)], [despues, replica, act], a + ' ' + nombre);
+            assert.equal(lineas.some((l) => l.startsWith(`L recibos - reactivación: recibo ${s.r} de ${a}, `)), replica !== undefined, a + ' ' + nombre);
+        }
+        // Si el guardado falla, tampoco cambia
+        const s = await sembrar(INACTIVO(anio), { replicar: 0 });
+        const antes = await foto();
+        assert.equal((await guardar(s.r, [ACTIVAR, { id: 999999, estado: 'pendiente' }])).estado, 400);
+        assert.equal(await foto(), antes);
+    });
+
+    test('la generación anual: limpiado no se copia; reactivado en su año, sí, aunque replicar fuera 0 por borrar el siguiente', async () => {
+        const generar = async (r) => {
+            await q('UPDATE recibos SET replicar = 0 WHERE id <> ?', [r]);
+            await q('CALL generar_recibos_anio(0, 1, ?)', [anio + '-12-15 12:00:00']);
+            return (await q('SELECT id, YEAR(fecha_inicial) AS anio FROM recibos WHERE recibo_origen_id = ? ORDER BY id', [r])).map((x) => x.anio);
+        };
+        const reactivar = (r) => peticion('POST', '/api/recibos', { token: banco.tokens.admin, cuerpo: { id: r, concepto: 'http_f89', periodicidad: 'trimestral', importe: 50, categoria: 'http_f89_cat', cuenta_id: cta, modoFechas: 'manual', cargo: [{ id: null, fecha: null, activo: 1 }] } });
+        const s = await sembrar([[anio + '-03-10', 'cargado'], [anio + '-06-10', 'pendiente']]);
+        assert.equal((await limpiar(s.r, s.c)).estado, 200);
+        assert.deepEqual(await generar(s.r), []);
+        assert.equal((await reactivar(s.r)).cuerpo.replica, true);
+        assert.deepEqual(await generar(s.r), [anio + 1]);
+
+        const [hijo] = await q('SELECT id FROM recibos WHERE recibo_origen_id = ?', [s.r]);
+        assert.equal((await peticion('DELETE', '/api/recibos/' + hijo.id, { token: banco.tokens.admin })).estado, 200);
+        assert.deepEqual(await generar(s.r), [], 'borrar el siguiente lo deja sin replicar (DC-18)');
+        await q('UPDATE fechas_cargo SET activo = 0 WHERE recibo_id = ?', [s.r]);
+        assert.equal((await reactivar(s.r)).cuerpo.replica, true);
+        assert.deepEqual(await generar(s.r), [anio + 1]);
     });
 });
 

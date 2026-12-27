@@ -338,7 +338,7 @@ async function aplicarPrivacidadEnCadena(connection, ids, reciboId, propietarioI
  * @param {boolean} [permitirFueraDeAnio=false] - Si es true (la ruta solo lo activa para un administrador, DC-29), no se rechazan las fechas fuera del año natural del recibo (DC-14).
  * @param {boolean} [permitirPagados=false] - Si es true (la ruta solo lo activa para un administrador, DC-21), un cargo pagado se puede cambiar fuera del mes en que vence; si no, lanza un error con status 409 (F-91, DC-100).
  * @param {string} [rol=null] - Rol de quien guarda; solo decide qué consejo da ese mensaje.
- * @returns {{fechasReescritas: number, fechasConservadas: number}} - En modo automático sobre un recibo con fechas, cuántas fechas pendientes se reescribieron y cuántas se conservaron; en los demás casos, 0 y 0.
+ * @returns {{fechasReescritas: number, fechasConservadas: number}} - En modo automático sobre un recibo con fechas, cuántas fechas pendientes se reescribieron y cuántas se conservaron; en los demás casos, 0 y 0. Solo al reactivar un recibo inactivo que ya no se replicaba lleva además `replica`: si vuelve a hacerlo (DC-101).
  * @throws {Error} - Si falta algún parámetro obligatorio o si algún parámetro no es válido.
  */
 async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo, propietarioId, cuenta_id, fecha_inicial, modoFechas, permitirFueraDeAnio = false, es_privado = null, usuarioId = null, permitirPagados = false, rol = null) {
@@ -480,6 +480,9 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                     }
                     return importeDelCargo(nuevo.estado, guardado, nuevo, importe);
                 };
+
+                // DC-101: antes de escribir, ¿está inactivo entero y dejó de replicarse?
+                const [[previo]] = await connection.execute('SELECT r.replicar, MAX(fc.activo) AS activo FROM recibos r JOIN fechas_cargo fc ON fc.recibo_id = r.id WHERE r.id = ? GROUP BY r.id', [id]);
 
                 let cambiaPrivacidad = false;
                 if (valorPrivado !== null) {
@@ -652,6 +655,13 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                 const activoDelRecibo = cargo?.[0]?.activo;
                 if (activoDelRecibo !== undefined && activoDelRecibo !== null) {
                     await connection.execute('UPDATE fechas_cargo SET activo = ?, modificado_por = ? WHERE recibo_id = ?', [activoDelRecibo, usuarioId, id]);
+
+                    // DC-101: reactivar un recibo inactivo entero le devuelve la copia anual, salvo que sea de un año anterior: nacerían cargos atrasados
+                    if (activoDelRecibo && previo?.activo === 0 && previo.replicar === 0) {
+                        resultadoFechas.replica = anioRecibo >= Number(mesActual.slice(0, 4));
+                        if (resultadoFechas.replica) await connection.execute('UPDATE recibos SET replicar = 1 WHERE id = ?', [id]);
+                        console.log(`recibos - reactivación: recibo ${id} de ${anioRecibo}, ${resultadoFechas.replica ? 'vuelve a replicarse' : 'sigue sin replicarse'}`);
+                    }
                 }
             } else {
                 throw new ErrorDeNegocio('El recibo con el ID especificado no existe.', 404);
