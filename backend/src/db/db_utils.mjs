@@ -39,7 +39,8 @@ async function getRecibos(filters) {
     try {
         connection = await getConnection();
         let query = `
-            SELECT r.*, c.nombre AS categoria, fc.id AS fc_id, fc.recibo_id, fc.fecha, fc.estado, fc.activo, fc.comentario, fc.importe AS importe_cargo, fc.modificado_por AS cargo_modificado_por
+            SELECT r.*, c.nombre AS categoria, fc.id AS fc_id, fc.recibo_id, fc.fecha, fc.estado, fc.activo, fc.comentario, fc.importe AS importe_cargo, fc.modificado_por AS cargo_modificado_por,
+                   EXISTS (SELECT 1 FROM fechas_cargo fa WHERE fa.recibo_id = r.id AND fa.activo = 1) AS recibo_activo
             FROM recibos r
             LEFT JOIN fechas_cargo fc ON r.id = fc.recibo_id
             LEFT JOIN categorias c ON r.categoria_id = c.id

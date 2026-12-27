@@ -274,13 +274,16 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
     const ANTES = ANIO - 1;
     let api;
     let borrados = [];
+    let limpiezas = [];
     const anotar = (peticion) => {
+        if (peticion.method() === 'POST' && peticion.url().endsWith('/limpiar-sin-pagar')) limpiezas.push(peticion.postDataJSON().cargos.map((c) => [c.fecha, c.estado]));
         if (peticion.method() === 'DELETE' && peticion.url().includes('/api/recibos/')) borrados.push(new URL(peticion.url()).searchParams);
     };
 
     test.beforeEach(async ({ paginaSesion: page }) => {
         ({ api } = await abrirRecibos(page));
         borrados = [];
+        limpiezas = [];
         page.on('request', anotar);
     });
 
@@ -348,34 +351,111 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         await expect(page.getByText('Recibo eliminado', { exact: true })).toBeVisible();
         await expect(filasInactivas).toHaveCount(1);
         await expect(delAnio(ANTES)).toHaveCount(1);
-        expect(borrados.map((b) => b.has('fecha'))).toEqual([false]);
+        // Va por la ruta que nunca borra un pagado (F-89)
+        expect([borrados, limpiezas]).toEqual([[], [['02', '04', '06'].map((mes) => [`${ANIO}-${mes}-10`, 'pendiente'])]]);
         expect([await fechas(page, nuevo), await fechas(page, viejo)]).toEqual([[], [`${ANTES}-02-10`, `${ANTES}-04-10`]]);
     });
 
     test('Inactivos: dice por qué no se puede borrar y no envía nada', async ({ paginaSesion: page }) => {
         const mixto = await nombre('e2e_bimestral', LIMITES.recibos);
         await crear(page, mixto, 'bimestral', [[`${ANIO}-02-10`], [`${ANIO}-04-10`, 'pendiente', 1]]);
-        const pagado = await nombre('e2e_trimestral', LIMITES.recibos);
-        await crear(page, pagado, 'trimestral', [[`${ANTES}-03-10`, 'cargado'], [`${ANTES}-06-10`]]);
+        const pendiente = await nombre('e2e_trimestral', LIMITES.recibos);
+        await crear(page, pendiente, 'trimestral', [[`${ANTES}-03-10`], [`${ANTES}-06-10`]]);
         await recargarRecibos(page);
 
-        for (const [concepto, motivo] of [
-            [mixto, 'Tiene 1 cargo activo. Edítalo y desactívalo entero antes de borrarlo.'],
-            [pagado, `No se puede borrar «${pagado}» (${ANTES}): tiene 1 cargo pagado.`]
-        ]) {
-            await papelera(enTarjeta(page, 'Inactivos', concepto));
-            await expect(page.getByText(motivo, { exact: true })).toBeVisible();
-            await expect(dialogoConfirmar(page)).toBeHidden();
-        }
+        await papelera(enTarjeta(page, 'Inactivos', mixto));
+        await expect(page.getByText('Tiene 1 cargo activo. Edítalo y desactívalo entero antes de borrarlo.', { exact: true })).toBeVisible();
+        await expect(dialogoConfirmar(page)).toBeHidden();
 
         // Si la consulta previa falla, tampoco se pregunta
         const TODOS = /\/api\/recibos$/;
         await page.route(TODOS, (ruta) => ruta.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'fallo simulado' }) }));
-        await papelera(enTarjeta(page, 'Inactivos', pagado));
+        await papelera(enTarjeta(page, 'Inactivos', pendiente));
         await expect(page.getByText('No se ha podido comprobar el recibo, así que no se borra: fallo simulado')).toBeVisible();
         await expect(dialogoConfirmar(page)).toBeHidden();
         await page.unroute(TODOS);
+        expect([borrados, limpiezas]).toEqual([[], []]);
+    });
+
+    const goma = (fila) => fila.getByRole('button', { name: 'Limpiar cargos sin pagar' });
+    const papeleraDe = (fila) => fila.getByRole('button', { name: 'Borrar recibo' });
+
+    test('Inactivos: limpiar borra lo no pagado, conserva los pagados y lo dice antes y después (F-89)', async ({ paginaSesion: page }) => {
+        const concepto = await nombre('e2e_trimestral', LIMITES.recibos);
+        const id = await crear(page, concepto, 'trimestral', [[`${ANIO}-03-10`, 'cargado'], [`${ANIO}-06-10`, 'cargado'], [`${ANIO}-09-10`, 'rechazado'], [`${ANIO}-12-10`]]);
+        const mixto = await nombre('e2e_bimestral', LIMITES.recibos);
+        await crear(page, mixto, 'bimestral', [
+            [`${ANIO}-02-10`, 'cargado'],
+            [`${ANIO}-04-10`, 'pendiente', 1]
+        ]);
+        const c = String(ANIO).slice(-2);
+        await recargarRecibos(page);
+
+        const fila = enTarjeta(page, 'Inactivos', concepto);
+        await expect(papeleraDe(fila)).toHaveCount(0);
+        // Uno con cargos activos no se ofrece limpiar ni se etiqueta, aunque su único inactivo esté pagado
+        await expect(enTarjeta(page, 'Inactivos', mixto)).not.toContainText('Solo pagados');
+        await expect(papeleraDe(enTarjeta(page, 'Inactivos', mixto))).toBeVisible();
+        const agrupada = enTarjeta(page, 'Trimestrales', concepto);
+
+        await goma(fila).click();
+        const dialogo = dialogoConfirmar(page, `limpiar el recibo «${concepto}» (${ANIO})? Se borrarán 2 cargos sin pagar (de sep-${c} a dic-${c}) y se conservarán 2 pagados (de mar-${c} a jun-${c}). No se puede deshacer.`);
+        await expect(dialogo).toContainText(`Se borrará 1 cargo rechazado (sep-${c}), que sigue debiéndose.`);
+        await dialogo.getByRole('button', { name: 'Sí' }).click();
+        await expect(page.getByText(`Se han borrado 2 cargos sin pagar y se han conservado 2 pagados (de mar-${c} a jun-${c}). El recibo no se creará en los años siguientes.`)).toBeVisible();
+        expect(await fechas(page, id)).toEqual([`${ANIO}-03-10`, `${ANIO}-06-10`]);
+
+        // Sigue en «Inactivos», solo con el lápiz, y en su periodicidad no se le pueden añadir fechas
+        await expect(fila).toContainText('Solo pagados');
+        await expect(fila.getByRole('button')).toHaveCount(1);
+        const anadir = agrupada.getByRole('button', { name: 'Reactívalo para añadir fechas' });
+        await expect(anadir).toHaveCount(2);
+        for (const i of [0, 1]) await expect(anadir.nth(i)).toBeDisabled();
+        await agrupada.locator('span:has(> button .pi-calendar)').hover();
+        await expect(page.getByRole('tooltip')).toHaveText('Reactívalo para añadir fechas');
+
+        // Al reactivarlo vuelve a copiarse cada año y se le pueden añadir
+        await fila.locator('button:has(.pi-pencil)').click();
+        const detalle = page.getByRole('dialog', { name: 'Detalle del recibo' });
+        await detalle.getByRole('switch').first().click();
+        await detalle.getByRole('button', { name: 'Guardar' }).click();
+        await expect(page.getByText('Recibo reactivado. Volverá a crearse cada año. Revisa si le faltan fechas.')).toBeVisible();
+        await expect(fila).toHaveCount(0);
+        await expect(agrupada.getByRole('button', { name: 'Generar nuevas fechas' })).toBeEnabled();
+        expect((await listadoApi(page, api, '/api/recibos')).find((r) => r.id === id).replicar).toBe(1);
         expect(borrados).toEqual([]);
+    });
+
+    test('Inactivos: si alguien paga con el aviso abierto, no se limpia nada; uno de otro año reactivado no se replica (F-89)', async ({ paginaSesion: page }) => {
+        const concepto = await nombre('e2e_trimestral', LIMITES.recibos);
+        const id = await crear(page, concepto, 'trimestral', [[`${ANTES}-03-10`, 'cargado'], [`${ANTES}-06-10`], [`${ANTES}-09-10`]]);
+        await recargarRecibos(page);
+        const fila = enTarjeta(page, 'Inactivos', concepto);
+        await goma(fila).click();
+        await expect(dialogoConfirmar(page, 'Se borrarán 2 cargos sin pagar')).toBeVisible();
+
+        const filasApi = (await listadoApi(page, api, '/api/recibos')).filter((r) => r.id === id);
+        const [r] = filasApi;
+        const pago = filasApi.find((x) => x.fecha === `${ANTES}-06-10`);
+        const cuerpo = { id, concepto, periodicidad: 'trimestral', importe: 10, categoria: r.categoria, cuenta_id: r.cuenta_id, modoFechas: 'manual', cargo: [{ id: pago.fc_id, fecha: pago.fecha, estado: 'cargado', comentario: '', activo: 0 }] };
+        expect((await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo })).status).toBe(201);
+
+        await dialogoConfirmar(page).getByRole('button', { name: 'Sí' }).click();
+        await expect(page.getByText('El recibo ha cambiado. Revisa los cargos y vuelve a intentarlo.', { exact: true })).toBeVisible();
+        await expect(dialogoConfirmar(page)).toBeHidden();
+        expect(await fechas(page, id)).toHaveLength(3);
+
+        // La lista ya está al día: al volver a intentarlo cuenta el pago nuevo
+        await goma(fila).click();
+        await confirmar(page, 'Se borrará 1 cargo sin pagar');
+        await expect(page.getByText('Se ha borrado 1 cargo sin pagar y se han conservado 2 pagados', { exact: false })).toBeVisible();
+
+        await fila.locator('button:has(.pi-pencil)').click();
+        const detalle = page.getByRole('dialog', { name: 'Detalle del recibo' });
+        await detalle.getByRole('switch').first().click();
+        await detalle.getByRole('button', { name: 'Guardar' }).click();
+        await expect(page.getByText('Recibo reactivado, pero no se creará en los años siguientes. Crea un recibo nuevo para este año.')).toBeVisible();
+        expect((await listadoApi(page, api, '/api/recibos')).find((x) => x.id === id).replicar).toBe(0);
     });
 
     test('Inactivos: un recibo con otro posterior indica cuál hay que borrar antes', async ({ paginaSesion: page }) => {
@@ -410,6 +490,11 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         await dialogoConfirmar(page).getByRole('button', { name: 'No' }).click();
 
         await permitirPagados(page);
+        // En «Inactivos» se ofrecen las dos: limpiar sigue conservando los pagados
+        await goma(enTarjeta(page, 'Inactivos', inactivo)).click();
+        await expect(dialogoConfirmar(page, 'se conservarán 2 pagados')).toBeVisible();
+        await expect(page.getByText(/Se perder/)).toHaveCount(0);
+        await dialogoConfirmar(page).getByRole('button', { name: 'No' }).click();
         await papelera(enTarjeta(page, 'Inactivos', inactivo));
         await confirmar(page, `Se perderán 2 cargos pagados (de feb-${c} a abr-${c}).`);
         await expect(enTarjeta(page, 'Inactivos', inactivo)).toHaveCount(0);

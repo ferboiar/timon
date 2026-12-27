@@ -4510,7 +4510,7 @@ describe('F-91: un cargo pagado solo cambia durante el mes en que vence', () => 
     });
 });
 
-// F-89 (#376), DC-101. Medido antes del cambio (2026-12-28): no había forma de quitar lo no pagado y conservar lo pagado; el
+// F-89 (#376), DC-101. Medido antes del cambio (2026-12-27): no había forma de quitar lo no pagado y conservar lo pagado; el
 // borrado entero respondía 409, y perdía un pago simultáneo que solo bloqueara la fila del cargo.
 describe('F-89: limpiar los cargos sin pagar de un recibo inactivo', () => {
     const CAMBIADO = 'El recibo ha cambiado. Revisa los cargos y vuelve a intentarlo.';
@@ -4608,6 +4608,8 @@ describe('F-89: limpiar los cargos sin pagar de un recibo inactivo', () => {
             ['solo el pagado', [p]],
             ['uno de otro recibo de más', [p, n, r, ajeno.c[1]]],
             ['uno de otro recibo en su lugar', [p, n, ajeno.c[1]]],
+            ['uno igual, pero de otro recibo', [p, ajeno.c[1], r]],
+            ['el pagado de otro recibo', [ajeno.c[0], n, r]],
             ['los del otro recibo', ajeno.c],
             ['un id inexistente', [p, n, r, { ...n, id: 999999 }]],
             ['el pagado como pendiente', [{ ...p, estado: 'pendiente' }, n, r]],
@@ -4765,6 +4767,14 @@ describe('F-89: limpiar los cargos sin pagar de un recibo inactivo', () => {
             const r = await peticion('DELETE', '/api/recibos/' + s.r, { token: banco.tokens[rol] });
             assert.deepEqual([r.estado, r.cuerpo.message], [409, INICIO + medio + FIN[rol]]);
             assert.deepEqual(await leer(s.r), s.c);
+        }
+    });
+
+    test('el listado dice en cada fila si el recibo tiene algún cargo activo, también con filtros', async () => {
+        for (const [cargos, activo] of [[[P, N], 0], [[P, [...N, 1]], 1]]) {
+            const s = await sembrar(cargos);
+            const filas = (await peticion('GET', '/api/recibos?activo=0', { token: banco.tokens.usuario })).cuerpo.filter((x) => x.id === s.r);
+            assert.ok(filas.length > 0 && filas.every((x) => x.recibo_activo === activo), JSON.stringify(filas));
         }
     });
 
