@@ -11,6 +11,7 @@ import {
     fechasInformadas,
     normalizarConceptoRecibo,
     validarBorradoRecibo,
+    validarLimpieza,
     validarRecibo
 } from '../src/utils/validacionRecibos.mjs';
 
@@ -256,5 +257,32 @@ describe('F-91: cambiaCargoPagado', () => {
 
     test('el activo no es del pago: no cuenta', () => {
         assert.equal(cambia({ activo: 0 }, { activo: 1 }), false);
+    });
+});
+
+describe('F-89: validarLimpieza', () => {
+    const C = { id: 1, estado: 'pendiente', fecha: '2026-03-10' };
+    const mensaje = (datos) => {
+        try {
+            validarLimpieza({ id: 1, cargos: [C], ...datos });
+            return null;
+        } catch (error) {
+            assert.deepEqual([error.name, error.status], ['ErrorDeNegocio', 400]);
+            return error.message;
+        }
+    };
+
+    test('admite los cargos tal como los devuelve la API, también uno antiguo sin fecha', () => {
+        for (const cargos of [[C], [{ ...C, id: '1' }], [C, { ...C, id: 2, estado: 'cargado' }], [{ ...C, fecha: null }]]) assert.equal(mensaje({ cargos }), null);
+    });
+
+    test('rechaza la lista vacía, los repetidos y cualquier campo no válido', () => {
+        for (const cargos of [undefined, null, [], {}, 'x']) assert.match(mensaje({ cargos }), /lista no vacía/);
+        for (const c of [null, 1, 'x', [C]]) assert.match(mensaje({ cargos: [c] }), /debe ser un objeto/);
+        assert.match(mensaje({ cargos: [C, { ...C, id: '1' }] }), /repetir/);
+        for (const id of [0, -1, 1.5, '1x', null, [1]]) assert.match(mensaje({ cargos: [{ ...C, id }] }), /cargos\.id/);
+        for (const estado of ['', 'pagado', null, 0]) assert.match(mensaje({ cargos: [{ ...C, estado }] }), /estado del cargo/);
+        for (const fecha of ['', undefined, '2026-02-31', '2026-03-10T00:00:00Z', 20260310]) assert.match(mensaje({ cargos: [{ ...C, fecha }] }), /fecha del cargo/);
+        assert.match(mensaje({ id: '1x' }), /parámetro id/);
     });
 });

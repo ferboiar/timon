@@ -115,7 +115,7 @@ describe('O-10: borrado de un recibo completo con cargos pagados', () => {
 
         await assert.rejects(() => deleteRecibo(reciboId, null, 'mensual', hoy), (error) => {
             assert.equal(error.status, 409);
-            assert.equal(error.message, 'No se puede borrar un recibo con cargos pagados.');
+            assert.equal(error.message, 'No se puede borrar un recibo con cargos pagados. Para quitar solo lo que quedó sin pagar, desactívalo y usa «Limpiar cargos sin pagar» en «Inactivos». Para borrarlo entero, pide a un administrador que lo haga.');
 
             return true;
         });
