@@ -25,7 +25,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
     a toda la API.
   - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
     pantalla siempre lo envía. Anotado en [#320](https://github.com/ferboiar/timon/issues/320), junto a `F-77`.
-- Recibos, orden acordado (2026-12-26): `U-40` ([#377](https://github.com/ferboiar/timon/issues/377)), histórico pagado visible en los inactivos; `F-91` ([#379](https://github.com/ferboiar/timon/issues/379)),
+- Recibos, orden acordado (2026-12-26), con `U-40` ya resuelto (`DC-99`): `F-91` ([#379](https://github.com/ferboiar/timon/issues/379)),
   que el servidor proteja los pagados al editar; `F-89` ([#376](https://github.com/ferboiar/timon/issues/376)), limpiar los cargos sin pagar y conservar los
   pagados; `F-90` ([#378](https://github.com/ferboiar/timon/issues/378)), generación anual de los inactivos, con migración. Las dependencias se intercalan.
   - Por decidir: si el borrado de un recibo agrupado en las demás tarjetas sigue la política de `F-89`. Hoy, con algún
@@ -96,6 +96,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-96 | Rango único de años 1000-9999 para toda fecha validada con `esFechaCalendarioISO`, y primitivas de fecha y decimal solo en `backend/src/utils/validacionFechaDecimal.mjs` (`validarDecimal`: máximo, obligatoriedad, signo y mensajes por campo), sin copias por dominio. |
 | DC-97 | Importes: más de dos decimales se rechazan con `400` (política común con `mensajeDecimales` en Anticipos, Ahorros, Cuentas y Recibos) y alrededor del importe solo se admiten cuatro espacios ASCII. Anticipos y Pagos: se guarda el número validado, pago `> 0`, principal y sugerido `>= 0`, `ENUM` sin distinguir mayúsculas salvo el `tipo` de la sustitución, y validación en la ruta antes de consultar el registro. |
 | DC-98 | Al cambiar el importe de un pago de Anticipos, o al cancelarlo o recuperarlo, el plan se concilia siempre: absorben los posteriores hasta 1,5 × sugerido o se crean cuotas; lo que sobra se recorta y las cuotas a cero se eliminan; un importe mayor que lo que queda da `400`; tope de 1200 pagos en total. Sustituye a DC-40 y a los puntos 2, 3 y 4 de DC-94. La pantalla avisa antes de cancelar o recuperar un pago y resume después lo que ha cambiado. Borrado (DC-12), sustitución, alta y cambio del principal quedan fuera (`F-82`). |
+| DC-99 | En Recibos y en el calendario, un cargo pagado se ve y se suma siempre, aunque esté inactivo; los inactivos sin pagar solo se ven con «Mostrar inactivos» (`src/views/pages/visibilidadRecibos.js`). Modifica DC-34. |
 
 
 
