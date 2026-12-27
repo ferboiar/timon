@@ -10,6 +10,7 @@ import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
 import { formatearImporte } from '@/utils/importeFormato';
 import { anioDe, avisoPagados, motivoNoBorrable, preguntaBorrado, resumenMultiple, situacionDelRecibo } from './borradoRecibos';
+import { cargoVisible } from './visibilidadRecibos';
 import { FilterMatchMode } from '@primevue/core/api';
 import { useToast } from 'primevue/usetoast';
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue';
@@ -105,7 +106,7 @@ const MESES_POR_PERIODO = { mensual: 1, bimestral: 2, trimestral: 3, anual: 12 }
 // Fechas que le faltan al recibo en el año en curso (DC-22). Debe coincidir con fechasFaltantes() del backend
 function fechasFaltantesDelGrupo(grupo) {
     const paso = MESES_POR_PERIODO[grupo.periodicidad];
-    const fechas = grupo.bills
+    const fechas = grupo.cargos
         .map((b) => (b.fecha ? String(b.fecha).slice(0, 10) : null))
         .filter(Boolean)
         .sort();
@@ -441,31 +442,15 @@ const showInactive = ref(false);
 
 function toggleShowInactive() {
     showInactive.value = !showInactive.value;
-    filtersAnual.value.activo.value = showInactive.value ? null : 1;
-    filtersTrimestral.value.activo.value = showInactive.value ? null : 1;
-    filtersBimestral.value.activo.value = showInactive.value ? null : 1;
-    filtersMensual.value.activo.value = showInactive.value ? null : 1;
 }
 
-const filtersAnual = ref({
-    global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-    activo: { value: 1, matchMode: FilterMatchMode.EQUALS }
-});
+const filtersAnual = ref({ global: { value: null, matchMode: FilterMatchMode.CONTAINS } });
 
-const filtersTrimestral = ref({
-    global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-    activo: { value: 1, matchMode: FilterMatchMode.EQUALS }
-});
+const filtersTrimestral = ref({ global: { value: null, matchMode: FilterMatchMode.CONTAINS } });
 
-const filtersBimestral = ref({
-    global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-    activo: { value: 1, matchMode: FilterMatchMode.EQUALS }
-});
+const filtersBimestral = ref({ global: { value: null, matchMode: FilterMatchMode.CONTAINS } });
 
-const filtersMensual = ref({
-    global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-    activo: { value: 1, matchMode: FilterMatchMode.EQUALS }
-});
+const filtersMensual = ref({ global: { value: null, matchMode: FilterMatchMode.CONTAINS } });
 
 // Espejo de IMPORTE_MAXIMO_RECIBO en backend/src/utils/validacionRecibos.mjs (DECIMAL(10,2), F-75, U-35)
 const IMPORTE_MAXIMO_RECIBO = 99999999.99;
@@ -982,7 +967,12 @@ watch(
     { immediate: true }
 );
 
-// Agrupa los cargos por recibo (id): un recibo de otro año con el mismo concepto no se mezcla
+// U-40 (DC-99): los inactivos sin pagar solo se ven con «Mostrar inactivos»; lo pagado se ve siempre
+const seVe = (cargo) => cargoVisible(cargo, showInactive.value);
+const visibleAnnualBills = computed(() => annualBills.value.filter(seVe));
+
+// Agrupa los cargos por recibo (id): un recibo de otro año con el mismo concepto no se mezcla.
+// `bills` son los que se ven y `cargos`, todos: las fechas que faltan y la etiqueta «Inactivo» dependen de todos
 function agruparPorRecibo(bills) {
     const grouped = {};
     bills.forEach((bill) => {
@@ -998,12 +988,14 @@ function agruparPorRecibo(bills) {
                 fecha_inicial: bill.fecha_inicial,
                 es_privado: bill.es_privado,
                 propietario_id: bill.propietario_id,
-                bills: []
+                cargos: []
             };
         }
-        grouped[bill.id].bills.push(bill);
+        grouped[bill.id].cargos.push(bill);
     });
-    return Object.values(grouped).filter((group) => showInactive.value || group.activo);
+    return Object.values(grouped)
+        .map((group) => ({ ...group, bills: group.cargos.filter(seVe) }))
+        .filter((group) => group.bills.length > 0);
 }
 
 const groupedQuarterlyBills = computed(() => agruparPorRecibo(quarterlyBills.value));
@@ -1106,9 +1098,9 @@ const inactiveBillsCount = (periodicity) => {
                     <DataTable
                         ref="dt_anual"
                         v-model:selection="selectedAnualBills"
-                        :value="annualBills"
+                        :value="visibleAnnualBills"
                         dataKey="fc_id"
-                        :paginator="annualBills.length > 8"
+                        :paginator="visibleAnnualBills.length > 8"
                         :rows="8"
                         :filters="filtersAnual"
                         sortField="fecha"
@@ -1137,6 +1129,7 @@ const inactiveBillsCount = (periodicity) => {
                             <template #body="anualSlotProps">
                                 {{ $formatDate(anualSlotProps.data.fecha) }}
                                 <Tag v-if="anualSlotProps.data.atrasado" value="Atrasado" severity="warn" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
+                                <Tag v-if="!anualSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                             </template>
                         </Column>
                         <Column field="estado" header="Estado" sortable style="min-width: 2rem">
@@ -1229,6 +1222,7 @@ const inactiveBillsCount = (periodicity) => {
                         <Column field="concepto" header="Concepto" sortable style="min-width: 10rem">
                             <template #body="trimestralSlotProps">
                                 <i v-if="trimestralSlotProps.data.es_privado === 1" class="pi pi-lock mr-2" v-tooltip.top="'Privado: solo lo ven su propietario y los administradores'"></i>{{ capitalizar(trimestralSlotProps.data.concepto) }}
+                                <Tag v-if="!trimestralSlotProps.data.cargos.some((b) => b.activo)" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                             </template>
                         </Column>
                         <Column field="importe" header="Importe" sortable style="min-width: 3rem">
@@ -1271,6 +1265,7 @@ const inactiveBillsCount = (periodicity) => {
                                     <template #body="trimestralSlotProps">
                                         {{ $formatDate(trimestralSlotProps.data.fecha) }}
                                         <Tag v-if="trimestralSlotProps.data.atrasado" value="Atrasado" severity="warn" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
+                                        <Tag v-if="!trimestralSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                                     </template>
                                 </Column>
                                 <Column header="Importe" style="min-width: 3rem">
@@ -1373,6 +1368,7 @@ const inactiveBillsCount = (periodicity) => {
                         <Column field="concepto" header="Concepto" sortable style="min-width: 10rem">
                             <template #body="bimestralSlotProps">
                                 <i v-if="bimestralSlotProps.data.es_privado === 1" class="pi pi-lock mr-2" v-tooltip.top="'Privado: solo lo ven su propietario y los administradores'"></i>{{ capitalizar(bimestralSlotProps.data.concepto) }}
+                                <Tag v-if="!bimestralSlotProps.data.cargos.some((b) => b.activo)" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                             </template>
                         </Column>
                         <Column field="importe" header="Importe" sortable style="min-width: 3rem">
@@ -1415,6 +1411,7 @@ const inactiveBillsCount = (periodicity) => {
                                     <template #body="bimestralSlotProps">
                                         {{ $formatDate(bimestralSlotProps.data.fecha) }}
                                         <Tag v-if="bimestralSlotProps.data.atrasado" value="Atrasado" severity="warn" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
+                                        <Tag v-if="!bimestralSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                                     </template>
                                 </Column>
                                 <Column header="Importe" style="min-width: 3rem">
@@ -1516,6 +1513,7 @@ const inactiveBillsCount = (periodicity) => {
                         <Column field="concepto" header="Concepto" sortable style="min-width: 10rem">
                             <template #body="mensualSlotProps">
                                 <i v-if="mensualSlotProps.data.es_privado === 1" class="pi pi-lock mr-2" v-tooltip.top="'Privado: solo lo ven su propietario y los administradores'"></i>{{ capitalizar(mensualSlotProps.data.concepto) }}
+                                <Tag v-if="!mensualSlotProps.data.cargos.some((b) => b.activo)" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                                 <Tag v-if="mensualSlotProps.data.bills.some((b) => b.atrasado)" value="Atrasado" severity="warn" style="font-size: calc(0.875rem - 1pt)" class="ml-2" v-tooltip="'Tiene cargos pendientes de años anteriores'" />
                             </template>
                         </Column>
@@ -1558,6 +1556,7 @@ const inactiveBillsCount = (periodicity) => {
                                     <template #body="mensualSlotProps">
                                         {{ $formatDate(mensualSlotProps.data.fecha) }}
                                         <Tag v-if="mensualSlotProps.data.atrasado" value="Atrasado" severity="warn" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
+                                        <Tag v-if="!mensualSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                                     </template>
                                 </Column>
                                 <Column header="Importe" style="min-width: 3rem">

@@ -5,6 +5,7 @@ import { anioEnCurso, cargarZonaHoraria, fechaDeCalendario, hoyEnZona } from '@/
 import { computed, getCurrentInstance, onMounted, ref } from 'vue';
 import VueCal from 'vue-cal';
 import 'vue-cal/dist/vuecal.css';
+import { cargoVisible } from './visibilidadRecibos';
 
 const { appContext } = getCurrentInstance();
 
@@ -21,7 +22,7 @@ const events = ref([]);
 
 const updateEvents = (bills) => {
     const filteredBills = bills.filter((bill) => {
-        return bill.activo === 1 && ['anual', 'trimestral', 'bimestral'].includes(bill.periodicidad);
+        return cargoVisible(bill) && ['anual', 'trimestral', 'bimestral'].includes(bill.periodicidad);
     });
 
     events.value = filteredBills.map((bill) => ({
@@ -44,11 +45,10 @@ const calcularTotales = (bills) => {
         total: 0
     }));
 
-    // Filtrar bills activos una sola vez al principio
-    const activeBills = bills.filter((bill) => bill.activo === 1);
+    // U-40 (DC-99): los activos y los pagados; un inactivo sin pagar no cuenta
+    const visibles = bills.filter((bill) => cargoVisible(bill));
 
-    // Procesar solo los recibos activos
-    activeBills.forEach((bill) => {
+    visibles.forEach((bill) => {
         const fecha = fechaDeCalendario(bill.fecha);
         const mes = fecha.getMonth();
         const importe = parseFloat(bill.importe_cargo ?? bill.importe);
