@@ -33,7 +33,7 @@ import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { abrirAjustes, exigirBaseDePrueba, urlDe } from './helpers/timon.mjs';
-import { abrirRecibos, dialogoConfirmar, filas, filtrar, recargarRecibos, tarjeta } from './helpers/ui.mjs';
+import { abrirRecibos, dialogoConfirmar, filas, filtrar, permitirPagados, recargarRecibos, tarjeta } from './helpers/ui.mjs';
 
 test.describe('Recibos: diálogo de borrado (F-31)', () => {
     test.afterEach(async ({ paginaSesion: page }, testInfo) => {
@@ -317,18 +317,6 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         await expect(dialogo).toBeVisible();
         await dialogo.getByRole('button', { name: 'Sí' }).click();
     };
-    /** Activa el interruptor de DC-21 sin recargar la página, porque solo dura la sesión. */
-    const permitirPagados = async (page) => {
-        await page.locator('.layout-topbar button:has(.pi-user)').click();
-        await page.getByRole('menuitem', { name: 'Ajustes' }).click();
-        await page.getByRole('tab', { name: 'Administrar recibos' }).click();
-        // La pestaña es otra tarjeta que contiene a esta: la última es la de la opción
-        const opcion = tarjeta(page, 'Permitir editar/borrar recibos pagados').last();
-        await opcion.getByRole('switch').click();
-        await expect(opcion.getByText('Activada', { exact: true })).toBeVisible();
-        await page.locator('a[href$="/pages/bills"]').first().click();
-        await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
-    };
 
     test('Inactivos: una fila por recibo con su año, y la papelera borra ese recibo entero', async ({ paginaSesion: page }) => {
         const concepto = await nombre('e2e_bimestral', LIMITES.recibos);
@@ -512,7 +500,9 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         expect((await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo: pagar })).status).toBe(201);
 
         await borrarSeleccion();
-        await expect(page.getByText(`Borrados 3 de 4. «${concepto}»: No se puede borrar un cargo pagado de un mes anterior: ese periodo está cerrado.`)).toBeVisible();
+        await expect(
+            page.getByText(`Borrados 3 de 4. «${concepto}»: Un cargo pagado solo se puede borrar durante el mes en que vence. Para hacerlo ahora, activa «Permitir editar/borrar recibos pagados» en Ajustes › Administrar recibos.`)
+        ).toBeVisible();
         expect(borrados.map((b) => b.get('fecha')).sort()).toEqual([`${ANTES}-12-10`, `${ANIO}-10-10`, `${ANIO}-11-10`]);
         await expect(dialogoConfirmar(page)).toBeHidden();
         expect([await fechas(page, libre), await fechas(page, cerrado)]).toEqual([[], [`${ANTES}-12-10`]]);
