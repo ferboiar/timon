@@ -7,7 +7,7 @@ Este documento proporciona documentación detallada sobre el componente `ListBil
 El componente `ListBills` permite la administración completa de recibos periódicos, que representan pagos regulares con fechas de cargo asociadas. Proporciona funcionalidad para:
 - Crear, editar y eliminar recibos
 - Gestionar fechas de cargo asociadas a cada recibo
-- Buscar texto en cada tabla, mostrar u ocultar inactivos y cambiar el año; las periodicidades se muestran en tablas separadas. Sin inactivos, el botón «Mostrar/Ocultar inactivos» queda deshabilitado (U-10, DC-34); los inactivos se muestran siempre en la tarjeta «Inactivos»
+- Buscar texto en cada tabla, mostrar u ocultar inactivos y cambiar el año; las periodicidades se muestran en tablas separadas. Sin inactivos, el botón «Mostrar/Ocultar inactivos» queda deshabilitado (U-10, DC-34); los inactivos se muestran siempre en la tarjeta «Inactivos» y los cargos pagados, también en su periodicidad (DC-99)
 - Visualizar el estado de los recibos y sus fechas de cargo
 
 ## Características principales
@@ -90,9 +90,9 @@ El componente `ListBills` permite la administración completa de recibos periód
 | `editBill(prod, openFCDialog)` | Carga los datos de un recibo existente para su edición, siempre en modo de fechas manual (F-04); guarda el año de su `fecha_inicial` en `anioReciboGuardado` (DC-14) |
 | `confirmDeleteBill(prod, { inactivo })` | Pregunta por el cargo si la fila lleva `fecha`; si no, o en «Inactivos», consulta antes el recibo entero (`BillService.getBills`) y pregunta por él o explica por qué no se puede borrar (U-38) |
 | `deleteBill()` | Elimina el cargo o el recibo de `borrado` y recarga, también si falla (U-39) |
-| `recargarTrasBorrar()` | Recarga las cuatro tarjetas e «Inactivos», y quita de la selección lo que ya no está en pantalla (U-39) |
+| `recargarTrasBorrar()` | Recarga las cuatro tarjetas e «Inactivos» (U-39) |
 | `confirmDeleteSelected()` | Abre el diálogo de la selección; con el interruptor de DC-21, consulta antes qué pagados se perderían |
-| `deleteSelectedBills()` | Elimina los seleccionados con una petición por recibo y fecha, cuenta los borrados y los fallidos y deja marcados solo estos (U-39) |
+| `deleteSelectedBills()` | Elimina los seleccionados con una petición por recibo y fecha, por años y del más reciente al más antiguo (U-41), cuenta los borrados y los fallidos y deja marcados solo estos (U-39) |
 
 ### Carga de Datos Relacionados
 
@@ -174,7 +174,7 @@ La propiedad de los recibos se maneja automáticamente a través del sistema de 
 ## Eventos y Estados
 
 - **Expansión/contracción**: El componente permite expandir filas individuales o todas las filas para mostrar las fechas de cargo
-- **Filtrado**: búsqueda global de texto por tabla y filtro activo. La periodicidad se representa mediante tarjetas separadas
+- **Filtrado**: búsqueda global de texto por tabla y visibilidad de los inactivos (DC-99). La periodicidad se representa mediante tarjetas separadas
 - **Selección**: Permite seleccionar múltiples recibos para operaciones en lote
 
 ## Ciclo de vida
@@ -201,9 +201,29 @@ Antes de enviar, `guardarRecibo()` comprueba concepto, periodicidad, importe (ma
 
 Antes de enviar, `guardarRecibo()` comprueba también que todas las fechas sean del mismo año (DC-14): en un recibo que se edita, el de su `fecha_inicial` guardada (`anioReciboGuardado`); en un alta, el de la primera fecha. Si alguna cae fuera, muestra un aviso con esas fechas y no envía nada. El servidor repite la comprobación, también para el modo automático, cuyas fechas la pantalla no calcula. Con el interruptor de sesión «Permitir declarar fechas fuera del año en curso» (`permitirFechasFueraDeAnio` de [useAjustesSesion](../composables/useAjustesSesion.md), DC-29) la pantalla no avisa y la petición lleva `permitirFueraDeAnio: true`; el servidor solo lo respeta si quien guarda es administrador.
 
+## Qué se ve de un recibo inactivo (DC-99)
+
+`cargoVisible()`, en `src/views/pages/visibilidadRecibos.js`, decide cargo a cargo en las cuatro tarjetas y en el [calendario](./Calendar.md):
+
+| Cargo | Sin pulsar «Mostrar inactivos» | Con «Mostrar inactivos» |
+|---|---|---|
+| Activo | Se ve | Se ve |
+| Inactivo pagado | Se ve | Se ve |
+| Inactivo pendiente o rechazado, también atrasado | Oculto | Se ve |
+
+- La etiqueta «Inactivo» acompaña a cada cargo inactivo, y al recibo agrupado si lo están todos sus cargos.
+- «+» y «Generar nuevas fechas» cuentan todos los cargos, también los ocultos, para no ofrecer una fecha que ya existe.
+- Las filas agrupadas guardan todos los cargos en `cargos` y los que se ven en `bills`. Ningún diálogo se construye con ellos: el del recibo no muestra ni envía sus fechas, así que los cargos ocultos no se pierden al guardar.
+- **El interruptor de activo** se aplica a todos los cargos, también a los ocultos, y solo si se cambia (U-44). En un recibo agrupado parte de «Recibo activo» si lo está algún cargo, igual que la etiqueta. Si no se toca, la petición lleva delante un elemento vacío con `activo: null` y cada cargo conserva el suyo ([contrato](../routes/recibos.md#activo-al-editar)); una fecha nueva toma el del recibo.
+- La exportación CSV incluye también los que no se ven.
+
+La regla se prueba en `backend/test/visibilidadRecibos.test.mjs` y en pantalla, junto con la selección (U-42), en `e2e/tests/recibosHistoricoPagado.spec.mjs`.
+
 ## Selección y borrado (F-30, F-31)
 
 Cada tabla de periodicidad mantiene **su propia** selección: `selectedAnualBills`, `selectedQuarterlyBills`, `selectedBimonthlyBills` y `selectedMonthlyBills`. La de trimestrales usa `selectedQuarterlyBills` desde F-30; antes compartía el estado de bimestrales, de modo que seleccionar en una tabla afectaba a la otra. El botón «Borrar» de la barra reúne las cuatro selecciones.
+
+Lo que deja de verse en su tarjeta (al ocultar los inactivos, cambiar de año o recargar) deja de estar seleccionado (U-42). No se aplica a lo que oculta el buscador ni a otras páginas de la tabla: sigue seleccionado.
 
 ### Qué se borra y qué se avisa (U-38, U-39)
 
@@ -218,6 +238,7 @@ Los textos y las comprobaciones están en `src/views/pages/borradoRecibos.js`, f
 - **Interruptor de DC-21:** si se van a perder cargos pagados, el diálogo lo avisa en rojo con su número y sus meses. Vale para «Inactivos», los recibos agrupados, un cargo pagado suelto y la selección múltiple.
 - **Si la consulta previa falla**, se muestra el error y no se pregunta.
 - **Anuales** usa el cargo (`fc_id`) como clave de fila, así que se marca solo el pulsado.
+- **La selección se borra por años (U-41)**, del más reciente al más antiguo, esperando a cada uno; los de un mismo año, a la vez. El servidor no borra un recibo mientras exista el de un año posterior. Si el reciente no se puede borrar, el antiguo tampoco, y el aviso da los dos motivos.
 - **Tras borrar se recarga todo**, también si falla. Un fallo en un borrado suelto deja el diálogo abierto; en uno múltiple se ve «Borrados 1 de 2» con el motivo.
 
 El diálogo de confirmación muestra el **concepto** del recibo. Hasta F-31 usaba `bill.name`, un campo que no existe en los datos, así que el nombre salía vacío. Lo cubren la guarda estática `backend/test/plantillasRecibos.test.mjs` y el spec `e2e/tests/recibosBorrado.spec.mjs`, que abre el diálogo de un recibo real y cancela sin borrar nada.
@@ -245,7 +266,7 @@ U-22 amplía la cobertura del mismo spec: crea un `e2e_anual_…` y un `e2e_mens
 - toggleCardMenu construye las opciones Añadir, Actualizar, Multiselección y Exportar; en trimestrales, bimestrales y mensuales añade Expandir y Contraer.
 - La plantilla monta un único `<Menu id="config_menu" ref="menuRef">` para las cuatro tarjetas (U-17); antes había uno por tarjeta con el mismo `id` y el mismo `ref`.
 - showSelector alterna la columna de selección múltiple. Las tablas trimestral y bimestral mantienen selecciones independientes (F-30).
-- agruparPorRecibo agrupa filas por ID y controla la visibilidad de inactivos; groupedInactiveBills agrupa también por ID, con los datos del primer cargo inactivo, que son los que usa su lápiz.
+- agruparPorRecibo agrupa filas por ID, con todos los cargos en `cargos` y los que se ven en `bills`, y omite los recibos sin ninguno visible; groupedInactiveBills agrupa también por ID, con los datos del primer cargo inactivo, que son los que usa su lápiz.
 - copiarExpansion y restaurarExpansion conservan las filas abiertas al recargar; el cambio de año las contrae.
 - expandir, contraer, toggleExpandCollapseAll y checkGlobalExpandState controlan la expansión global y por tabla.
 - toggleComment, saveComment y hideComment gestionan las ventanas emergentes de comentarios.

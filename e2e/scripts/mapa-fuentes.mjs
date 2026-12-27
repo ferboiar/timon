@@ -97,6 +97,15 @@ export const MAPA_FUENTES = {
         'backend/src/routes/recibos.mjs',
         'backend/src/db/db_utils.mjs'
     ],
+    'tests/recibosHistoricoPagado.spec.mjs': [
+        'src/views/pages/ListBills.vue',
+        'src/views/pages/Calendar.vue',
+        'src/views/pages/visibilidadRecibos.js',
+        'src/service/BillService.js',
+        'src/router/index.js',
+        'backend/src/routes/recibos.mjs',
+        'backend/src/db/db_utils.mjs'
+    ],
     'tests/anticiposBorradoMultiple.spec.mjs': [
         'src/views/pages/Advances.vue',
         'src/components/ImporteInput.vue',

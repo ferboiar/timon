@@ -25,7 +25,8 @@
  * `afterEach`. No se toca ningún otro dato.
  *
  * El último bloque (U-38, U-39) crea recibos `e2e_…` inactivos y anuales con varios cargos y comprueba qué se pide, qué
- * se impide, qué queda en la base y qué queda en pantalla y en la selección.
+ * se impide, qué queda en la base y qué queda en pantalla y en la selección. Los dos últimos casos (U-41) generan el año
+ * siguiente de un recibo y borran los dos a la vez, del más reciente al más antiguo.
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
@@ -539,5 +540,72 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         await expect(filasTabla).toHaveCount(1);
         await expect(filasTabla).toHaveAttribute('data-p-selected', 'true');
         expect([(await fechas(page, conPagado)).length, (await fechas(page, libre)).length]).toEqual([2, 0]);
+    });
+
+    /** Crea un trimestral del año anterior con un cargo pendiente, genera el del año en curso y marca los dos. */
+    const marcarEncadenados = async (page) => {
+        const concepto = await nombre('e2e_gen_rec', LIMITES.recibos);
+        const viejo = await crear(page, concepto, 'trimestral', [[`${ANTES}-12-10`, 'pendiente', 1]]);
+        await abrirAjustes(page, 'Base de Datos');
+        await exigirBaseDePrueba(page);
+        expect((await peticionApi(page, api, { metodo: 'POST', ruta: '/api/ajustes/recibos/generar-anio', cuerpo: { simular: false } })).status).toBe(200);
+        const filasApi = await listadoApi(page, api, '/api/recibos');
+        const nuevo = filasApi.find((r) => r.recibo_origen_id === viejo);
+        // En diciembre también se genera el año que viene, que impediría borrar el del año en curso
+        const siguiente = filasApi.find((r) => r.recibo_origen_id === nuevo.id);
+        if (siguiente) expect((await peticionApi(page, api, { metodo: 'DELETE', ruta: `/api/recibos/${siguiente.id}` })).status).toBe(200);
+        await abrirRecibos(page);
+        await activarMultiseleccion(page, 'Trimestrales');
+        const filasTabla = enTarjeta(page, 'Trimestrales', concepto);
+        await expect(filasTabla).toHaveCount(2);
+        for (const i of [0, 1]) await filasTabla.nth(i).locator('td').first().click();
+
+        return { concepto, viejo, nuevo, filasTabla };
+    };
+
+    test('un recibo y el de su año siguiente: espera a borrar el reciente antes de pedir el antiguo (U-41)', async ({ paginaSesion: page }) => {
+        const { viejo, nuevo, filasTabla } = await marcarEncadenados(page);
+        const orden = [];
+        // La respuesta del reciente se retrasa: así el orden no depende de la velocidad del servidor
+        await page.route(/\/api\/recibos\/\d+/, async (ruta) => {
+            if (ruta.request().method() !== 'DELETE') return ruta.fallback();
+            const id = Number(new URL(ruta.request().url()).pathname.split('/').pop());
+            orden.push(['pide', id]);
+            const response = await ruta.fetch();
+            if (id === nuevo.id) await new Promise((resolver) => setTimeout(resolver, 1000));
+            orden.push(['responde', id]);
+            await ruta.fulfill({ response });
+        });
+        await page.getByRole('button', { name: 'Borrar', exact: true }).click();
+        await confirmar(page, 'recibos seleccionados');
+
+        await expect.poll(() => orden.length).toBe(4);
+        expect(orden).toEqual([
+            ['pide', nuevo.id],
+            ['responde', nuevo.id],
+            ['pide', viejo],
+            ['responde', viejo]
+        ]);
+        await expect(page.getByText('Recibos eliminados')).toBeVisible();
+        await expect(filasTabla).toHaveCount(0);
+        expect([await fechas(page, nuevo.id), await fechas(page, viejo)]).toEqual([[], []]);
+    });
+
+    test('si el reciente tiene pagados no se borra ninguno y el aviso da los dos motivos (U-41)', async ({ paginaSesion: page }) => {
+        const { concepto, viejo, nuevo, filasTabla } = await marcarEncadenados(page);
+        // Se paga por API con la pantalla ya abierta
+        const { fc_id, fecha, categoria, cuenta_id } = nuevo;
+        const pagar = { id: nuevo.id, concepto, periodicidad: 'trimestral', importe: 10, categoria, cuenta_id, modoFechas: 'manual', cargo: [{ id: fc_id, fecha, estado: 'cargado', comentario: '', activo: 1 }] };
+        expect((await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo: pagar })).status).toBe(201);
+        const previas = [await fechas(page, nuevo.id), await fechas(page, viejo)];
+
+        await page.getByRole('button', { name: 'Borrar', exact: true }).click();
+        await confirmar(page, 'recibos seleccionados');
+        const avisoFinal = page.getByRole('alert').filter({ hasText: 'Borrados 0 de 2.' });
+        await expect(avisoFinal).toContainText('cargos pagados');
+        await expect(avisoFinal).toContainText('años posteriores');
+        expect([await fechas(page, nuevo.id), await fechas(page, viejo)]).toEqual(previas);
+        await expect(filasTabla).toHaveCount(2);
+        for (const i of [0, 1]) await expect(filasTabla.nth(i)).toHaveAttribute('data-p-selected', 'true');
     });
 });

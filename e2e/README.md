@@ -44,7 +44,7 @@ Para ejecutar la **suite completa**, la forma recomendada es usar la **réplica 
 cd e2e
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia (recomendado)
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias   # argumentos para Playwright
-npx playwright test --list         # los 112 tests declarados en 24 ficheros, sin ejecutarlos
+npx playwright test --list         # los 123 tests declarados en 25 ficheros, sin ejecutarlos
 ```
 
 > [!WARNING]
@@ -118,7 +118,7 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 | `scripts/setup.mjs` / `scripts/teardown.mjs` | `globalSetup` y `globalTeardown` de Playwright (entorno y parada ordenada) |
 | `scripts/ultimo-verde.mjs` | Guarda y compara `.last-green.json` para el triage |
 | `scripts/mapa-fuentes.mjs` | Mapa spec → ficheros de Timón que justifican cada aserción |
-| `scripts/lista-specs.mjs` | `npm run e2e:lista`: catálogo de los 24 specs y sus fuentes; falla si falta alguno |
+| `scripts/lista-specs.mjs` | `npm run e2e:lista`: catálogo de los 25 specs y sus fuentes; falla si falta alguno |
 | `scripts/tiempo.mjs` | `conTiempo`: duración de los scripts propios, también cuando fallan |
 | `tests/fixtures.mjs` | Conexión CDP, contexto aislado de auth y contexto de sesión compartida |
 | `tests/helpers/timon.mjs` | `asegurarSesion`, login, navegación y CRUD de categorías |
@@ -132,7 +132,8 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 | `tests/smoke.spec.mjs` | Timón carga en el Edge del portátil |
 | `tests/erroresConexion.spec.mjs` | Base de Datos: mensaje de usuario ante una conexión inalcanzable, sin guardar nada |
 | `tests/usuarios.spec.mjs` | Usuarios: alta `e2e_` y duplicado con el mensaje completo del servidor |
-| `tests/recibosBorrado.spec.mjs` | Recibos: el diálogo de borrado muestra el concepto del recibo (no crea ni borra datos) y la selección independiente de anuales y mensuales con el borrado múltiple desde la barra (U-22); y el borrado en «Inactivos», Anuales y recibos agrupados, con y sin el interruptor de DC-21 (U-38, U-39); crea y borra sus recibos `e2e_…` |
+| `tests/recibosBorrado.spec.mjs` | Recibos: el diálogo de borrado muestra el concepto del recibo (no crea ni borra datos) y la selección independiente de anuales y mensuales con el borrado múltiple desde la barra (U-22); y el borrado en «Inactivos», Anuales y recibos agrupados, con y sin el interruptor de DC-21 (U-38, U-39), y de un recibo junto con el de su año siguiente (U-41); crea y borra sus recibos `e2e_…` |
+| `tests/recibosHistoricoPagado.spec.mjs` | Recibos y Calendario: qué se ve y se suma de un recibo inactivo (U-40, DC-99) y qué queda seleccionado al ocultarlo o cambiar de año (U-42), y qué cargos quedan activos al crear, editar o desactivar un recibo (U-44); crea y borra sus recibos `e2e_…` |
 | `tests/anticiposBorradoMultiple.spec.mjs` | Anticipos: borrado múltiple desde la barra (F-39); «No» no envía ninguna petición y conserva la selección, «Sí» borra los dos anticipos (uno con pago) con un único `DELETE /api/anticipos` y avisa «Éxito», y un 500 avisa «Error» y conserva las filas; crea y borra anticipos `e2e_f39_ant_…` |
 | `tests/anticiposFechaPropuesta.spec.mjs` | Anticipos: la fecha propuesta de un pago manual respeta la periodicidad (F-40); un anticipo trimestral con `fecha_inicio` 2027-01-31 y un pago del 2027-03-31 propone 2027-06-30 (anclaje en el día 31) en «Añadir un pago» y en «Añadirlo en un nuevo»; crea y borra un `e2e_f40_ant_…` |
 | `tests/anticiposConciliacion.spec.mjs` | Anticipos: resumen del plan al editar o cancelar un pago, advertencias que no caducan, avisos previos al cancelar y recuperar, y los tres 400 con el diálogo abierto (F-82, U-36, DC-98); respuestas reales del servidor, salvo la que quita `plan`; crea y borra un `e2e_f82_ant_…` por prueba |

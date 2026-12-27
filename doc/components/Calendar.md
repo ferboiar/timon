@@ -5,8 +5,9 @@ Archivo: `src/views/pages/Calendar.vue`. Vista anual de los cargos de recibos y 
 ## Qué muestra
 
 - Selector de año con flechas; pulsar el año vuelve al año en curso en la zona horaria de los ajustes (`useZonaHoraria`, DC-25).
-- Doce calendarios mensuales (`vue-cal`) con un evento por cada cargo de los recibos activos anuales, trimestrales y bimestrales, con el título «concepto: importe€». Los mensuales no se pintan (U-07).
+- Doce calendarios mensuales (`vue-cal`) con un evento por cada cargo visible de los recibos anuales, trimestrales y bimestrales, con el título «concepto: importe€». Los mensuales no se pintan (U-07).
 - Una tabla de totales por mes y periodicidad (mensual, bimestral, trimestral, anual) y total, con pie de totales. Cada cargo cuenta con su importe real (`importe_cargo`) o, si no lo tiene, el del recibo.
+- Cuentan los cargos activos y los pagados, aunque estén inactivos y sin distinguirlos (DC-99); un inactivo pendiente o rechazado no se pinta ni se suma. La regla es `cargoVisible()`, compartida con [Recibos](./ListBills.md).
 - Aspecto oscuro con la clase `calendar-dark` cuando `isDarkTheme` (ver [useLayout](../composables/useLayout.md)).
 
 ## Datos

@@ -1,15 +1,20 @@
-// U-38, U-39: qué se pregunta, qué se impide y qué se cuenta al borrar en ListBills.vue.
+// U-38, U-39, U-41: qué se pregunta, qué se impide, en qué orden se pide y qué se cuenta al borrar en ListBills.vue.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { anioDe, avisoPagados, motivoNoBorrable, preguntaBorrado, resumenMultiple, situacionDelRecibo } from '../../src/views/pages/borradoRecibos.js';
+import { anioDe, avisoPagados, motivoNoBorrable, porAnios, preguntaBorrado, resumenMultiple, situacionDelRecibo } from '../../src/views/pages/borradoRecibos.js';
 
 const cargo = (extra) => ({ id: 1, recibo_origen_id: null, concepto: 'seguro', fecha_inicial: '2025-03-10', fc_id: 10, fecha: '2025-03-10', estado: 'pendiente', activo: 0, ...extra });
 const situacion = (filas, id = 1) => situacionDelRecibo(filas, id);
 
 describe('situacionDelRecibo', () => {
     test('cuenta los cargos del recibo, los activos y los pagados, y encuentra el recibo posterior', () => {
-        const filas = [cargo(), cargo({ fc_id: 11, fecha: '2025-05-10', estado: 'cargado', activo: 1 }), cargo({ fc_id: 12, estado: 'rechazado' }), cargo({ id: 2, recibo_origen_id: 1, concepto: 'otro nombre', fecha_inicial: '2026-03-10', fecha: '2026-03-10' })];
+        const filas = [
+            cargo(),
+            cargo({ fc_id: 11, fecha: '2025-05-10', estado: 'cargado', activo: 1 }),
+            cargo({ fc_id: 12, estado: 'rechazado' }),
+            cargo({ id: 2, recibo_origen_id: 1, concepto: 'otro nombre', fecha_inicial: '2026-03-10', fecha: '2026-03-10' })
+        ];
         assert.deepEqual(situacion(filas), { total: 3, activos: 1, pagados: ['2025-05-10'], anioPosterior: 2026 });
         assert.deepEqual(situacion(filas, 2), { total: 1, activos: 0, pagados: [], anioPosterior: null });
     });
@@ -64,6 +69,35 @@ describe('textos', () => {
     test('el resultado múltiple cuenta filas y no repite un motivo', () => {
         assert.equal(resumenMultiple(2, []), 'Recibos eliminados');
         assert.equal(resumenMultiple(3, [{ concepto: 'Luz', motivo: 'No.' }]), 'Borrados 2 de 3. «Luz»: No.');
-        assert.equal(resumenMultiple(3, [{ concepto: 'Luz', motivo: 'No.' }, { concepto: 'Luz', motivo: 'No.' }, { concepto: 'Agua', motivo: 'Sí.' }]), 'Borrados 0 de 3. «Luz»: No. «Agua»: Sí.');
+        assert.equal(
+            resumenMultiple(3, [
+                { concepto: 'Luz', motivo: 'No.' },
+                { concepto: 'Luz', motivo: 'No.' },
+                { concepto: 'Agua', motivo: 'Sí.' }
+            ]),
+            'Borrados 0 de 3. «Luz»: No. «Agua»: Sí.'
+        );
     });
+});
+
+describe('porAnios (U-41)', () => {
+    const ids = (filas) => porAnios(filas).map((grupo) => grupo.map((f) => f.id));
+
+    test('agrupa por año del recibo, del más reciente al más antiguo, y conserva el orden dentro del año', () => {
+        assert.deepEqual(
+            ids([
+                { id: 1, fecha_inicial: '2024-01-10' },
+                { id: 2, fecha_inicial: '2026-01-10' },
+                { id: 3, fecha_inicial: '2025-12-31' },
+                { id: 4, fecha_inicial: '2026-12-31' }
+            ]),
+            [[2, 4], [3], [1]]
+        );
+    });
+
+    test('sin fecha inicial usa la del cargo o la del primer cargo del grupo; sin ninguna, va al final', () => {
+        assert.deepEqual(ids([{ id: 1 }, { id: 2, fecha_inicial: null, fecha: '2025-02-10' }, { id: 3, fecha_inicial: null, bills: [{ fecha: '2026-02-10' }] }]), [[3], [2], [1]]);
+    });
+
+    test('sin filas no hay grupos', () => assert.deepEqual(ids([]), []));
 });

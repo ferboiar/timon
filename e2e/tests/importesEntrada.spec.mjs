@@ -908,7 +908,7 @@ test.describe('Límites de importe en Anticipos y Recibos (U-35, F-75, F-76)', (
         envios = [];
         await acepta(dlg, cargo, '0');
         await guardar(page, dlg, '/api/recibos');
-        expect(envios.map((e) => e.cargo.map((c) => c.importe))).toEqual([[0]]);
+        expect(envios.map((e) => e.cargo.filter((c) => c.id).map((c) => c.importe))).toEqual([[0]]);
         const [guardado] = (await listadoApi(page, estado.api, '/api/recibos')).filter((r) => r.concepto === concepto);
         expect([Number(guardado.importe), Number(guardado.importe_cargo)]).toEqual([50, 0]);
     });

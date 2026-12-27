@@ -9,7 +9,8 @@ import { anioEnCurso, cargarZonaHoraria, fechaDeCalendario, hoyEnZona } from '@/
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
 import { formatearImporte } from '@/utils/importeFormato';
-import { anioDe, avisoPagados, motivoNoBorrable, preguntaBorrado, resumenMultiple, situacionDelRecibo } from './borradoRecibos';
+import { anioDe, avisoPagados, motivoNoBorrable, porAnios, preguntaBorrado, resumenMultiple, situacionDelRecibo } from './borradoRecibos';
+import { cargoVisible } from './visibilidadRecibos';
 import { FilterMatchMode } from '@primevue/core/api';
 import { useToast } from 'primevue/usetoast';
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue';
@@ -105,7 +106,7 @@ const MESES_POR_PERIODO = { mensual: 1, bimestral: 2, trimestral: 3, anual: 12 }
 // Fechas que le faltan al recibo en el año en curso (DC-22). Debe coincidir con fechasFaltantes() del backend
 function fechasFaltantesDelGrupo(grupo) {
     const paso = MESES_POR_PERIODO[grupo.periodicidad];
-    const fechas = grupo.bills
+    const fechas = grupo.cargos
         .map((b) => (b.fecha ? String(b.fecha).slice(0, 10) : null))
         .filter(Boolean)
         .sort();
@@ -441,31 +442,15 @@ const showInactive = ref(false);
 
 function toggleShowInactive() {
     showInactive.value = !showInactive.value;
-    filtersAnual.value.activo.value = showInactive.value ? null : 1;
-    filtersTrimestral.value.activo.value = showInactive.value ? null : 1;
-    filtersBimestral.value.activo.value = showInactive.value ? null : 1;
-    filtersMensual.value.activo.value = showInactive.value ? null : 1;
 }
 
-const filtersAnual = ref({
-    global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-    activo: { value: 1, matchMode: FilterMatchMode.EQUALS }
-});
+const filtersAnual = ref({ global: { value: null, matchMode: FilterMatchMode.CONTAINS } });
 
-const filtersTrimestral = ref({
-    global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-    activo: { value: 1, matchMode: FilterMatchMode.EQUALS }
-});
+const filtersTrimestral = ref({ global: { value: null, matchMode: FilterMatchMode.CONTAINS } });
 
-const filtersBimestral = ref({
-    global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-    activo: { value: 1, matchMode: FilterMatchMode.EQUALS }
-});
+const filtersBimestral = ref({ global: { value: null, matchMode: FilterMatchMode.CONTAINS } });
 
-const filtersMensual = ref({
-    global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-    activo: { value: 1, matchMode: FilterMatchMode.EQUALS }
-});
+const filtersMensual = ref({ global: { value: null, matchMode: FilterMatchMode.CONTAINS } });
 
 // Espejo de IMPORTE_MAXIMO_RECIBO en backend/src/utils/validacionRecibos.mjs (DECIMAL(10,2), F-75, U-35)
 const IMPORTE_MAXIMO_RECIBO = 99999999.99;
@@ -672,6 +657,12 @@ async function guardarRecibo() {
             }
             // Para todos los demás casos, usamos el objeto completo sin modificaciones
 
+            // U-44: al editar, el servidor aplica a todos los cargos, también a los que no se ven, el `activo` del primer
+            // elemento. Si no se ha tocado el interruptor, va delante uno vacío sin `activo` y cada cargo conserva el suyo
+            if (billToSave.id && bill.value.cargo[0].activo === billOriginal.value?.cargo[0].activo) {
+                billToSave.cargo = [{ id: null, fecha: null, activo: null }, ...billToSave.cargo];
+            }
+
             // DC-75: sin control renderizado (o en el diálogo de una sola fecha de cargo) la privacidad
             // no viaja y el servidor conserva el valor guardado. `propietario_id` no viaja nunca.
             delete billToSave.propietario_id;
@@ -802,7 +793,7 @@ async function confirmDeleteBill(prod, { inactivo = false } = {}) {
 
     try {
         const situacion = situacionDelRecibo(await BillService.getBills(), prod.id);
-        const anio = anioDe({ ...prod, fecha: prod.fecha ?? prod.bills?.[0]?.fecha });
+        const anio = anioDe(prod);
 
         if (!situacion) {
             toast.add({ severity: 'error', summary: 'Error', detail: `El recibo «${concepto}» ya no existe.`, life: 5000 });
@@ -830,16 +821,10 @@ async function confirmDeleteBill(prod, { inactivo = false } = {}) {
     }
 }
 
-/** U-39: recarga todo, también «Inactivos», y quita de la selección lo que ya no está. */
+/** U-39: recarga todo, también «Inactivos». */
 async function recargarTrasBorrar() {
     await reloadBills();
     updateBills('inactivo');
-
-    const cargos = new Set(annualBills.value.map((b) => b.fc_id));
-    const recibos = new Set([...quarterlyBills.value, ...bimonthlyBills.value, ...monthlyBills.value].map((b) => b.id));
-
-    selectedAnualBills.value = selectedAnualBills.value?.filter((b) => cargos.has(b.fc_id));
-    for (const seleccion of [selectedQuarterlyBills, selectedBimonthlyBills, selectedMonthlyBills]) seleccion.value = seleccion.value?.filter((b) => recibos.has(b.id));
 }
 
 async function deleteBill() {
@@ -938,8 +923,15 @@ async function deleteSelectedBills() {
     // Dos cargos del mismo día se borran juntos en el servidor: una sola petición por recibo y fecha
     const clave = (b) => `${b.id}|${b.fecha ?? ''}`;
     const unicas = new Map(filas.map((b) => [clave(b), b]));
-    const resultados = await Promise.allSettled([...unicas.values()].map((b) => BillService.deleteBill(b.id, b.fecha, b.periodicidad, permitirEditarPagados.value)));
-    const motivos = new Map([...unicas.keys()].flatMap((k, i) => (resultados[i].status === 'rejected' ? [[k, getApiErrorMessage(resultados[i].reason)]] : [])));
+    const motivos = new Map();
+
+    // U-41: se espera a cada año antes de pedir el anterior; dentro de un año, todos a la vez
+    for (const grupo of porAnios([...unicas.values()])) {
+        const resultados = await Promise.allSettled(grupo.map((b) => BillService.deleteBill(b.id, b.fecha, b.periodicidad, permitirEditarPagados.value)));
+
+        resultados.forEach((r, i) => r.status === 'rejected' && motivos.set(clave(grupo[i]), getApiErrorMessage(r.reason)));
+    }
+
     const fallos = filas.filter((b) => motivos.has(clave(b))).map((b) => ({ concepto: b.concepto, motivo: motivos.get(clave(b)) }));
 
     if (fallos.length > 0) console.error('deleteSelectedBills(). Recibos sin eliminar: ', fallos);
@@ -982,7 +974,12 @@ watch(
     { immediate: true }
 );
 
-// Agrupa los cargos por recibo (id): un recibo de otro año con el mismo concepto no se mezcla
+// U-40 (DC-99): los inactivos sin pagar solo se ven con «Mostrar inactivos»; lo pagado se ve siempre
+const seVe = (cargo) => cargoVisible(cargo, showInactive.value);
+const visibleAnnualBills = computed(() => annualBills.value.filter(seVe));
+
+// Agrupa los cargos por recibo (id): un recibo de otro año con el mismo concepto no se mezcla.
+// `bills` son los que se ven y `cargos`, todos: las fechas que faltan y la etiqueta «Inactivo» dependen de todos
 function agruparPorRecibo(bills) {
     const grouped = {};
     bills.forEach((bill) => {
@@ -994,21 +991,32 @@ function agruparPorRecibo(bills) {
                 categoria: bill.categoria,
                 cuenta_id: bill.cuenta_id,
                 periodicidad: bill.periodicidad,
-                activo: bill.activo,
                 fecha_inicial: bill.fecha_inicial,
                 es_privado: bill.es_privado,
                 propietario_id: bill.propietario_id,
-                bills: []
+                cargos: []
             };
         }
-        grouped[bill.id].bills.push(bill);
+        grouped[bill.id].cargos.push(bill);
     });
-    return Object.values(grouped).filter((group) => showInactive.value || group.activo);
+    return Object.values(grouped)
+        .map((group) => ({ ...group, activo: group.cargos.some((b) => b.activo) ? 1 : 0, bills: group.cargos.filter(seVe) }))
+        .filter((group) => group.bills.length > 0);
 }
 
 const groupedQuarterlyBills = computed(() => agruparPorRecibo(quarterlyBills.value));
 const groupedBimonthlyBills = computed(() => agruparPorRecibo(bimonthlyBills.value));
 const groupedMonthlyBills = computed(() => agruparPorRecibo(monthlyBills.value));
+
+// U-42: lo que deja de verse (al ocultar los inactivos, cambiar de año o recargar) deja de estar seleccionado
+watch([visibleAnnualBills, groupedQuarterlyBills, groupedBimonthlyBills, groupedMonthlyBills], (listas) => {
+    [selectedAnualBills, selectedQuarterlyBills, selectedBimonthlyBills, selectedMonthlyBills].forEach((seleccion, i) => {
+        const clave = i === 0 ? 'fc_id' : 'id'; // La `dataKey` de cada tabla
+        const visibles = new Set(listas[i].map((fila) => fila[clave]));
+
+        seleccion.value = seleccion.value?.filter((fila) => visibles.has(fila[clave]));
+    });
+});
 
 // U-38: una fila por recibo, con los datos de su primer cargo inactivo. Esta tarjeta no depende del selector de año
 const groupedInactiveBills = computed(() => {
@@ -1106,9 +1114,9 @@ const inactiveBillsCount = (periodicity) => {
                     <DataTable
                         ref="dt_anual"
                         v-model:selection="selectedAnualBills"
-                        :value="annualBills"
+                        :value="visibleAnnualBills"
                         dataKey="fc_id"
-                        :paginator="annualBills.length > 8"
+                        :paginator="visibleAnnualBills.length > 8"
                         :rows="8"
                         :filters="filtersAnual"
                         sortField="fecha"
@@ -1137,6 +1145,7 @@ const inactiveBillsCount = (periodicity) => {
                             <template #body="anualSlotProps">
                                 {{ $formatDate(anualSlotProps.data.fecha) }}
                                 <Tag v-if="anualSlotProps.data.atrasado" value="Atrasado" severity="warn" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
+                                <Tag v-if="!anualSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                             </template>
                         </Column>
                         <Column field="estado" header="Estado" sortable style="min-width: 2rem">
@@ -1229,6 +1238,7 @@ const inactiveBillsCount = (periodicity) => {
                         <Column field="concepto" header="Concepto" sortable style="min-width: 10rem">
                             <template #body="trimestralSlotProps">
                                 <i v-if="trimestralSlotProps.data.es_privado === 1" class="pi pi-lock mr-2" v-tooltip.top="'Privado: solo lo ven su propietario y los administradores'"></i>{{ capitalizar(trimestralSlotProps.data.concepto) }}
+                                <Tag v-if="!trimestralSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                             </template>
                         </Column>
                         <Column field="importe" header="Importe" sortable style="min-width: 3rem">
@@ -1271,6 +1281,7 @@ const inactiveBillsCount = (periodicity) => {
                                     <template #body="trimestralSlotProps">
                                         {{ $formatDate(trimestralSlotProps.data.fecha) }}
                                         <Tag v-if="trimestralSlotProps.data.atrasado" value="Atrasado" severity="warn" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
+                                        <Tag v-if="!trimestralSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                                     </template>
                                 </Column>
                                 <Column header="Importe" style="min-width: 3rem">
@@ -1373,6 +1384,7 @@ const inactiveBillsCount = (periodicity) => {
                         <Column field="concepto" header="Concepto" sortable style="min-width: 10rem">
                             <template #body="bimestralSlotProps">
                                 <i v-if="bimestralSlotProps.data.es_privado === 1" class="pi pi-lock mr-2" v-tooltip.top="'Privado: solo lo ven su propietario y los administradores'"></i>{{ capitalizar(bimestralSlotProps.data.concepto) }}
+                                <Tag v-if="!bimestralSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                             </template>
                         </Column>
                         <Column field="importe" header="Importe" sortable style="min-width: 3rem">
@@ -1415,6 +1427,7 @@ const inactiveBillsCount = (periodicity) => {
                                     <template #body="bimestralSlotProps">
                                         {{ $formatDate(bimestralSlotProps.data.fecha) }}
                                         <Tag v-if="bimestralSlotProps.data.atrasado" value="Atrasado" severity="warn" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
+                                        <Tag v-if="!bimestralSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                                     </template>
                                 </Column>
                                 <Column header="Importe" style="min-width: 3rem">
@@ -1516,6 +1529,7 @@ const inactiveBillsCount = (periodicity) => {
                         <Column field="concepto" header="Concepto" sortable style="min-width: 10rem">
                             <template #body="mensualSlotProps">
                                 <i v-if="mensualSlotProps.data.es_privado === 1" class="pi pi-lock mr-2" v-tooltip.top="'Privado: solo lo ven su propietario y los administradores'"></i>{{ capitalizar(mensualSlotProps.data.concepto) }}
+                                <Tag v-if="!mensualSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                                 <Tag v-if="mensualSlotProps.data.bills.some((b) => b.atrasado)" value="Atrasado" severity="warn" style="font-size: calc(0.875rem - 1pt)" class="ml-2" v-tooltip="'Tiene cargos pendientes de años anteriores'" />
                             </template>
                         </Column>
@@ -1558,6 +1572,7 @@ const inactiveBillsCount = (periodicity) => {
                                     <template #body="mensualSlotProps">
                                         {{ $formatDate(mensualSlotProps.data.fecha) }}
                                         <Tag v-if="mensualSlotProps.data.atrasado" value="Atrasado" severity="warn" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
+                                        <Tag v-if="!mensualSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                                     </template>
                                 </Column>
                                 <Column header="Importe" style="min-width: 3rem">
