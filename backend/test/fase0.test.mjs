@@ -292,8 +292,8 @@ describe('DC-14 a DC-18: lógica de recibos con las funciones reales de la aplic
         cargos = await cargosDe(id);
         assert.equal(cargos[0].importe, '35.00');
 
-        // Volver a pendiente vacía el importe
-        await actualizarCargos(id, concepto, 'trimestral', 40, [{ id: cargos[1].id, fecha: '2026-04-09', estado: 'pendiente', comentario: '', activo: 1 }]);
+        // Volver a pendiente vacía el importe. Con el permiso de DC-100: abril puede no ser el mes en curso
+        await pushRecibo(id, concepto, 'trimestral', 40, 'General', [{ id: cargos[1].id, fecha: '2026-04-09', estado: 'pendiente', comentario: '', activo: 1 }], 2, 1, undefined, 'manual', false, null, null, true);
         cargos = await cargosDe(id);
         assert.equal(cargos[1].importe, null);
 

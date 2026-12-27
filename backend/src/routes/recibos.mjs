@@ -38,7 +38,7 @@ router.get('/', autorizar('recibos', 'lectura'), async (req, res) => {
 });
 
 router.post('/', autorizar('recibos', 'escritura'), async (req, res) => {
-    const { id, concepto, periodicidad, importe, categoria, cargo, cuenta_id, fecha_inicial, modoFechas, permitirFueraDeAnio, es_privado } = req.body;
+    const { id, concepto, periodicidad, importe, categoria, cargo, cuenta_id, fecha_inicial, modoFechas, permitirFueraDeAnio, permitirPagados, es_privado } = req.body;
 
     // Si estamos en modo automático y no se proporciona fecha_inicial, error
     if (modoFechas === 'auto' && !fecha_inicial) {
@@ -89,6 +89,7 @@ router.post('/', autorizar('recibos', 'escritura'), async (req, res) => {
         const propietarioId = req.usuario.id; // Obtenemos el ID del usuario del token JWT
 
         const fueraDeAnioPermitido = permitirFueraDeAnio === true && req.usuario.rol === 'admin'; // DC-29: solo un administrador puede saltarse la regla del año del recibo
+        const pagadosPermitidos = permitirPagados === true && req.usuario.rol === 'admin'; // DC-21, DC-100: igual para cambiar un pagado fuera de su mes
 
         // DC-75: en el alta el creador es el propietario y el valor va tal cual. Al editar, solo
         // escribe la privacidad quien puede cambiarla: la decisión usa el rol y `propietario_id`
@@ -101,7 +102,7 @@ router.post('/', autorizar('recibos', 'escritura'), async (req, res) => {
             privacidadEfectiva = privacidadParaGuardar(req.usuario, registro, 'recibos', privacidad);
         }
 
-        const resultado = await pushRecibo(id, concepto, periodicidad, importe, categoria, cargo, propietarioId, cuenta_id, fecha_inicial, modoFechas, fueraDeAnioPermitido, privacidadEfectiva, req.usuario.id);
+        const resultado = await pushRecibo(id, concepto, periodicidad, importe, categoria, cargo, propietarioId, cuenta_id, fecha_inicial, modoFechas, fueraDeAnioPermitido, privacidadEfectiva, req.usuario.id, pagadosPermitidos, req.usuario.rol);
         console.log('recibos - pushRecibo completado con éxito para ID:', id);
         res.status(201).json({ message: 'Recibo insertado o actualizado correctamente', ...resultado });
     } catch (error) {
@@ -119,7 +120,7 @@ router.delete('/:id', autorizar('recibos', 'borrado'), async (req, res) => {
         // F-87, DC-91: el 400 precede al 404 y al 403 del registro
         validarBorradoRecibo({ id, fecha });
         asegurarBorrado(req.usuario, await registroDeRecibo(id), 'recibos');
-        const success = await deleteRecibo(id, fecha, periodicidad, undefined, forzar, req.usuario.id);
+        const success = await deleteRecibo(id, fecha, periodicidad, undefined, forzar, req.usuario.id, req.usuario.rol);
         if (success) {
             console.log('recibos - borrado: recibo ' + id + (fecha ? ', cargo del ' + fecha : ' entero'));
             res.status(200).send({ message: 'Recibo eliminado correctamente' });

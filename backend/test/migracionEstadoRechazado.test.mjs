@@ -175,7 +175,7 @@ describe('pushRecibo con rechazado (DC-01)', () => {
 
         assert.equal(Number(cargado.importe), 37.5);
 
-        await pushRecibo(id, 'zz-dc01-importe', 'mensual', 10, 'General', [{ id: cargado.id, fecha: '2026-06-10', estado: 'rechazado', comentario: '', activo: 1 }], 1, 1, undefined, 'manual');
+        await pushRecibo(id, 'zz-dc01-importe', 'mensual', 10, 'General', [{ id: cargado.id, fecha: '2026-06-10', estado: 'rechazado', comentario: '', activo: 1 }], 1, 1, undefined, 'manual', false, null, null, true); // DC-100: junio puede no ser el mes en curso
 
         const [[rechazado]] = await db.query('SELECT estado, importe FROM fechas_cargo WHERE id = ?', [cargado.id]);
         assert.equal(rechazado.estado, 'rechazado');

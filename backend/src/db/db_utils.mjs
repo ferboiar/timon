@@ -13,7 +13,7 @@ import { hoyEnZona } from './db_ajustes.mjs';
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
-import { fechasInformadas, normalizarConceptoRecibo, validarBorradoRecibo, validarRecibo } from '../utils/validacionRecibos.mjs';
+import { cambiaCargoPagado, fechasInformadas, normalizarConceptoRecibo, validarBorradoRecibo, validarRecibo } from '../utils/validacionRecibos.mjs';
 
 const validFilters = ['periodicidad', 'fecha', 'año', 'concepto', 'categoria', 'estado', 'activo'];
 
@@ -216,6 +216,14 @@ function importeDelCargo(estado, cargoActual, cargoPeticion, importeRecibo) {
     return cargoActual && cargoActual.estado !== 'cargado' ? importeActual : null;
 }
 
+/** Mes AAAA-MM de una fecha local. */
+const mesDe = (hoy) => hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
+
+/** Mensaje de DC-21, que dice cómo seguir según quien lo recibe (DC-100). */
+const mensajePagadoCerrado = (verbo, rol) =>
+    `Un cargo pagado solo se puede ${verbo} durante el mes en que vence. ` +
+    (rol === 'admin' ? 'Para hacerlo ahora, activa «Permitir editar/borrar recibos pagados» en Ajustes › Administrar recibos.' : 'Pide a un administrador que lo haga.');
+
 /**
  * Bloquea en orden ascendente de id todos los eslabones de la cadena de un recibo (DC-75).
  *
@@ -322,10 +330,12 @@ async function aplicarPrivacidadEnCadena(connection, ids, reciboId, propietarioI
  * @param {string} fecha_inicial - La fecha inicial para generar automáticamente las fechas de cargo. Formato YYYY-MM-DD.
  * @param {string} modoFechas - El modo de manejo de fechas: 'auto' (generar automáticamente) o 'manual' (establecidas por el usuario).
  * @param {boolean} [permitirFueraDeAnio=false] - Si es true (la ruta solo lo activa para un administrador, DC-29), no se rechazan las fechas fuera del año natural del recibo (DC-14).
+ * @param {boolean} [permitirPagados=false] - Si es true (la ruta solo lo activa para un administrador, DC-21), un cargo pagado se puede cambiar fuera del mes en que vence; si no, lanza un error con status 409 (F-91, DC-100).
+ * @param {string} [rol=null] - Rol de quien guarda; solo decide qué consejo da ese mensaje.
  * @returns {{fechasReescritas: number, fechasConservadas: number}} - En modo automático sobre un recibo con fechas, cuántas fechas pendientes se reescribieron y cuántas se conservaron; en los demás casos, 0 y 0.
  * @throws {Error} - Si falta algún parámetro obligatorio o si algún parámetro no es válido.
  */
-async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo, propietarioId, cuenta_id, fecha_inicial, modoFechas, permitirFueraDeAnio = false, es_privado = null, usuarioId = null) {
+async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo, propietarioId, cuenta_id, fecha_inicial, modoFechas, permitirFueraDeAnio = false, es_privado = null, usuarioId = null, permitirPagados = false, rol = null) {
     validarRecibo({ id, concepto, periodicidad, importe, categoria, cuenta_id, fecha_inicial, modoFechas, cargo });
     importe = Number(importe); // DC-97: se guarda el número validado
     // S-01/DC-48: null conserva la privacidad en la edición; 0 pública; 1 solo propietario y admin
@@ -428,6 +438,8 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
         }
     }
 
+    const mesActual = id ? mesDe(await hoyEnZona()) : null; // DC-25: el mes en curso es el de la zona de los ajustes
+
     let connection;
     try {
         connection = await getConnection();
@@ -455,8 +467,19 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                 // además, refresca la versión de la fila antes del UPDATE: sin ella, una modificación
                 // concurrente ya confirmada hacía que el UPDATE fallara con ER_CHECKREAD («Record has
                 // changed since last read»).
-                const [[actual]] = await connection.execute('SELECT es_privado, propietario_id FROM recibos WHERE id = ? FOR UPDATE', [id]);
+                const [[actual]] = await connection.execute('SELECT es_privado, propietario_id, importe FROM recibos WHERE id = ? FOR UPDATE', [id]);
                 const propietarioGuardado = actual?.propietario_id ?? null;
+
+                // DC-21, DC-100: importe que se guarda en un cargo existente. Un pagado de otro mes no puede cambiar y conserva el suyo, aunque esté vacío
+                const importeProtegido = (guardado, nuevo) => {
+                    if (guardado.estado === 'cargado' && guardado.fecha.slice(0, 7) !== mesActual) {
+                        if (!cambiaCargoPagado(guardado, nuevo, actual.importe)) return guardado.importe;
+                        if (!permitirPagados) throw new ErrorDeRecibo(mensajePagadoCerrado('cambiar', rol), 409);
+                        console.log(`recibos - edición de pagado fuera de su mes: recibo ${id}, cargo ${guardado.id} del ${guardado.fecha}, con permitirPagados`);
+                    }
+                    return importeDelCargo(nuevo.estado, guardado, nuevo, importe);
+                };
+
                 let cambiaPrivacidad = false;
                 if (valorPrivado !== null) {
                     const privacidadGuardada = Number(actual?.es_privado) === 1 ? 1 : 0;
@@ -500,7 +523,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                 // Si estamos en modo automático y tenemos ID de recibo y fecha_inicial, manejamos de forma especial
                 if (modoFechas === 'auto' && id && fecha_inicial) {
                     // Obtener todas las fechas de cargo existentes para este recibo
-                    const [existingFechas] = await connection.execute('SELECT * FROM fechas_cargo WHERE recibo_id = ? ORDER BY fecha ASC', [id]);
+                    const [existingFechas] = await connection.execute('SELECT * FROM fechas_cargo WHERE recibo_id = ? ORDER BY fecha ASC FOR UPDATE', [id]);
 
                     // Si hay fechas existentes, actualizarlas con las nuevas fechas generadas
                     if (existingFechas.length > 0) {
@@ -549,7 +572,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                         if (!c.fecha && c.id) {
                             try {
                                 // Obtener los datos actuales para preservar la fecha. S-25: acotada al recibo que se guarda
-                                const [existingCargo] = await connection.execute('SELECT * FROM fechas_cargo WHERE id = ? AND recibo_id = ?', [c.id, id]);
+                                const [existingCargo] = await connection.execute('SELECT * FROM fechas_cargo WHERE id = ? AND recibo_id = ? FOR UPDATE', [c.id, id]);
 
                                 if (existingCargo.length === 0) {
                                     // S-25: el id llega en el cuerpo; un cargo de otro recibo no se lee ni se escribe
@@ -562,7 +585,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                                 const comentario = c.comentario !== undefined ? (c.comentario ?? '') : existingCargo[0].comentario;
                                 const activo = c.activo ?? existingCargo[0].activo;
 
-                                const importeCargo = importeDelCargo(estado, existingCargo[0], c, importe);
+                                const importeCargo = importeProtegido(existingCargo[0], { estado, comentario, importe: c.importe, fecha: existingCargo[0].fecha });
                                 // La fecha no se toca: el UPDATE no la incluye y se conserva la guardada. S-25: acotado al recibo
                                 await connection.execute('UPDATE fechas_cargo SET estado = ?, comentario = ?, activo = ?, importe = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [estado, comentario, activo, importeCargo, usuarioId, c.id, id]);
                             } catch (error) {
@@ -592,7 +615,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                         if (c.id) {
                             try {
                                 // Actualizar si existe, incluyendo activo. S-25: acotada al recibo que se guarda
-                                const [existingCargo] = await connection.execute('SELECT * FROM fechas_cargo WHERE id = ? AND recibo_id = ?', [c.id, id]);
+                                const [existingCargo] = await connection.execute('SELECT * FROM fechas_cargo WHERE id = ? AND recibo_id = ? FOR UPDATE', [c.id, id]);
 
                                 if (existingCargo.length === 0) {
                                     // S-25: el id llega en el cuerpo; un cargo de otro recibo no se lee ni se escribe
@@ -606,7 +629,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                                 const comentarioFinal = c.comentario ?? '';
 
                                 // DC-15: al pagar se fija el importe del cargo; al volver a pendiente se vacía
-                                const importeCargo = importeDelCargo(estado, existingCargo[0], c, importe);
+                                const importeCargo = importeProtegido(existingCargo[0], { estado, comentario: comentarioFinal, importe: c.importe, fecha });
                                 const [updateResult] = await connection.execute('UPDATE fechas_cargo SET estado = ?, comentario = ?, fecha = ?, activo = ?, importe = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [estado, comentarioFinal, fecha, c.activo, importeCargo, usuarioId, c.id, id]);
 
                                 // Verificar que la actualización fue efectiva
@@ -717,13 +740,13 @@ class ErrorDeRecibo extends ErrorDeNegocio {
  * Elimina un recibo completo o solo una fecha de cargo (DC-18).
  * - Con fecha solo se borra ese cargo, sea cual sea la periodicidad; si era el último, también el recibo.
  * - Si lo que se borra tiene cargos pagados, o el recibo tiene recibos de años posteriores, lanza un error con status 409.
- *   Excepción: un cargo pagado suelto sí se puede borrar durante el mes en que vence (para rectificar); los de meses anteriores están cerrados.
- *   Con forzar = true (opción de sesión del administrador, DC-21) también se pueden borrar los cargos pagados de meses cerrados.
+ *   Excepción: un cargo pagado suelto sí se puede borrar durante el mes en que vence (para rectificar); fuera de ese mes, antes o después, está cerrado.
+ *   Con forzar = true (opción de sesión del administrador, DC-21) también se pueden borrar los cargos pagados de otros meses. El rol solo decide qué consejo da el mensaje (DC-100).
  * - Al borrar un recibo que procede de otro, el origen queda con replicar = 0 para que el evento anual no lo recree.
  * - Si el recibo no tiene ningún cargo en la fecha pedida, lanza un 404 y no escribe nada (F-87).
  * @returns {boolean} - false si el recibo no existe
  */
-async function deleteRecibo(id, fecha, periodicidad, hoy, forzar = false, usuarioId = null) {
+async function deleteRecibo(id, fecha, periodicidad, hoy, forzar = false, usuarioId = null, rol = null) {
     validarBorradoRecibo({ id, fecha });
     let connection;
     usuarioId = usuarioId ?? null;
@@ -743,12 +766,11 @@ async function deleteRecibo(id, fecha, periodicidad, hoy, forzar = false, usuari
         const filtroFecha = soloUnaFecha ? ' AND fecha = ?' : '';
         const parametros = soloUnaFecha ? [id, fecha] : [id];
 
-        const mesActual = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
         const filtroPagados = soloUnaFecha ? filtroFecha + " AND DATE_FORMAT(fecha, '%Y-%m') <> ?" : '';
-        const parametrosPagados = soloUnaFecha ? [id, fecha, mesActual] : [id];
+        const parametrosPagados = soloUnaFecha ? [id, fecha, mesDe(hoy)] : [id];
         const [[pagados]] = await connection.execute(`SELECT COUNT(*) AS total FROM fechas_cargo WHERE recibo_id = ? AND estado = 'cargado'${filtroPagados}`, parametrosPagados);
         if (!forzar && Number(pagados.total) > 0) {
-            throw new ErrorDeRecibo(soloUnaFecha ? 'No se puede borrar un cargo pagado de un mes anterior: ese periodo está cerrado.' : 'No se puede borrar un recibo con cargos pagados.', 409);
+            throw new ErrorDeRecibo(soloUnaFecha ? mensajePagadoCerrado('borrar', rol) : 'No se puede borrar un recibo con cargos pagados.', 409);
         }
 
         const [cargos] = await connection.execute(`DELETE FROM fechas_cargo WHERE recibo_id = ?${filtroFecha}`, parametros);

@@ -7,6 +7,7 @@ import {
     BYTES_MAXIMOS_COMENTARIO_CARGO,
     IMPORTE_MAXIMO_RECIBO,
     LONGITUD_MAXIMA_CONCEPTO_RECIBO,
+    cambiaCargoPagado,
     fechasInformadas,
     normalizarConceptoRecibo,
     validarBorradoRecibo,
@@ -218,5 +219,42 @@ describe('F-87: borrado de un recibo o de una fecha', () => {
         const falla = (datos, message) => assert.throws(() => validarBorradoRecibo(datos), { name: 'ErrorDeNegocio', status: 400, message });
         for (const id of [undefined, null, '', 0, '12x', '012', 1.5, [1]]) falla({ id }, 'El parámetro id debe ser un número entero positivo');
         for (const fecha of ['', ' ', 0, false, '2026-02-31', '2026-02-29', '2026-3-1', '2026-03-01T00:00:00Z', ['2026-03-01'], {}, new Date()]) falla({ id: 1, fecha }, 'La fecha del cargo debe ser una fecha válida con el formato AAAA-MM-DD.');
+    });
+});
+
+// F-91, DC-100: tabla de normalización con la que se decide si un cargo pagado cambia
+describe('F-91: cambiaCargoPagado', () => {
+    const GUARDADO = { estado: 'cargado', fecha: '2026-03-10', comentario: 'orig', importe: '42.00' };
+    const cambia = (nuevo, guardado = {}, importeRecibo = '50.00') => cambiaCargoPagado({ ...GUARDADO, ...guardado }, { ...GUARDADO, ...guardado, importe: undefined, ...nuevo }, importeRecibo);
+
+    test('importe: ausente, null o vacío no cambia; número y texto se comparan por su valor', () => {
+        for (const importe of [undefined, null, '', 42, '42', '42.0', '42.00']) assert.equal(cambia({ importe }), false, String(importe));
+        for (const importe of [0, '0', 42.01, '42.01', '41.99', 50]) assert.equal(cambia({ importe }), true, String(importe));
+        assert.equal(cambia({ importe: 10 }, { importe: '10.00' }), false);
+        assert.equal(cambia({ importe: 0 }, { importe: '0.00' }), false);
+        assert.equal(cambia({ importe: 0.3 }, { importe: '0.30' }), false);
+    });
+
+    test('importe guardado vacío: equivale al del recibo antes de la edición', () => {
+        for (const importe of [undefined, null, '', 50, '50.00']) assert.equal(cambia({ importe }, { importe: null }), false, String(importe));
+        for (const importe of [0, 49.99, 99]) assert.equal(cambia({ importe }, { importe: null }), true, String(importe));
+    });
+
+    test('comentario: ausente y null equivalen a vacío; el resto se compara tal cual', () => {
+        for (const comentario of [undefined, null, '', 'Orig', 'orig ', ' ']) assert.equal(cambia({ comentario }), true, String(comentario));
+        for (const comentario of [undefined, null, '']) assert.equal(cambia({ comentario }, { comentario: '' }), false, String(comentario));
+        assert.equal(cambia({ comentario: 'orig' }), false);
+        assert.equal(cambia({ comentario: 'x' }, { comentario: '' }), true);
+    });
+
+    test('estado y fecha: cualquier valor distinto cambia; la fecha con hora no pasa la validación', () => {
+        for (const estado of ['pendiente', 'rechazado']) assert.equal(cambia({ estado }), true, estado);
+        for (const fecha of ['2026-03-11', '2026-04-10', '2025-03-10']) assert.equal(cambia({ fecha }), true, fecha);
+        assert.equal(cambia({}), false);
+        for (const fecha of ['2026-03-10T00:00:00Z', '2026-03-10 00:00:00']) rechaza({ id: 1, cargo: [{ ...CARGO, id: 1, fecha }] }, 'La fecha del cargo debe ser una fecha válida con el formato AAAA-MM-DD.');
+    });
+
+    test('el activo no es del pago: no cuenta', () => {
+        assert.equal(cambia({ activo: 0 }, { activo: 1 }), false);
     });
 });
