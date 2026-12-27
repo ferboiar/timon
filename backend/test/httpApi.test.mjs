@@ -3993,7 +3993,7 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         assert.equal(await foto(), antes);
     });
 
-    test('al editar, el activo del primer elemento se aplica a todos los cargos; sin fecha y sin activo, cada uno conserva el suyo (U-44)', async () => {
+    test('al editar, el activo del primer elemento se aplica a todos los cargos; sin activo, cada uno conserva el suyo (U-44, F-91)', async () => {
         /** Recibo con un cargo pagado y uno pendiente inactivos y otro pendiente activo. */
         const mixto = async () => {
             const { r, c } = await sembrar();
@@ -4027,10 +4027,19 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
             await editar(s.r, { cargo: [{ id: null, fecha: null, activo }] });
             assert.deepEqual(await activos(s.r), [activo, activo, activo]);
         }
-        // Con fecha y sin activo vale 1, y también se aplica a todos
+        // Comportamiento anterior no deseado (hasta F-91): con fecha y sin activo valía 1 y reactivaba todos los cargos
+        for (const activo of [undefined, null]) for (const i of [1, 2]) for (const delante of [[], [{ id: null, fecha: null, activo: null }]]) {
+            const s = await mixto();
+            await editar(s.r, { cargo: [...delante, { ...cargo({ id: s.antes[i].id, fecha: s.antes[i].fecha }), activo }] });
+            assert.deepEqual(await activos(s.r), [0, 0, 1], [activo, i, delante.length].join());
+        }
+        // Uno nuevo sin activo nace activo y no cambia los demás
         const s = await mixto();
-        await editar(s.r, { cargo: [{ ...cargo({ id: s.antes[1].id, fecha: s.antes[1].fecha }), activo: undefined }] });
-        assert.deepEqual(await activos(s.r), [1, 1, 1]);
+        await editar(s.r, { cargo: [{ ...cargo({ fecha: '2026-12-10' }), activo: undefined }] });
+        assert.deepEqual(await activos(s.r), [0, 0, 1, 1]);
+        // En el alta, cada cargo guarda el suyo; sin él, 1
+        const nuevo = await alta({ cargo: [undefined, null, 0, false, 1, true].map((activo, i) => cargo({ fecha: '2026-0' + (i + 1) + '-10', activo })) });
+        assert.deepEqual(nuevo.cargos.map((c) => c.activo), [1, 1, 0, 0, 1, 1]);
     });
 
     test('comentario: 65 535 bytes se guardan íntegros y 65 536 dan 400, en alta y edición (F-71)', async () => {

@@ -428,13 +428,8 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
             if (c.estado && !validEstados.includes(c.estado)) {
                 throw new ErrorDeNegocio(`El estado del cargo debe ser uno de los siguientes: ${validEstados.join(', ')}.`);
             }
-            if (c.fecha === null) continue; // Se conserva lo guardado que no llegue
-            if (c.activo === undefined || c.activo === null) {
-                c.activo = 1; // Valor por defecto
-            } else {
-                // Convertir a 1 o 0 explícitamente
-                c.activo = c.activo ? 1 : 0;
-            }
+            // Convertir a 1 o 0. Si no llega, un cargo nuevo nace activo y uno guardado conserva el suyo (F-91)
+            if (c.activo !== undefined && c.activo !== null) c.activo = c.activo ? 1 : 0;
         }
     }
 
@@ -630,7 +625,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
 
                                 // DC-15: al pagar se fija el importe del cargo; al volver a pendiente se vacía
                                 const importeCargo = importeProtegido(existingCargo[0], { estado, comentario: comentarioFinal, importe: c.importe, fecha });
-                                const [updateResult] = await connection.execute('UPDATE fechas_cargo SET estado = ?, comentario = ?, fecha = ?, activo = ?, importe = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [estado, comentarioFinal, fecha, c.activo, importeCargo, usuarioId, c.id, id]);
+                                const [updateResult] = await connection.execute('UPDATE fechas_cargo SET estado = ?, comentario = ?, fecha = ?, activo = ?, importe = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [estado, comentarioFinal, fecha, c.activo ?? existingCargo[0].activo, importeCargo, usuarioId, c.id, id]);
 
                                 // Verificar que la actualización fue efectiva
                                 if (updateResult.affectedRows === 0) {
@@ -642,7 +637,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                             }
                         } else {
                             // Insertar si no existe, incluyendo activo
-                            await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, fecha, estado, c.comentario || '', c.activo, importeDelCargo(estado, null, c, importe), usuarioId]);
+                            await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, fecha, estado, c.comentario || '', c.activo ?? 1, importeDelCargo(estado, null, c, importe), usuarioId]);
                         }
                     }
                 }
@@ -709,7 +704,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                         continue; // Ignorar fechas inválidas
                     }
 
-                    await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?)', [newReciboId, fecha, estado, c.comentario || '', c.activo, importeDelCargo(estado, null, c, importe), usuarioId]);
+                    await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?)', [newReciboId, fecha, estado, c.comentario || '', c.activo ?? 1, importeDelCargo(estado, null, c, importe), usuarioId]);
                 }
             }
         }
