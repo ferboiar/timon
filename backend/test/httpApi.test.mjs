@@ -3993,7 +3993,7 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         assert.equal(await foto(), antes);
     });
 
-    test('al editar, el activo del primer elemento se aplica a todos los cargos; sin fecha y sin activo, cada uno conserva el suyo (U-44)', async () => {
+    test('al editar, el activo del primer elemento se aplica a todos los cargos; sin activo, cada uno conserva el suyo (U-44, F-91)', async () => {
         /** Recibo con un cargo pagado y uno pendiente inactivos y otro pendiente activo. */
         const mixto = async () => {
             const { r, c } = await sembrar();
@@ -4027,10 +4027,19 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
             await editar(s.r, { cargo: [{ id: null, fecha: null, activo }] });
             assert.deepEqual(await activos(s.r), [activo, activo, activo]);
         }
-        // Con fecha y sin activo vale 1, y también se aplica a todos
+        // Comportamiento anterior no deseado (hasta F-91): con fecha y sin activo valía 1 y reactivaba todos los cargos
+        for (const activo of [undefined, null]) for (const i of [1, 2]) for (const delante of [[], [{ id: null, fecha: null, activo: null }]]) {
+            const s = await mixto();
+            await editar(s.r, { cargo: [...delante, { ...cargo({ id: s.antes[i].id, fecha: s.antes[i].fecha }), activo }] });
+            assert.deepEqual(await activos(s.r), [0, 0, 1], [activo, i, delante.length].join());
+        }
+        // Uno nuevo sin activo nace activo y no cambia los demás
         const s = await mixto();
-        await editar(s.r, { cargo: [{ ...cargo({ id: s.antes[1].id, fecha: s.antes[1].fecha }), activo: undefined }] });
-        assert.deepEqual(await activos(s.r), [1, 1, 1]);
+        await editar(s.r, { cargo: [{ ...cargo({ fecha: '2026-12-10' }), activo: undefined }] });
+        assert.deepEqual(await activos(s.r), [0, 0, 1, 1]);
+        // En el alta, cada cargo guarda el suyo; sin él, 1
+        const nuevo = await alta({ cargo: [undefined, null, 0, false, 1, true].map((activo, i) => cargo({ fecha: '2026-0' + (i + 1) + '-10', activo })) });
+        assert.deepEqual(nuevo.cargos.map((c) => c.activo), [1, 1, 0, 0, 1, 1]);
     });
 
     test('comentario: 65 535 bytes se guardan íntegros y 65 536 dan 400, en alta y edición (F-71)', async () => {
@@ -4222,7 +4231,7 @@ describe('F-87: el borrado de un recibo solo afecta a la fecha y al id pedidos',
     });
 
     test('los 409 no cambian y dos cargos del mismo día no esquivan el que está pagado', async () => {
-        const CERRADO = 'No se puede borrar un cargo pagado de un mes anterior: ese periodo está cerrado.';
+        const CERRADO = 'Un cargo pagado solo se puede borrar durante el mes en que vence. Para hacerlo ahora, activa «Permitir editar/borrar recibos pagados» en Ajustes › Administrar recibos.';
         const id = await crear([['2020-03-10', 'cargado'], ['2020-03-10'], ['2020-06-10']]);
         await rechaza(id + '?fecha=2020-03-10', [409, CERRADO]);
         await rechaza(String(id), [409, 'No se puede borrar un recibo con cargos pagados.']);
@@ -4248,6 +4257,256 @@ describe('F-87: el borrado de un recibo solo afecta a la fecha y al id pedidos',
         assert.ok((await lineas(ajeno + '?fecha=2026-03-10')).some((l) => l.includes('recibos - borrado: recibo ' + ajeno + ', cargo del 2026-03-10')));
         const entero = await crear([['2026-03-10']]);
         assert.ok((await lineas(String(entero))).some((l) => l.includes('recibos - borrado: recibo ' + entero + ' entero')));
+    });
+});
+
+// F-91 (#379), DC-21, DC-100. Medido antes del cambio (2026-12-27): cualquiera con permiso de escritura cambiaba el
+// estado, la fecha, el importe o el comentario de un pagado de otro mes, con o sin `permitirPagados`: 201.
+describe('F-91: un cargo pagado solo cambia durante el mes en que vence', () => {
+    const REGLA = (verbo) => `Un cargo pagado solo se puede ${verbo} durante el mes en que vence. `;
+    const SIGUE = { admin: 'Para hacerlo ahora, activa «Permitir editar/borrar recibos pagados» en Ajustes › Administrar recibos.', usuario: 'Pide a un administrador que lo haga.' };
+    const VACIO = { id: null, fecha: null, activo: null };
+    let cat;
+    let cta;
+    let mesActual;
+    const q = async (sql, p) => (await banco.db.query(sql, p))[0];
+    const foto = async () => JSON.stringify([await q('SELECT * FROM recibos ORDER BY id'), await q('SELECT * FROM fechas_cargo ORDER BY id')]);
+    const leer = (r) => q("SELECT id, DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, estado, importe, comentario, activo FROM fechas_cargo WHERE recibo_id = ? ORDER BY id", [r]);
+    /** Recibo de 50 € con cargos `[fecha, estado, importe, comentario]`, del año del primero. */
+    const sembrar = async (...cargos) => {
+        const r = (await q("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES ('http_f91', 'trimestral', 50, ?, ?, ?, ?)", [cat, cta, USUARIOS.usuario.id, cargos[0][0]])).insertId;
+        for (const [fecha, estado = 'cargado', importe = null, comentario = 'orig'] of cargos) await q('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, importe) VALUES (?, ?, ?, ?, ?)', [r, fecha, estado, comentario, importe]);
+        return { r, c: await leer(r) };
+    };
+    const tal = ({ id, fecha, estado, comentario, activo }, cambios) => ({ id, fecha, estado, comentario, activo, ...cambios });
+    const guardar = (r, cargo, extra, rol = 'usuario') => peticion('POST', '/api/recibos', { token: banco.tokens[rol], cuerpo: { id: r, concepto: 'http_f91', periodicidad: 'trimestral', importe: 50, categoria: 'http_f91_cat', cuenta_id: cta, modoFechas: 'manual', cargo, ...extra } });
+    const PAGADO = { estado: 'cargado', importe: '42.00' };
+    const rechaza = async (r, cargo, extra, rol, etiqueta) => {
+        const antes = await foto();
+        const res = await guardar(r, cargo, extra, rol);
+        assert.deepEqual([res.estado, res.cuerpo?.error], [409, REGLA('cambiar') + SIGUE[rol ?? 'usuario']], etiqueta);
+        assert.equal(await foto(), antes, etiqueta + ': nada escrito');
+    };
+
+    before(async () => {
+        const { hoyEnZona } = await import('../src/db/db_ajustes.mjs');
+        const hoy = await hoyEnZona();
+        mesActual = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
+        cat = (await q("INSERT INTO categorias (nombre, propietario_id) VALUES ('http_f91_cat', 1)")).insertId;
+        cta = (await q("INSERT INTO cuentas (nombre, tipo, propietario_id) VALUES ('http_f91_cta', 'corriente', 1)")).insertId;
+    });
+
+    after(async () => {
+        await q('DELETE FROM fechas_cargo WHERE recibo_id IN (SELECT id FROM recibos WHERE categoria_id = ?)', [cat]);
+        await q('DELETE FROM recibos WHERE categoria_id = ?', [cat]);
+        await q('DELETE FROM categorias WHERE id = ?', [cat]);
+        await q('DELETE FROM cuentas WHERE id = ?', [cta]);
+    });
+
+    /** Los cambios protegidos: [nombre, elemento de `cargo`]. */
+    const CAMBIOS = [
+        ['a pendiente', (c) => tal(c, { estado: 'pendiente' })],
+        ['a pendiente con estado vacío', (c) => tal(c, { estado: '' })],
+        ['a rechazado', (c) => tal(c, { estado: 'rechazado' })],
+        ['fecha', (c) => tal(c, { fecha: c.fecha.slice(0, 8) + '20' })],
+        ['fecha al mes en curso', (c) => tal(c, { fecha: mesActual + '-10' }), { permitirFueraDeAnio: true }],
+        ['importe', (c) => tal(c, { importe: 77 })],
+        ['importe 0', (c) => tal(c, { importe: 0 })],
+        ['comentario', (c) => tal(c, { comentario: 'x' })],
+        ['comentario vacío', (c) => tal(c, { comentario: '' })],
+        ['comentario null', (c) => tal(c, { comentario: null })],
+        ['comentario ausente', (c) => tal(c, { comentario: undefined })],
+        ['sin fecha, estado', (c) => ({ id: c.id, estado: 'pendiente' })],
+        ['sin fecha, importe', (c) => ({ id: c.id, importe: 77 })],
+        ['sin fecha, comentario null', (c) => ({ id: c.id, comentario: null })]
+    ];
+
+    test('en un mes pasado, futuro o de otro año da 409 sin escribir nada; el permiso solo vale para un administrador', async () => {
+        for (const fecha of ['2020-03-10', '2099-03-10', String(Number(mesActual.slice(0, 4)) - 1) + mesActual.slice(4) + '-10']) {
+            for (const [nombre, cambio, extra] of CAMBIOS) {
+                const s = await sembrar([fecha, 'cargado', 42]);
+                // Sin permiso de fechas fuera de año, el 400 de DC-14 va antes que el 409
+                const rol = extra ? 'admin' : 'usuario';
+                await rechaza(s.r, [cambio(s.c[0])], extra, rol, fecha + ' ' + nombre);
+            }
+            const s = await sembrar([fecha, 'cargado', 42]);
+            const cambio = [tal(s.c[0], { comentario: 'x' })];
+            await rechaza(s.r, cambio, { permitirPagados: true }, 'usuario', fecha + ' usuario con permiso');
+            for (const valor of [undefined, false, 1, '1', 'true']) await rechaza(s.r, cambio, { permitirPagados: valor }, 'admin', fecha + ' admin ' + valor);
+        }
+    });
+
+    test('con el interruptor, un administrador hace cualquiera de esos cambios y queda traza', async () => {
+        for (const [nombre, cambio, extra] of CAMBIOS) {
+            const s = await sembrar(['2020-03-10', 'cargado', 42]);
+            const { resultado, lineas } = await conCapturaDeConsola(() => guardar(s.r, [cambio(s.c[0])], { ...extra, permitirPagados: true }, 'admin'));
+            assert.equal(resultado.estado, 201, nombre + JSON.stringify(resultado));
+            assert.notDeepEqual(await leer(s.r), s.c, nombre);
+            assert.ok(lineas.includes(`L recibos - edición de pagado fuera de su mes: recibo ${s.r}, cargo ${s.c[0].id} del 2020-03-10, con permitirPagados`), nombre);
+        }
+        // El rol es el vigente, no el del token
+        const s = await sembrar(['2020-03-10', 'cargado', 42]);
+        try {
+            await q("UPDATE users SET rol = 'user' WHERE id = ?", [USUARIOS.admin.id]);
+            await q('UPDATE recibos SET propietario_id = ? WHERE id = ?', [USUARIOS.admin.id, s.r]);
+            const r = await guardar(s.r, [tal(s.c[0], { comentario: 'x' })], { permitirPagados: true }, 'admin');
+            assert.deepEqual([r.estado, r.cuerpo.error], [409, REGLA('cambiar') + SIGUE.usuario]);
+        } finally {
+            await q("UPDATE users SET rol = 'admin' WHERE id = ?", [USUARIOS.admin.id]);
+        }
+        assert.deepEqual(await leer(s.r), s.c);
+    });
+
+    test('en el mes en curso se rectifica todo, sin permiso', async () => {
+        for (const [nombre, cambio] of CAMBIOS.filter(([, , extra]) => !extra)) {
+            const s = await sembrar([mesActual + '-10', 'cargado', 42]);
+            assert.equal((await guardar(s.r, [cambio(s.c[0])])).estado, 201, nombre);
+            assert.notDeepEqual(await leer(s.r), s.c, nombre);
+        }
+    });
+
+    test('un pagado cerrado enviado sin cambios se admite y queda igual, aunque cambie el recibo', async () => {
+        for (const [nombre, importe, cambio] of [
+            ['igual', 42, {}],
+            ['importe número', 42, { importe: 42 }],
+            ['importe texto', 42, { importe: '42.00' }],
+            ['importe vacío', 42, { importe: '' }],
+            ['importe null', 42, { importe: null }],
+            ['sin importe guardado', null, {}],
+            ['sin importe guardado, el que se veía', null, { importe: '50.00' }]
+        ]) for (const [forma, sinFecha] of [['con fecha', {}], ['sin fecha', { fecha: undefined }]]) {
+            const s = await sembrar(['2020-03-10', 'cargado', importe]);
+            assert.equal((await guardar(s.r, [tal(s.c[0], { ...cambio, ...sinFecha })], { importe: 99 })).estado, 201, nombre + ' ' + forma);
+            assert.deepEqual(await leer(s.r), s.c, nombre + ' ' + forma);
+        }
+        // Sin importe guardado, uno distinto del que se veía sí es un cambio
+        const s = await sembrar(['2020-03-10']);
+        await rechaza(s.r, [tal(s.c[0], { importe: 99 })], { importe: 99 }, 'usuario', 'el importe nuevo del recibo');
+        // Sin comentario guardado, omitirlo no cambia nada; sin fecha, omitirlo conserva el guardado
+        for (const comentario of [undefined, null, '']) {
+            const v = await sembrar(['2020-03-10', 'cargado', 42, '']);
+            assert.equal((await guardar(v.r, [tal(v.c[0], { comentario })])).estado, 201);
+            assert.deepEqual(await leer(v.r), v.c);
+        }
+        const p = await sembrar(['2020-03-10', 'cargado', 42]);
+        assert.equal((await guardar(p.r, [{ id: p.c[0].id }])).estado, 201);
+        assert.deepEqual(await leer(p.r), p.c);
+        // La fecha con hora no llega a compararse: es un 400 de campo
+        const hora = await guardar(p.r, [tal(p.c[0], { fecha: '2020-03-10T00:00:00Z' })]);
+        assert.equal(hora.estado, 400);
+    });
+
+    test('no se bloquea pagar un atrasado, editar uno sin pagar, los datos del recibo, su activo ni una fecha nueva', async () => {
+        const s = await sembrar(['2020-03-10', 'cargado', 42], ['2020-06-10', 'pendiente'], ['2020-09-10', 'rechazado']);
+        assert.equal((await guardar(s.r, [VACIO, tal(s.c[1], { estado: 'cargado', importe: 45 }), tal(s.c[2], { comentario: 'x', estado: 'pendiente' }), { fecha: '2020-12-10', estado: 'pendiente', comentario: '', activo: 1 }], { importe: 60 })).estado, 201);
+        const [a, b, c, d] = await leer(s.r);
+        assert.deepEqual([a, [b.estado, b.importe], [c.estado, c.comentario], d.fecha], [s.c[0], ['cargado', '45.00'], ['pendiente', 'x'], '2020-12-10']);
+        assert.equal((await guardar(s.r, [{ ...VACIO, activo: 0 }])).estado, 201);
+        assert.deepEqual((await leer(s.r))[0], { ...s.c[0], activo: 0 });
+        // Recién pagado, ya queda protegido
+        await rechaza(s.r, [tal(b, { estado: 'pendiente' })], {}, 'usuario', 'deshacer el pago de un atrasado');
+    });
+
+    test('si falla un cargo de varios no se guarda ninguno, ni los datos del recibo; el rechazo queda en el log', async () => {
+        const s = await sembrar(['2020-03-10', 'pendiente'], ['2020-06-10', 'cargado', 42]);
+        const cargo = [tal(s.c[0], { comentario: 'x' }), tal(s.c[1], { estado: 'pendiente' })];
+        await rechaza(s.r, cargo, { concepto: 'http_f91 otro', importe: 99 }, 'usuario', 'segundo cargo');
+        const { lineas } = await conCapturaDeConsola(() => guardar(s.r, cargo));
+        assert.ok(lineas.some((l) => l.startsWith('ERR recibos - alta o edición: ' + REGLA('cambiar'))), lineas.join('\n'));
+        // DC-91: antes del 409 van el rol, el campo, el registro, el catálogo y el año
+        const cambio = (x) => [tal(s.c[1], { estado: 'pendiente', ...x })];
+        const estados = [];
+        for (const [c, extra, rol] of [[cambio(), {}, 'reader'], [cambio({ importe: 'abc' })], [cambio(), { id: 999999 }], [cambio(), { periodicidad: 'otra' }], [cambio({ fecha: '2021-06-10' })], [[{ ...cambio()[0], id: 999999 }]]]) estados.push((await guardar(s.r, c, extra, rol)).estado);
+        assert.deepEqual(estados, [403, 400, 404, 400, 400, 400]);
+    });
+
+    test('el modo automático y «Generar fechas» no tocan un pagado, con o sin permiso', async () => {
+        for (const extra of [{}, { permitirPagados: true }]) {
+            const s = await sembrar(['2020-03-10', 'cargado', 42], ['2020-06-10', 'pendiente']);
+            assert.equal((await guardar(s.r, [tal(s.c[0], { estado: 'pendiente', importe: 1, activo: null })], { modoFechas: 'auto', fecha_inicial: '2020-01-05', ...extra }, 'admin')).estado, 201);
+            assert.deepEqual((await leer(s.r))[0], s.c[0]);
+        }
+        const g = await sembrar([mesActual.slice(0, 4) + '-01-10', 'cargado', 42]);
+        assert.equal((await peticion('POST', `/api/recibos/${g.r}/generar-fechas`, { token: banco.tokens.usuario, cuerpo: {} })).estado, 200);
+        assert.deepEqual((await leer(g.r))[0], g.c[0]);
+    });
+
+    test('borrar: el mismo mes, y el mensaje sirve para pasado y futuro y dice cómo seguir', async () => {
+        const borrar = (s, rol, resto = '') => peticion('DELETE', `/api/recibos/${s.r}?fecha=${s.c[0].fecha}${resto}`, { token: banco.tokens[rol] });
+        for (const fecha of ['2020-03-10', '2099-03-10']) {
+            const s = await sembrar([fecha, 'cargado', 42], [fecha.slice(0, 5) + '06-10', 'pendiente']);
+            for (const [rol, resto] of [['usuario', ''], ['usuario', '&permitirPagados=1'], ['admin', '']]) {
+                const r = await borrar(s, rol, resto);
+                assert.deepEqual([r.estado, r.cuerpo.message], [409, REGLA('borrar') + SIGUE[rol]], fecha + rol + resto);
+            }
+            assert.deepEqual(await leer(s.r), s.c);
+            assert.equal((await borrar(s, 'admin', '&permitirPagados=1')).estado, 200);
+        }
+        assert.equal((await borrar(await sembrar([mesActual + '-10', 'cargado', 42]), 'usuario')).estado, 200);
+    });
+
+    test('el mes en curso es el de la zona horaria de los ajustes, al editar y al borrar', async (t) => {
+        const { reiniciarCacheAjustes } = await import('../src/db/db_ajustes.mjs');
+        const anterior = await q("SELECT valor FROM ajustes_sistema WHERE clave = 'zona_horaria'");
+        const poner = (valor) => q("INSERT INTO ajustes_sistema (clave, valor) VALUES ('zona_horaria', ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)", [valor]);
+        // Instante en que en Madrid ya es febrero y en México sigue siendo enero
+        t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-31T23:30:00Z') });
+        try {
+            for (const [zona, esperado] of [['Europe/Madrid', [409, 201]], ['America/Mexico_City', [201, 409]]]) {
+                await poner(zona);
+                reiniciarCacheAjustes();
+                const [editar, borrar] = [[], []];
+                for (const fecha of ['2026-01-10', '2026-02-10']) {
+                    const s = await sembrar([fecha, 'cargado', 42], ['2026-06-10', 'pendiente']);
+                    editar.push((await guardar(s.r, [tal(s.c[0], { comentario: 'x' })])).estado);
+                    borrar.push((await peticion('DELETE', `/api/recibos/${s.r}?fecha=${fecha}`, { token: banco.tokens.usuario })).estado);
+                }
+                assert.deepEqual([editar, borrar], [esperado, esperado.map((e) => (e === 201 ? 200 : e))], zona);
+            }
+        } finally {
+            t.mock.timers.reset();
+            if (anterior.length) await poner(anterior[0].valor);
+            else await q("DELETE FROM ajustes_sistema WHERE clave = 'zona_horaria'");
+            reiniciarCacheAjustes();
+        }
+    });
+
+    test('si alguien paga mientras otro guarda, el pago no se pierde', async () => {
+        const mysql = (await import('mysql2/promise')).default;
+        const manual = (cambios) => (s) => guardar(s.r, [tal(s.c[0], cambios)]);
+        const auto = (s) => guardar(s.r, [], { modoFechas: 'auto', fecha_inicial: '2020-01-05' });
+        // `recibo`: paga otra edición, que bloquea antes el recibo. `cargo`: algo que solo bloquea la fila del cargo
+        for (const bloqueo of ['recibo', 'cargo']) for (const [nombre, editar, estado] of [
+            ['formulario antiguo', manual({ comentario: 'x' }), 409],
+            ['solo el comentario', (s) => guardar(s.r, [{ id: s.c[0].id, comentario: 'x' }]), 409],
+            ['automático', auto, 201]
+        ]) {
+            const s = await sembrar(['2020-03-10', 'pendiente'], ['2020-06-10', 'pendiente']);
+            const c2 = await mysql.createConnection({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT), user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.DB_DATABASE });
+            const etiqueta = bloqueo + ', ' + nombre;
+            try {
+                await c2.beginTransaction();
+                const pagar = () => c2.query("UPDATE fechas_cargo SET estado = 'cargado', importe = 42 WHERE id = ?", [s.c[0].id]);
+                if (bloqueo === 'recibo') await c2.query('SELECT id FROM recibos WHERE id = ? FOR UPDATE', [s.r]);
+                else await pagar();
+                const promesa = editar(s);
+                let esperando = false;
+                for (let intento = 0; intento < 200 && !esperando; intento++) {
+                    const [[{ n }]] = await c2.query("SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND COMMAND = 'Execute' AND TIME_MS > 100 AND INFO LIKE ?", [bloqueo === 'recibo' ? '%recibos%' : '%fechas_cargo%']);
+                    esperando = Number(n) > 0;
+                    if (!esperando) await new Promise((resolver) => setTimeout(resolver, 50));
+                }
+                if (bloqueo === 'recibo') await pagar();
+                await c2.commit();
+                const r = await promesa;
+                assert.ok(esperando, etiqueta + ': el guardado debía esperar al pago');
+                assert.equal(r.estado, estado, etiqueta + JSON.stringify(r));
+                assert.deepEqual((await leer(s.r))[0], { ...s.c[0], ...PAGADO }, etiqueta);
+            } finally {
+                await c2.rollback().catch(() => {});
+                await c2.end().catch(() => {});
+            }
+        }
     });
 });
 

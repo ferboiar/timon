@@ -19,7 +19,7 @@ El componente `ListBills` permite la administración completa de recibos periód
 - Selector de año en la barra superior: se muestran los cargos del año elegido (por defecto el actual) y, en el año en curso, los cargos pendientes de años anteriores marcados como «Atrasado» (DC-18)
 - Importe propio en cada fecha de cargo, editable desde el lápiz de la fecha (DC-15)
 - Ejercicio cerrado (año anterior al actual): no se puede añadir ni editar el recibo, y solo se pueden editar los cargos que siguen pendientes; los botones se ven deshabilitados (DC-20)
-- Un cargo pagado solo se puede editar o borrar durante el mes en que vence; después queda cerrado, con el lápiz y la papelera deshabilitados (DC-21)
+- Un cargo pagado solo se puede editar o borrar durante el mes en que vence; fuera de él está cerrado, con el lápiz y la papelera deshabilitados (DC-21). El servidor aplica la misma regla (DC-100)
 - Al añadir fechas, generarlas o actualizar la lista se conservan los recibos expandidos; solo el cambio de año los contrae
 - Un fallo al cargar los recibos muestra un aviso con resumen «Error» y el mensaje del servidor (DC-72): con la carga inicial las tarjetas quedan vacías y, con la recarga de un cambio de año, no se conservan las filas del año anterior (U-27)
 - El concepto se muestra con la inicial en mayúscula (DC-31) en la columna «Concepto» de las cuatro tarjetas y de Inactivos y en la etiqueta del desplegable de cuentas del formulario, sin cambiar el valor guardado ni el filtro (U-29)
@@ -86,8 +86,8 @@ El componente `ListBills` permite la administración completa de recibos periód
 | `puedeEditarCargo(cargo)` | Indica si el lápiz y la papelera de un cargo están activos: siempre si está pendiente; si está pagado, solo durante su mes o con la opción de sesión «Permitir editar/borrar recibos pagados» de Ajustes (DC-21) |
 | `puedeAnadirFecha(grupo)` / `puedeGenerarFechas(grupo)` | Activan el «+» (falta cualquier fecha) y «Generar nuevas fechas» (faltan fechas generables); replican `fechasFaltantes` del backend |
 | `openNew(periodicity)` | Inicializa un nuevo objeto recibo para la periodicidad indicada, en modo manual y sin fecha inicial (F-18) |
-| `guardarRecibo()` | Guarda un recibo nuevo o actualiza uno existente; si no ha cambiado nada y `modoFechas` sigue en manual, avisa «No se ha cambiado nada.» y no envía la petición (DC-30); elegir el modo automático cuenta como cambio (F-45). Antes de enviar comprueba que todas las fechas sean del año del recibo (DC-14) y envía `permitirFueraDeAnio` (DC-29). El servidor guarda el concepto en minúsculas (DC-31) y la pantalla lo capitaliza al mostrarlo |
-| `editBill(prod, openFCDialog)` | Carga los datos de un recibo existente para su edición, siempre en modo de fechas manual (F-04); guarda el año de su `fecha_inicial` en `anioReciboGuardado` (DC-14) |
+| `guardarRecibo()` | Guarda un recibo nuevo o actualiza uno existente; si no ha cambiado nada y `modoFechas` sigue en manual, avisa «No se ha cambiado nada.» y no envía la petición (DC-30); elegir el modo automático cuenta como cambio (F-45). Antes de enviar comprueba que todas las fechas sean del año del recibo (DC-14) y envía `permitirFueraDeAnio` (DC-29) y `permitirPagados` (DC-21, DC-100). El servidor guarda el concepto en minúsculas (DC-31) y la pantalla lo capitaliza al mostrarlo |
+| `editBill(prod, openFCDialog)` | Carga los datos de un recibo existente para su edición, siempre en modo de fechas manual (F-04); guarda el año de su `fecha_inicial` en `anioReciboGuardado` (DC-14) y, en `cargoProtegido`, si el cargo está pagado y no se puede cambiar (DC-100) |
 | `confirmDeleteBill(prod, { inactivo })` | Pregunta por el cargo si la fila lleva `fecha`; si no, o en «Inactivos», consulta antes el recibo entero (`BillService.getBills`) y pregunta por él o explica por qué no se puede borrar (U-38) |
 | `deleteBill()` | Elimina el cargo o el recibo de `borrado` y recarga, también si falla (U-39) |
 | `recargarTrasBorrar()` | Recarga las cuatro tarjetas e «Inactivos» (U-39) |
@@ -135,6 +135,12 @@ Si en modo automático se ha conservado alguna fecha pagada, el aviso de guardad
 ### Estado de un cargo (DC-01)
 
 Cada cargo se marca con un desplegable de tres valores: `Pendiente`, `Cargado` y `Rechazado`. Está en el diálogo del recibo (un control por fecha de cargo) y en el diálogo de una fecha individual; antes era una casilla binaria pagado/pendiente. En las tablas, la columna «Estado» pinta un icono por valor: check verde (`Cargado`), reloj naranja (`Pendiente`) y aspa roja (`Rechazado`). Cambiar solo el estado cuenta como cambio: el diálogo envía la petición y no muestra «Sin cambios» (DC-30). Un rechazado puede volver a `Pendiente` y sigue apareciendo en los atrasados.
+
+### El lápiz de «Inactivos» y los pagados (DC-100, F-91)
+
+Es la única forma de reactivar un recibo inactivo, así que no se deshabilita. Si es un anual cuyo cargo está pagado y fuera de su mes, el diálogo bloquea su fecha, su estado y su comentario y lo explica con una nota; los datos del recibo y el interruptor de activo se pueden cambiar. Con el interruptor de DC-21 activado, un administrador puede cambiarlo todo. En los agrupados, el diálogo no muestra los cargos guardados.
+
+Si otra persona paga un cargo atrasado mientras el diálogo está abierto, al guardar se ve el mensaje del servidor y el pago se conserva.
 
 ## Privacidad del recibo (DC-75, F-49)
 

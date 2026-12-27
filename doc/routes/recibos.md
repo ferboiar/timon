@@ -55,6 +55,7 @@ Esta ruta permite crear un nuevo recibo o actualizar uno existente si se proporc
 | `fecha_inicial` | String | Fecha desde la que se generan las fechas de cargo en modo automático (YYYY-MM-DD). Obligatoria con `modoFechas` = `auto` | No |
 | `modoFechas` | String | `manual` o `auto`. Con `auto` el servidor genera las fechas; ausente equivale a `manual`, sin exigir `cargo` en el alta. Cualquier otro valor responde 400. **Hallazgo abierto (`F-86`, [#368](https://github.com/ferboiar/timon/issues/368)):** un alta con `fecha_inicial`, sin este campo y sin `cargo`, crea el recibo sin ninguna fecha. Al editar sin este campo ni `cargo`, 400 «Para editar un recibo en modo manual hay que indicar cargo.» | No |
 | `permitirFueraDeAnio` | Boolean | `true` para no rechazar fechas fuera del año del recibo (DC-14). Solo se respeta si quien guarda es administrador; de otro usuario se ignora y se deja una traza (DC-29) | No |
+| `permitirPagados` | Boolean | `true` para cambiar un cargo pagado fuera del mes en que vence (DC-21, DC-100). Solo se respeta si quien guarda es administrador; de otro usuario se ignora | No |
 | `es_privado` | Number | `0` compartido, `1` privado (DC-48, DC-75). **Omitido**: se conserva el valor guardado (`COALESCE`). Un valor distinto del actual solo lo escribe el propietario del recibo o un administrador: si no, 403 con `codigo: PRIVACIDAD_NO_PERMITIDA`. En Recibos el valor se aplica a todos los años del mismo recibo (cadena `recibo_origen_id`) | No |
 
 Cada elemento del array `cargo` debe contener:
@@ -76,9 +77,11 @@ Depende del **primer elemento** de `cargo`, aunque no lleve `id` ni fecha y no s
 |---|---|
 | `activo` con valor | Se aplica a **todos** los cargos del recibo, también a los que no se envían |
 | Sin fecha, y `activo` omitido o `null` | Cada cargo conserva el suyo. Los demás elementos solo cambian su propio cargo |
-| Con fecha, y `activo` omitido o `null` | Vale 1 y se aplica a **todos** (en modo manual) |
+| Con fecha, y `activo` omitido o `null` | Cada cargo conserva el suyo; uno nuevo nace activo |
 
 La pantalla depende de la segunda fila: si no se toca el interruptor, envía delante `{ id: null, fecha: null, activo: null }` (`U-44`). Lo fija una prueba en `backend/test/httpApi.test.mjs`.
+
+Hasta `F-91`, la tercera fila valía 1 y reactivaba todos los cargos del recibo. En cualquier posición, un cargo con fecha y sin `activo` también se reactivaba.
 
 #### Modo de fechas (`modoFechas`)
 
@@ -94,6 +97,27 @@ Todas las fechas de un recibo deben caer en su año natural (el de su `fecha_ini
 
 Excepción: con `permitirFueraDeAnio: true` en el cuerpo, la ruta omite la comprobación solo si el usuario del token es administrador (`rol` = `admin`). La pantalla lo envía cuando está activo el interruptor de sesión «Permitir declarar fechas fuera del año en curso» (Ajustes › Administrar recibos).
 
+#### Cargos pagados al editar (DC-21, DC-100, F-91)
+
+Un cargo guardado como `cargado` solo se puede cambiar durante el mes en que vence, en la zona horaria de los ajustes. Fuera de ese mes, antes o después, la ruta responde **409** en el campo `error`, sin escribir nada de la petición:
+
+> Un cargo pagado solo se puede cambiar durante el mes en que vence. *(administrador)* Para hacerlo ahora, activa «Permitir editar/borrar recibos pagados» en Ajustes › Administrar recibos. *(los demás)* Pide a un administrador que lo haga.
+
+Se compara lo que quedaría guardado con la fila actual, leída con bloqueo; no importa qué campos viajen:
+
+| Campo | Qué se compara | No es un cambio |
+|---|---|---|
+| `estado` | El texto; con fecha, `''` es `pendiente` | `cargado`, u omitido en un elemento sin fecha |
+| `fecha` | `AAAA-MM-DD`. Con hora no llega a compararse: es un 400 de campo | La misma fecha, u omitida |
+| `importe` | El valor numérico: `10`, `'10'` y `'10.00'` son iguales. Si el guardado está vacío, se compara con el del recibo antes de editar, que es el que se ve | Omitido, `null` o `''`, que conservan el guardado (DC-15) |
+| `comentario` | El texto exacto; omitido o `null` equivale a `''` | El mismo texto. **Con fecha, omitir el comentario de un pagado que lo tiene es un cambio**, porque lo borraría. Sin fecha, omitirlo conserva el guardado; `null` lo borraría y es un cambio |
+
+- **Sin cambios** se admite, y el cargo conserva su importe aunque esté vacío y cambie el del recibo.
+- **No se bloquea** pagar un cargo atrasado, editar uno sin pagar, los datos del recibo, su `activo` ni añadir fechas. Un atrasado recién pagado queda protegido en el acto.
+- **Automático** y `generar-fechas` nunca cambian un pagado, tampoco con `permitirPagados`.
+- Con `permitirPagados: true`, un administrador puede hacer cualquiera de esos cambios y queda traza.
+- **Límite conocido (`F-92`, [#389](https://github.com/ferboiar/timon/issues/389)):** el servidor no aplica `DC-20`. En un año cerrado deja cambiar los datos del recibo y añadirle cargos.
+
 ### Eliminar un recibo (DELETE /api/recibos/:id)
 
 Esta ruta permite eliminar un recibo completo o solo una fecha de cargo específica, dependiendo de los parámetros proporcionados:
@@ -104,7 +128,7 @@ Esta ruta permite eliminar un recibo completo o solo una fecha de cargo específ
   - Si hay dos cargos en esa fecha, se eliminan los dos.
   - Si era la última fecha de cargo, se elimina también el recibo.
   - Si el recibo no tiene ningún cargo en esa fecha, responde 404 «El recibo no tiene ningún cargo en esa fecha.» y no escribe nada (F-87). También si el recibo no tiene cargos: ese se elimina sin `fecha`.
-- Si el recibo (o la fecha indicada) tiene cargos pagados, responde 409 y no borra nada (DC-18), salvo que un administrador envíe `permitirPagados=1` (DC-21). También responde 409 si el recibo tiene recibos de años posteriores. Al borrar un recibo que procede de otro, el origen queda con `replicar = 0`.
+- Si el recibo (o la fecha indicada) tiene cargos pagados, responde 409 y no borra nada (DC-18), salvo que un administrador envíe `permitirPagados=1` (DC-21). Un cargo pagado suelto sí se borra durante el mes en que vence; fuera de él, antes o después, el mensaje es el de la edición con «borrar» (DC-100). También responde 409 si el recibo tiene recibos de años posteriores. Al borrar un recibo que procede de otro, el origen queda con `replicar = 0`.
 
 **Validación (F-87).** Un `id` que no sea un entero positivo, o una `fecha` informada que no sea de calendario con el formato `YYYY-MM-DD`, responde 400 antes que el 404 y el 403 del registro (DC-91). Los errores usan el campo `message`. Medido antes del cambio en `conta_hogar_http_test`:
 
@@ -123,7 +147,7 @@ Esta ruta permite eliminar un recibo completo o solo una fecha de cargo específ
 |-----------|------|-------------|-----------|
 | `fecha` | String | Fecha del cargo a eliminar (`YYYY-MM-DD`). Omitida, se elimina el recibo entero | No |
 | `periodicidad` | String | Periodicidad del recibo | No |
-| `permitirPagados` | String | `1` para permitir borrar cargos pagados de meses cerrados; solo se aplica si el usuario es administrador (opción de sesión de Ajustes, DC-21) | No |
+| `permitirPagados` | String | `1` para permitir borrar cargos pagados fuera del mes en que vencen y recibos enteros con pagados; solo se aplica si el usuario es administrador (opción de sesión de Ajustes, DC-21) | No |
 
 ## Sistema de Propiedad y Acceso
 
@@ -143,7 +167,7 @@ await pushRecibo(id, concepto, periodicidad, importe, categoria, cargo, propieta
 
 ### Autorización
 
-Las rutas usan `autorizar('recibos', …)` con la matriz DC-48. `GET /` filtra con `filtrarVisibles`; editar y borrar exigen visibilidad y permiso (`propiedad.mjs`). `permitirPagados=1` (`forzar`) y `permitirFueraDeAnio` solo se admiten si el rol vigente del usuario es `admin` (`req.usuario`, no el rol congelado en el JWT; F-51).
+Las rutas usan `autorizar('recibos', …)` con la matriz DC-48. `GET /` filtra con `filtrarVisibles`; editar y borrar exigen visibilidad y permiso (`propiedad.mjs`). `permitirPagados` (al editar y al borrar) y `permitirFueraDeAnio` solo se admiten si el rol vigente del usuario es `admin` (`req.usuario`, no el rol congelado en el JWT; F-51).
 
 La privacidad tiene su propia comprobación (DC-75): `asegurarCambioPrivacidad` devuelve 403
 `PRIVACIDAD_NO_PERMITIDA` si llega un valor distinto del actual de quien no puede cambiarla, y
@@ -169,7 +193,7 @@ Este campo asocia el recibo con una cuenta bancaria específica, lo que permite 
 La API implementa las siguientes validaciones:
 - El campo `cargo` debe ser un array de objetos, salvo en modo automático, donde se ignora
 - La ruta exige `cuenta_id` y `cargo` o `fecha_inicial` según el modo. Después, y otra vez al entrar en `pushRecibo`, `validarRecibo` (`backend/src/utils/validacionRecibos.mjs`) valida `concepto` antes de comprobar el resto de campos obligatorios, de consultar catálogos en BD o de abrir conexión: si falta `concepto` (o solo contiene espacios/NBSP) responde `400` («El concepto del recibo es obligatorio.») antes que «Faltan campos obligatorios: …»; valores no texto (`0`, `false`, `true`, números, objetos) responden `400` («El concepto del recibo debe ser texto.»); los sustitutos UTF-16 sueltos responden `400` («El concepto del recibo contiene caracteres no válidos.»); y más de 30 puntos de código Unicode sobre el valor normalizado responden `400` («El concepto del recibo no puede superar los 30 caracteres.») (`F-69`, `DC-91`).
-- **Orden (F-75, DC-91):** `403` de rol; `400` de modo, `cargo` y cuenta ausente; `es_privado`; `400` de campos; `404` y `403` del registro; `400` de periodicidad, categoría y estado; y, por último, año (DC-14), pertenencia del cargo (S-25) y existencia de la cuenta. `pushRecibo` repite la validación al entrar. Un `400` no deja ningún cambio escrito.
+- **Orden (F-75, DC-91):** `403` de rol; `400` de modo, `cargo` y cuenta ausente; `es_privado`; `400` de campos; `404` y `403` del registro; `400` de periodicidad, categoría y estado; y, por último, año (DC-14), existencia de la cuenta y, cargo a cargo en el orden de la lista, su pertenencia al recibo (S-25) y el `409` de un pagado (DC-100). `pushRecibo` repite la validación al entrar. Ningún rechazo deja cambios escritos.
 - Si falta alguno de periodicidad, importe o categoría, `Faltan campos obligatorios: …` nombra los campos ausentes; un importe vacío o 0 cuenta como falta. El propietario no se envía: lo asigna el servidor desde el token
 - El campo `propietario_id` se obtiene automáticamente del token JWT del usuario autenticado
 - Periodicidad, categoría y estado se contrastan con la base en `pushRecibo`, después del `404` y el `403`
@@ -205,6 +229,8 @@ Las rutas usan la utilidad común `backend/src/utils/errorDeNegocio.mjs` (F-47):
 ## Trazas en el log
 
 Cada borrado deja `recibos - borrado: recibo N, cargo del AAAA-MM-DD` (o `entero`) y cada rechazo, `recibos - borrado rechazado: motivo` (F-87, DC-09).
+
+Al cambiar un pagado fuera de su mes con `permitirPagados`, `recibos - edición de pagado fuera de su mes: recibo N, cargo M del AAAA-MM-DD, con permitirPagados`. Si se rechaza, `recibos - alta o edición: motivo` (DC-100).
 
 Al guardar un recibo en modo automático, `pushRecibo` registra en el log cada fecha reescrita, conservada o sin cambios (DC-09); el detalle está en [db_utilsBill](../db/db_utilsBill.md#trazas-en-el-log).
 

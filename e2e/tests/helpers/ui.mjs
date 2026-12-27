@@ -163,3 +163,16 @@ export async function abrirAhorros(page) {
 export async function recargarAhorros(page) {
     return esperarListado(page, { recargar: true, patron: /\/api\/ahorros$/ });
 }
+
+/** Activa el interruptor de DC-21 sin recargar la página, porque solo dura la sesión. */
+export async function permitirPagados(page) {
+    await page.locator('.layout-topbar button:has(.pi-user)').click();
+    await page.getByRole('menuitem', { name: 'Ajustes' }).click();
+    await page.getByRole('tab', { name: 'Administrar recibos' }).click();
+    // La pestaña es otra tarjeta que contiene a esta: la última es la de la opción
+    const opcion = tarjeta(page, 'Permitir editar/borrar recibos pagados').last();
+    await opcion.getByRole('switch').click();
+    await expect(opcion.getByText('Activada', { exact: true })).toBeVisible();
+    await page.locator('a[href$="/pages/bills"]').first().click();
+    await expect(page.getByRole('button', { name: 'Nuevo' })).toBeVisible();
+}

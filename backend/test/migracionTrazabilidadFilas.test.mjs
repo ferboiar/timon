@@ -409,7 +409,7 @@ describe('Escrituras de edición y de recibo existente (DC-74)', () => {
         assert.equal(Number(nuevo.modificado_por), autorB);
 
         // 503: estado, comentario y fecha; el activo del primer cargo activa además el UPDATE masivo (523)
-        await pushRecibo(reciboId, 'f53-rec-man', 'mensual', 10, 'general', [{ id: cargo.id, fecha: '2026-02-10', estado: 'pendiente', comentario: 'edicion fecha', activo: 1 }], 2, 1, undefined, 'manual', false, null, autorC);
+        await pushRecibo(reciboId, 'f53-rec-man', 'mensual', 10, 'general', [{ id: cargo.id, fecha: '2026-02-10', estado: 'pendiente', comentario: 'edicion fecha', activo: 1 }], 2, 1, undefined, 'manual', false, null, autorC, true); // DC-100: enero puede no ser el mes en curso
 
         const [[fila]] = await db.query("SELECT modificado_por, DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha FROM fechas_cargo WHERE id = ?", [cargo.id]);
         assert.equal(fila.fecha, '2026-02-10');

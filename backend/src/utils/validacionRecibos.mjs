@@ -139,6 +139,24 @@ export function validarRecibo({ id, concepto, periodicidad, importe, categoria, 
     }
 }
 
+/**
+ * Indica si lo que se va a guardar cambia un cargo pagado (F-91, DC-100). Ambos llegan ya validados.
+ * El importe omitido, `null` o `''` conserva el guardado (DC-15), y uno guardado vacío equivale al del recibo, que es el
+ * que se ve. El comentario omitido o `null` equivale a `''`. El `activo` no cuenta: es del recibo, no del pago.
+ * @param {Object} guardado - Fila de `fechas_cargo`
+ * @param {Object} nuevo - `estado`, `fecha`, `comentario` e `importe` que quedarían
+ * @param {number|string} importeRecibo - Importe del recibo antes de esta edición
+ */
+export function cambiaCargoPagado(guardado, nuevo, importeRecibo) {
+    const indicaImporte = nuevo.importe !== undefined && nuevo.importe !== null && nuevo.importe !== '';
+    return (
+        nuevo.estado !== guardado.estado ||
+        nuevo.fecha !== guardado.fecha ||
+        (nuevo.comentario ?? '') !== (guardado.comentario ?? '') ||
+        (indicaImporte && Number(nuevo.importe) !== Number(guardado.importe ?? importeRecibo))
+    );
+}
+
 /** Valida el id y la fecha de un borrado (F-87); sin fecha se borra el recibo entero, así que una vacía se rechaza. */
 export function validarBorradoRecibo({ id, fecha } = {}) {
     leerEnteroPositivo(id, 'id');

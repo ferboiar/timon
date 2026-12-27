@@ -1,6 +1,7 @@
 /**
  * Recibos y Calendario: lo pagado se ve aunque el cargo esté inactivo (U-40, DC-99), y lo que deja de verse
  * deja de estar seleccionado (U-42). Editar un recibo conserva qué cargos están activos, también los ocultos (U-44).
+ * Un cargo pagado solo se cambia durante su mes, salvo con el interruptor de DC-21 (F-91, DC-100).
  * =========================================================================================================
  *
  * Deducciones:
@@ -16,7 +17,7 @@ import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { urlDe } from './helpers/timon.mjs';
-import { abrirRecibos, dialogoConfirmar, filas, recargarRecibos, tarjeta } from './helpers/ui.mjs';
+import { abrirRecibos, dialogoConfirmar, filas, permitirPagados, recargarRecibos, tarjeta } from './helpers/ui.mjs';
 
 const ANIO = new Date().getFullYear();
 const ANTES = ANIO - 1;
@@ -303,4 +304,71 @@ test('Editar un recibo inactivo con pagados conserva los cargos que no se ven, y
     expect(await enBase(page, inactivo)).toEqual(cargos.map(([fecha, estado]) => [fecha, estado, 1]));
     await fila.locator('button[aria-expanded]').click();
     await expect(cargosAbiertos(page)).toHaveCount(3);
+});
+
+const NOTA_PAGADO = 'Cargo pagado: su fecha, su estado y su comentario solo se pueden cambiar durante el mes en que vence.';
+/** Los tres campos del cargo en el diálogo de un anual. */
+const camposCargo = (page) => {
+    const dialogo = dialogoRecibo(page);
+
+    return [dialogo.locator('#fecha input'), dialogo.locator('#comentario'), dialogo.getByRole('combobox', { name: 'Estado del cargo 1' })];
+};
+
+test('Inactivos: de un anual pagado y cerrado se editan los datos y se reactiva, pero no el pago (F-91)', async ({ paginaSesion: page }) => {
+    const cerrado = await crear(page, 'anual', [[`${ANTES}-12-10`, 'cargado']]);
+    const sinPagar = await crear(page, 'anual', [[`${ANTES}-12-10`, 'pendiente']]);
+    await recargarRecibos(page);
+
+    await lapiz(enTarjeta(page, 'Inactivos', sinPagar));
+    for (const campo of camposCargo(page)) await expect(campo).toBeEnabled();
+    await expect(dialogoRecibo(page).getByText(NOTA_PAGADO)).toHaveCount(0);
+    await dialogoRecibo(page).getByRole('button', { name: 'Cancelar' }).click();
+
+    const fila = enTarjeta(page, 'Inactivos', cerrado);
+    await lapiz(fila);
+    await expect(dialogoRecibo(page).getByText(NOTA_PAGADO)).toBeVisible();
+    for (const campo of camposCargo(page)) await expect(campo).toBeDisabled();
+    await dialogoRecibo(page).locator('#importe').fill('25');
+    await guardar(page);
+    await expect(fila).toContainText('25,00');
+    const pago = async () => (await listadoApi(page, api, '/api/recibos')).filter((r) => r.concepto === cerrado).map((r) => [r.fecha, r.estado, Number(r.importe_cargo), r.activo]);
+    expect(await pago()).toEqual([[`${ANTES}-12-10`, 'cargado', 10, 0]]);
+
+    await lapiz(fila);
+    await dialogoRecibo(page).getByRole('switch').first().click();
+    await guardar(page);
+    expect(await pago()).toEqual([[`${ANTES}-12-10`, 'cargado', 10, 1]]);
+    await expect(fila).toHaveCount(0);
+
+    // El alta siguiente no hereda el bloqueo
+    await page.getByRole('button', { name: 'Nuevo' }).click();
+    await expect(dialogoRecibo(page).locator('#comentario')).toBeEnabled();
+    await dialogoRecibo(page).getByRole('button', { name: 'Cancelar' }).click();
+});
+
+test('Inactivos: con el interruptor de DC-21, un administrador cambia un pagado cerrado (F-91)', async ({ paginaSesion: page }) => {
+    const cerrado = await crear(page, 'anual', [[`${ANTES}-12-10`, 'cargado']]);
+    await permitirPagados(page);
+    await lapiz(enTarjeta(page, 'Inactivos', cerrado));
+    await expect(dialogoRecibo(page).getByText(NOTA_PAGADO)).toHaveCount(0);
+    for (const campo of camposCargo(page)) await expect(campo).toBeEnabled();
+    await camposCargo(page)[2].click();
+    await page.getByRole('option', { name: 'Rechazado' }).click();
+    await guardar(page);
+    expect(await enBase(page, cerrado)).toEqual([[`${ANTES}-12-10`, 'rechazado', 0]]);
+});
+
+test('Si otro paga un atrasado con el diálogo abierto, guardar avisa y no deshace el pago (F-91)', async ({ paginaSesion: page }) => {
+    const concepto = await crear(page, 'anual', [[`${ANTES}-12-10`, 'pendiente', 1]]);
+    await recargarRecibos(page);
+    await lapiz(enTarjeta(page, 'Anuales', concepto));
+    await dialogoRecibo(page).locator('#comentario').fill('revisado');
+
+    const r = (await listadoApi(page, api, '/api/recibos')).find((x) => x.concepto === concepto);
+    const cuerpo = { id: r.id, concepto, periodicidad: 'anual', importe: 10, categoria: r.categoria, cuenta_id: r.cuenta_id, modoFechas: 'manual', cargo: [{ id: r.fc_id, fecha: r.fecha, estado: 'cargado', comentario: '', activo: 1 }] };
+    expect((await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo })).status).toBe(201);
+
+    await dialogoRecibo(page).getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.getByText('Error al guardar el recibo: Un cargo pagado solo se puede cambiar durante el mes en que vence. Para hacerlo ahora, activa «Permitir editar/borrar recibos pagados» en Ajustes › Administrar recibos.')).toBeVisible();
+    expect(await enBase(page, concepto)).toEqual([[`${ANTES}-12-10`, 'cargado', 1]]);
 });

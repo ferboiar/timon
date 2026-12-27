@@ -52,6 +52,9 @@ const billDialog = ref(false);
 const billDialogTB = ref(false);
 const billDialogTB_FC = ref(false);
 
+// DC-100: el cargo del diálogo está pagado, fuera de su mes y sin el interruptor de DC-21
+const cargoProtegido = ref(false);
+
 // DC-30: copia del recibo al abrir el diálogo de edición, para avisar si se guarda sin cambios
 const billOriginal = ref(null);
 
@@ -491,6 +494,7 @@ function openNew(periodicity) {
     submitted.value = false;
     modoFechas.value = 'manual'; // F-18: cada alta empieza en modo manual y sin fecha inicial
     anioReciboGuardado.value = null;
+    cargoProtegido.value = false;
     billOriginal.value = null;
     importeAnualInvalido.value = false;
     importeAgrupadoInvalido.value = false;
@@ -626,7 +630,8 @@ async function guardarRecibo() {
             const billToSave = {
                 ...bill.value,
                 modoFechas: modoFechas.value, // Enviamos el modo al backend para que sepa cómo procesar las fechas
-                permitirFueraDeAnio: permitirFechasFueraDeAnio.value // DC-29: solo lo respeta el servidor si quien guarda es administrador
+                permitirFueraDeAnio: permitirFechasFueraDeAnio.value, // DC-29: solo lo respeta el servidor si quien guarda es administrador
+                permitirPagados: permitirEditarPagados.value // DC-21, DC-100: igual
             };
 
             // 7. CASOS ESPECIALES
@@ -756,6 +761,7 @@ function editBill(prod, openFCDialog = false) {
         propietario_id: prod.propietario_id ?? null
     };
     billOriginal.value = JSON.parse(JSON.stringify(bill.value));
+    cargoProtegido.value = !puedeEditarCargo(prod);
 
     // Al editar, el modo de fechas es siempre manual (F-04, DC-11): el modo automático reescribe las fechas pendientes
     // a partir de fecha_inicial, así que solo se activa si el usuario lo elige en el diálogo, nunca por inferencia
@@ -1720,7 +1726,7 @@ const inactiveBillsCount = (periodicity) => {
 
                 <div v-if="showFields.commentBox">
                     <label for="comentario" class="block font-bold mb-3">Comentario</label>
-                    <Textarea id="comentario" v-model="bill.cargo[0].comentario" required="true" rows="3" cols="20" fluid />
+                    <Textarea id="comentario" v-model="bill.cargo[0].comentario" required="true" rows="3" cols="20" fluid :disabled="cargoProtegido" />
                 </div>
                 <div class="grid grid-cols-12 gap-4">
                     <div class="col-span-5">
@@ -1759,17 +1765,19 @@ const inactiveBillsCount = (periodicity) => {
 
                 <PrivacidadToggle v-if="mostrarPrivacidad" v-model="bill.es_privado" input-id="es_privado" modulo="recibos" />
 
+                <small v-if="cargoProtegido" class="text-orange-500"> Cargo pagado: su fecha, su estado y su comentario solo se pueden cambiar durante el mes en que vence. Un administrador puede permitirlo en Ajustes › Administrar recibos. </small>
+
                 <div v-if="modoFechas === 'manual'" class="grid grid-cols-12 gap-2">
                     <div v-if="showFields.fechaCargo" class="col-span-4">
                         <label for="fecha" class="block font-bold mb-3 flex justify-between items-center relative">
                             <span>Fecha cargo</span>
                             <div class="flex items-center absolute right-2">
                                 <div v-if="!showFields.commentBox">
-                                    <Button icon="pi pi-comment" class="p-button-text" @click="(event) => toggleComment(event, bill.cargo[0].comentario, 0, 'editComment')" v-tooltip="bill.cargo[0].comentario" />
+                                    <Button icon="pi pi-comment" class="p-button-text" @click="(event) => toggleComment(event, bill.cargo[0].comentario, 0, cargoProtegido ? 'comment' : 'editComment')" v-tooltip="bill.cargo[0].comentario" />
                                 </div>
                             </div>
                         </label>
-                        <DatePicker id="fecha" v-model="bill.cargo[0].fecha" dateFormat="dd/mm/yy" showIcon :showOnFocus="false" showButtonBar />
+                        <DatePicker id="fecha" v-model="bill.cargo[0].fecha" dateFormat="dd/mm/yy" showIcon :showOnFocus="false" showButtonBar :disabled="cargoProtegido" />
                         <Select
                             :modelValue="bill.cargo[0].estado || 'pendiente'"
                             @update:modelValue="(value) => (bill.cargo[0].estado = value)"
@@ -1778,6 +1786,7 @@ const inactiveBillsCount = (periodicity) => {
                             optionValue="value"
                             class="mt-2 w-full"
                             aria-label="Estado del cargo 1"
+                            :disabled="cargoProtegido"
                         />
                     </div>
                     <div v-if="showFields.estadoCheck" class="col-span-4">

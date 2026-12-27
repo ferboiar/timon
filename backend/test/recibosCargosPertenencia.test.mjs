@@ -151,6 +151,8 @@ test('control sin fecha: guardar el recibo A con su propio cargo lo actualiza', 
 });
 
 test('control con fecha: guardar el recibo A con su propio cargo lo actualiza', async () => {
+    // El control anterior lo dejó pagado, y un pagado de otro mes no se cambia (DC-100)
+    await db.execute("UPDATE fechas_cargo SET estado = 'pendiente', importe = NULL WHERE id = ?", [cargoA]);
     const respuesta = await postRecibo(cuerpoDelRecibo(reciboA, 's25 recibo a reprogramado', [{ id: cargoA, fecha: '2026-04-10', estado: 'pendiente', comentario: 'reprogramado en A', activo: 1 }]));
 
     assert.equal(respuesta.estado, 201, JSON.stringify(respuesta.cuerpo));
