@@ -815,16 +815,10 @@ async function confirmDeleteBill(prod, { inactivo = false } = {}) {
     }
 }
 
-/** U-39: recarga todo, también «Inactivos», y quita de la selección lo que ya no está. */
+/** U-39: recarga todo, también «Inactivos». */
 async function recargarTrasBorrar() {
     await reloadBills();
     updateBills('inactivo');
-
-    const cargos = new Set(annualBills.value.map((b) => b.fc_id));
-    const recibos = new Set([...quarterlyBills.value, ...bimonthlyBills.value, ...monthlyBills.value].map((b) => b.id));
-
-    selectedAnualBills.value = selectedAnualBills.value?.filter((b) => cargos.has(b.fc_id));
-    for (const seleccion of [selectedQuarterlyBills, selectedBimonthlyBills, selectedMonthlyBills]) seleccion.value = seleccion.value?.filter((b) => recibos.has(b.id));
 }
 
 async function deleteBill() {
@@ -1008,6 +1002,16 @@ function agruparPorRecibo(bills) {
 const groupedQuarterlyBills = computed(() => agruparPorRecibo(quarterlyBills.value));
 const groupedBimonthlyBills = computed(() => agruparPorRecibo(bimonthlyBills.value));
 const groupedMonthlyBills = computed(() => agruparPorRecibo(monthlyBills.value));
+
+// U-42: lo que deja de verse (al ocultar los inactivos, cambiar de año o recargar) deja de estar seleccionado
+watch([visibleAnnualBills, groupedQuarterlyBills, groupedBimonthlyBills, groupedMonthlyBills], (listas) => {
+    [selectedAnualBills, selectedQuarterlyBills, selectedBimonthlyBills, selectedMonthlyBills].forEach((seleccion, i) => {
+        const clave = i === 0 ? 'fc_id' : 'id'; // La `dataKey` de cada tabla
+        const visibles = new Set(listas[i].map((fila) => fila[clave]));
+
+        seleccion.value = seleccion.value?.filter((fila) => visibles.has(fila[clave]));
+    });
+});
 
 // U-38: una fila por recibo, con los datos de su primer cargo inactivo. Esta tarjeta no depende del selector de año
 const groupedInactiveBills = computed(() => {

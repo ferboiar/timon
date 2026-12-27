@@ -1,5 +1,6 @@
 /**
- * Recibos y Calendario: lo pagado se ve aunque el cargo esté inactivo (U-40, DC-99).
+ * Recibos y Calendario: lo pagado se ve aunque el cargo esté inactivo (U-40, DC-99), y lo que deja de verse
+ * deja de estar seleccionado (U-42).
  * =========================================================================================================
  *
  * Deducciones:
@@ -15,7 +16,7 @@ import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { urlDe } from './helpers/timon.mjs';
-import { abrirRecibos, filas, recargarRecibos, tarjeta } from './helpers/ui.mjs';
+import { abrirRecibos, dialogoConfirmar, filas, recargarRecibos, tarjeta } from './helpers/ui.mjs';
 
 const ANIO = new Date().getFullYear();
 const ANTES = ANIO - 1;
@@ -27,7 +28,7 @@ test.beforeEach(async ({ paginaSesion: page }) => {
 });
 
 test.afterEach(async ({ paginaSesion: page }, testInfo) => {
-    if (testInfo.status !== testInfo.expectedStatus) await adjuntarDiagnostico(testInfo, page, 'fallo con recibos inactivos (U-40)');
+    if (testInfo.status !== testInfo.expectedStatus) await adjuntarDiagnostico(testInfo, page, 'fallo con recibos inactivos (U-40, U-42)');
     await registro.limpiar(clienteDePagina(page, api));
 });
 
@@ -48,6 +49,14 @@ const enTarjeta = (page, titulo, concepto) => filas(tarjeta(page, titulo)).filte
 const cargosAbiertos = (page) => page.locator('tr.p-datatable-row-expansion table tbody tr:has(.pi-trash)');
 const etiqueta = (fila) => fila.getByText('Inactivo', { exact: true });
 const alternarInactivos = (page, accion) => page.getByRole('button', { name: `${accion} inactivos` }).click();
+
+/** Activa «Multiselección» y marca la fila. */
+async function marcar(page, titulo, fila) {
+    await tarjeta(page, titulo).locator('button:has(.pi-ellipsis-v)').first().click();
+    await page.getByRole('menuitem', { name: 'Multiselección' }).click();
+    await fila.locator('td').first().click();
+    await expect(fila).toHaveAttribute('data-p-selected', 'true');
+}
 
 test('Recibos agrupados: se ven los cargos pagados y se ocultan los demás inactivos (U-40)', async ({ paginaSesion: page }) => {
     const pagado = await crear(page, 'trimestral', [
@@ -142,4 +151,37 @@ test('Calendario: pinta y suma los pagados inactivos, y ningún otro inactivo (U
     // Los mensuales suman, pero no se pintan (U-07)
     expect(despues.dias - antes.dias).toBe(1);
     expect(despues.importes.map((v, i) => Number((v - antes.importes[i]).toFixed(2)))).toEqual([10, 0, 0, 10, 20]);
+});
+
+test('Selección: al ocultar los inactivos deja de estar marcado lo que ya no se ve (U-42)', async ({ paginaSesion: page }) => {
+    const trimestral = await crear(page, 'trimestral', [[`${ANIO}-12-10`, 'pendiente']]);
+    const anual = await crear(page, 'anual', [[`${ANIO}-12-10`, 'pendiente']]);
+    const visible = await crear(page, 'bimestral', [[`${ANIO}-12-10`, 'pendiente', 1]]);
+    await recargarRecibos(page);
+    await alternarInactivos(page, 'Mostrar');
+    await marcar(page, 'Trimestrales', enTarjeta(page, 'Trimestrales', trimestral));
+    await marcar(page, 'Anuales', enTarjeta(page, 'Anuales', anual));
+    await marcar(page, 'Bimestrales', enTarjeta(page, 'Bimestrales', visible));
+
+    await alternarInactivos(page, 'Ocultar');
+    await expect(enTarjeta(page, 'Trimestrales', trimestral)).toHaveCount(0);
+    await expect(enTarjeta(page, 'Bimestrales', visible)).toHaveAttribute('data-p-selected', 'true');
+
+    const borrados = [];
+    page.on('response', (r) => r.request().method() === 'DELETE' && r.url().includes('/api/recibos/') && borrados.push(r.status()));
+    await page.getByRole('button', { name: 'Borrar', exact: true }).click();
+    await dialogoConfirmar(page, 'recibos seleccionados').getByRole('button', { name: 'Sí' }).click();
+    await expect(page.getByText('Recibos eliminados')).toBeVisible();
+    expect(borrados, 'solo se borra el que se ve').toEqual([200]);
+    const quedan = (await listadoApi(page, api, '/api/recibos')).map((r) => r.concepto);
+    expect([trimestral, anual, visible].map((c) => quedan.includes(c))).toEqual([true, true, false]);
+});
+
+test('Selección: al cambiar de año no queda marcado nada del anterior (U-42)', async ({ paginaSesion: page }) => {
+    const mensual = await crear(page, 'mensual', [[`${ANIO}-12-10`, 'pendiente', 1]]);
+    await recargarRecibos(page);
+    await marcar(page, 'Mensuales', enTarjeta(page, 'Mensuales', mensual));
+    await page.locator('button:has(.pi-caret-right)').first().click();
+    await expect(enTarjeta(page, 'Mensuales', mensual)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Borrar', exact: true })).toBeDisabled();
 });
