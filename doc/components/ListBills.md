@@ -213,7 +213,8 @@ Antes de enviar, `guardarRecibo()` comprueba también que todas las fechas sean 
 
 - La etiqueta «Inactivo» acompaña a cada cargo inactivo, y al recibo agrupado si lo están todos sus cargos.
 - «+» y «Generar nuevas fechas» cuentan todos los cargos, también los ocultos, para no ofrecer una fecha que ya existe.
-- Al editar un recibo agrupado, el interruptor de activo parte del primer cargo y se aplica a todos.
+- Las filas agrupadas guardan todos los cargos en `cargos` y los que se ven en `bills`. Ningún diálogo se construye con ellos: el del recibo no muestra ni envía sus fechas, así que los cargos ocultos no se pierden al guardar.
+- **El interruptor de activo** se aplica a todos los cargos, también a los ocultos, y solo si se cambia (U-44). En un recibo agrupado parte de «Recibo activo» si lo está algún cargo, igual que la etiqueta. Si no se toca, la petición lleva delante un elemento vacío con `activo: null` y cada cargo conserva el suyo ([contrato](../routes/recibos.md#activo-al-editar)); una fecha nueva toma el del recibo.
 - La exportación CSV incluye también los que no se ven.
 
 La regla se prueba en `backend/test/visibilidadRecibos.test.mjs` y en pantalla, junto con la selección (U-42), en `e2e/tests/recibosHistoricoPagado.spec.mjs`.

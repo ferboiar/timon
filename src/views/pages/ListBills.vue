@@ -657,6 +657,12 @@ async function guardarRecibo() {
             }
             // Para todos los demás casos, usamos el objeto completo sin modificaciones
 
+            // U-44: al editar, el servidor aplica a todos los cargos, también a los que no se ven, el `activo` del primer
+            // elemento. Si no se ha tocado el interruptor, va delante uno vacío sin `activo` y cada cargo conserva el suyo
+            if (billToSave.id && bill.value.cargo[0].activo === billOriginal.value?.cargo[0].activo) {
+                billToSave.cargo = [{ id: null, fecha: null, activo: null }, ...billToSave.cargo];
+            }
+
             // DC-75: sin control renderizado (o en el diálogo de una sola fecha de cargo) la privacidad
             // no viaja y el servidor conserva el valor guardado. `propietario_id` no viaja nunca.
             delete billToSave.propietario_id;
@@ -985,7 +991,6 @@ function agruparPorRecibo(bills) {
                 categoria: bill.categoria,
                 cuenta_id: bill.cuenta_id,
                 periodicidad: bill.periodicidad,
-                activo: bill.activo,
                 fecha_inicial: bill.fecha_inicial,
                 es_privado: bill.es_privado,
                 propietario_id: bill.propietario_id,
@@ -995,7 +1000,7 @@ function agruparPorRecibo(bills) {
         grouped[bill.id].cargos.push(bill);
     });
     return Object.values(grouped)
-        .map((group) => ({ ...group, bills: group.cargos.filter(seVe) }))
+        .map((group) => ({ ...group, activo: group.cargos.some((b) => b.activo) ? 1 : 0, bills: group.cargos.filter(seVe) }))
         .filter((group) => group.bills.length > 0);
 }
 
@@ -1233,7 +1238,7 @@ const inactiveBillsCount = (periodicity) => {
                         <Column field="concepto" header="Concepto" sortable style="min-width: 10rem">
                             <template #body="trimestralSlotProps">
                                 <i v-if="trimestralSlotProps.data.es_privado === 1" class="pi pi-lock mr-2" v-tooltip.top="'Privado: solo lo ven su propietario y los administradores'"></i>{{ capitalizar(trimestralSlotProps.data.concepto) }}
-                                <Tag v-if="!trimestralSlotProps.data.cargos.some((b) => b.activo)" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
+                                <Tag v-if="!trimestralSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                             </template>
                         </Column>
                         <Column field="importe" header="Importe" sortable style="min-width: 3rem">
@@ -1379,7 +1384,7 @@ const inactiveBillsCount = (periodicity) => {
                         <Column field="concepto" header="Concepto" sortable style="min-width: 10rem">
                             <template #body="bimestralSlotProps">
                                 <i v-if="bimestralSlotProps.data.es_privado === 1" class="pi pi-lock mr-2" v-tooltip.top="'Privado: solo lo ven su propietario y los administradores'"></i>{{ capitalizar(bimestralSlotProps.data.concepto) }}
-                                <Tag v-if="!bimestralSlotProps.data.cargos.some((b) => b.activo)" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
+                                <Tag v-if="!bimestralSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                             </template>
                         </Column>
                         <Column field="importe" header="Importe" sortable style="min-width: 3rem">
@@ -1524,7 +1529,7 @@ const inactiveBillsCount = (periodicity) => {
                         <Column field="concepto" header="Concepto" sortable style="min-width: 10rem">
                             <template #body="mensualSlotProps">
                                 <i v-if="mensualSlotProps.data.es_privado === 1" class="pi pi-lock mr-2" v-tooltip.top="'Privado: solo lo ven su propietario y los administradores'"></i>{{ capitalizar(mensualSlotProps.data.concepto) }}
-                                <Tag v-if="!mensualSlotProps.data.cargos.some((b) => b.activo)" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
+                                <Tag v-if="!mensualSlotProps.data.activo" value="Inactivo" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                                 <Tag v-if="mensualSlotProps.data.bills.some((b) => b.atrasado)" value="Atrasado" severity="warn" style="font-size: calc(0.875rem - 1pt)" class="ml-2" v-tooltip="'Tiene cargos pendientes de años anteriores'" />
                             </template>
                         </Column>

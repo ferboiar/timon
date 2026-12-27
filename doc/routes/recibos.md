@@ -66,7 +66,19 @@ Cada elemento del array `cargo` debe contener:
 | `estado` | String | Estado del cargo: `pendiente`, `cargado` o `rechazado` (DC-01). Obligatorio con fecha, donde `''` equivale a `pendiente`; al editar sin fecha, si se omite se conserva |
 | `importe` | Number o texto decimal | Importe real del cargo: de 0 a `99999999.99` y con dos decimales como máximo. Omitido, `null` o `''` cuenta como no indicado; un texto no válido, como un espacio, responde 400 y no se toma por 0 (F-75). Al pasarlo a cargado siempre se guarda; en un cargo pendiente solo si difiere del importe del recibo (si coincide, el cargo sigue al recibo). Si no se indica, se conserva el que ya tuviera o, al pagar, el del recibo (DC-15) |
 | `comentario` | String | Comentario opcional, texto bien formado de hasta 65 535 bytes UTF-8, medidos sobre el texto tal como se guarda (F-71). `null` se guarda vacío |
-| `activo` | Boolean/Number | Estado de actividad (1 activo, 0 inactivo). Al editar, el del primer cargo se aplica a todas las fechas del recibo |
+| `activo` | Boolean/Number | Estado de actividad (1 activo, 0 inactivo). En el alta, cada cargo guarda el suyo; omitido o `null`, 1. Al editar, ver debajo |
+
+#### `activo` al editar
+
+Depende del **primer elemento** de `cargo`, aunque no lleve `id` ni fecha y no se guarde:
+
+| Primer elemento | Efecto |
+|---|---|
+| `activo` con valor | Se aplica a **todos** los cargos del recibo, también a los que no se envían |
+| Sin fecha, y `activo` omitido o `null` | Cada cargo conserva el suyo. Los demás elementos solo cambian su propio cargo |
+| Con fecha, y `activo` omitido o `null` | Vale 1 y se aplica a **todos** (en modo manual) |
+
+La pantalla depende de la segunda fila: si no se toca el interruptor, envía delante `{ id: null, fecha: null, activo: null }` (`U-44`). Lo fija una prueba en `backend/test/httpApi.test.mjs`.
 
 #### Modo de fechas (`modoFechas`)
 

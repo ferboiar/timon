@@ -3993,6 +3993,46 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         assert.equal(await foto(), antes);
     });
 
+    test('al editar, el activo del primer elemento se aplica a todos los cargos; sin fecha y sin activo, cada uno conserva el suyo (U-44)', async () => {
+        /** Recibo con un cargo pagado y uno pendiente inactivos y otro pendiente activo. */
+        const mixto = async () => {
+            const { r, c } = await sembrar();
+            await q("UPDATE fechas_cargo SET activo = 0, estado = 'cargado' WHERE id = ?", [c]);
+            for (const [fecha, activo] of [['2026-06-10', 0], ['2026-09-10', 1]]) await q("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, ?, 'pendiente', 'orig', ?)", [r, fecha, activo]);
+            return { r, antes: await leerCargos(r) };
+        };
+        const editar = async (r, cuerpo) => assert.equal((await guardar(recibo({ id: r, ...cuerpo }))).estado, 201);
+        const activos = async (r) => (await leerCargos(r)).map((c) => c.activo);
+
+        // La pantalla depende de esto: un primer elemento sin fecha ni activo no cambia el de ningún cargo
+        for (const primero of [{ id: null, fecha: null, activo: null }, { id: null, fecha: null }]) {
+            const s = await mixto();
+            await editar(s.r, { cargo: [primero] });
+            assert.deepEqual(await leerCargos(s.r), s.antes, 'solo el recibo');
+
+            const { id, fecha } = s.antes[2];
+            await editar(s.r, { cargo: [primero, cargo({ id, fecha, comentario: 'nuevo' })] });
+            assert.deepEqual((await leerCargos(s.r)).map((c) => [c.activo, c.comentario]), [[0, 'orig'], [0, 'orig'], [1, 'nuevo']], 'un cargo');
+
+            await editar(s.r, { cargo: [primero, cargo({ fecha: '2026-12-10' })] });
+            assert.deepEqual(await activos(s.r), [0, 0, 1, 1], 'fecha nueva');
+        }
+        const auto = await mixto();
+        await editar(auto.r, { modoFechas: 'auto', fecha_inicial: '2026-03-10', periodicidad: 'trimestral', cargo: [{ activo: null }] });
+        assert.deepEqual(await activos(auto.r), [0, 0, 1], 'automático');
+
+        // Con activo, a todos
+        for (const activo of [0, 1]) {
+            const s = await mixto();
+            await editar(s.r, { cargo: [{ id: null, fecha: null, activo }] });
+            assert.deepEqual(await activos(s.r), [activo, activo, activo]);
+        }
+        // Con fecha y sin activo vale 1, y también se aplica a todos
+        const s = await mixto();
+        await editar(s.r, { cargo: [{ ...cargo({ id: s.antes[1].id, fecha: s.antes[1].fecha }), activo: undefined }] });
+        assert.deepEqual(await activos(s.r), [1, 1, 1]);
+    });
+
     test('comentario: 65 535 bytes se guardan íntegros y 65 536 dan 400, en alta y edición (F-71)', async () => {
         const s = await sembrar();
         for (const [nombre, cabe, sobra] of [
