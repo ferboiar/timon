@@ -3955,7 +3955,7 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
     test('lo que la operación no usa se ignora: cargo[].id en el alta y cargo en modo automático', async () => {
         for (const v of ['abc', '0', '21x', 21.5, -1, true, [21], 999999]) assert.equal((await alta({ cargo: [cargo({ id: v })] })).cargos.length, 1, 'alta cargo.id ' + JSON.stringify(v));
         const basura = [undefined, null, [], 'abc', {}, 5, ['x'], [null], [[]], [{ fecha: 'no-fecha', importe: 'abc', comentario: 5, estado: 'otro', id: 'abc' }]];
-        for (const v of [...basura, [{ activo: '0' }]]) {
+        for (const v of basura) {
             const creado = await alta({ modoFechas: 'auto', fecha_inicial: '2026-05-05', cargo: v });
             assert.deepEqual(creado.cargos.map((c) => [c.fecha, c.importe, c.comentario, c.activo]), [['2026-05-05', null, '', 1]], 'alta auto ' + JSON.stringify(v));
         }
@@ -3990,6 +3990,29 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         const s = await sembrar();
         const antes = await foto();
         for (const v of ['0', '1', 'abc', 2]) await rechaza(recibo({ id: s.r, modoFechas: 'auto', fecha_inicial: '2026-05-05', cargo: [{ activo: v }] }), 'El campo activo del cargo debe ser 0 o 1.', 'auto ' + v);
+        assert.equal(await foto(), antes);
+    });
+
+    test('alta automática: el activo del primer elemento vale para todos los cargos que se generan; sin él, nacen activos (U-37)', async () => {
+        const auto = (cargo) => ({ periodicidad: 'trimestral', modoFechas: 'auto', fecha_inicial: '2026-05-05', cargo });
+        const VACIO = { id: null, fecha: null };
+        for (const [lista, guardado] of [
+            [undefined, 1],
+            [null, 1],
+            [[], 1],
+            [[VACIO], 1],
+            [[{ ...VACIO, activo: null }], 1],
+            [[{ ...VACIO, activo: 1 }], 1],
+            [[{ ...VACIO, activo: true }], 1],
+            [[{ ...VACIO, activo: 0 }], 0],
+            [[{ ...VACIO, activo: false }], 0],
+            [[{ activo: 0 }, { activo: 1 }], 0]
+        ]) {
+            const { cargos } = await alta(auto(lista));
+            assert.deepEqual(cargos.map((c) => [c.fecha, c.estado, c.activo]), ['05', '08', '11'].map((mes) => [`2026-${mes}-05`, 'pendiente', guardado]), JSON.stringify(lista));
+        }
+        const antes = await foto();
+        for (const activo of ['0', '1', '', 'abc', 2, -1, [], {}]) await rechaza(recibo(auto([{ ...VACIO, activo }])), 'El campo activo del cargo debe ser 0 o 1.', 'activo ' + JSON.stringify(activo));
         assert.equal(await foto(), antes);
     });
 

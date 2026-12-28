@@ -188,9 +188,9 @@ describe('F-75, F-71: importes, fechas, cuenta y cargos', () => {
 
     test('solo se valida lo que la operación usa', () => {
         const malo = { fecha: 'x', importe: 'x', comentario: 5, estado: 'otro', activo: '0', id: 'x' };
-        for (const lista of [undefined, null, 'x', 5, {}, [null], ['x'], [malo]]) acepta({ modoFechas: 'auto', cargo: lista }, 'alta auto ' + JSON.stringify(lista));
+        for (const lista of [undefined, null, 'x', 5, {}, [null], ['x'], [{ ...malo, activo: 0 }], [CARGO, malo]]) acepta({ modoFechas: 'auto', cargo: lista }, 'alta auto ' + JSON.stringify(lista));
         for (const lista of [undefined, null, 'x', 5, {}, [null], ['x'], [{ ...malo, activo: 0 }], [CARGO, malo]]) acepta({ id: 1, modoFechas: 'auto', cargo: lista }, 'edición auto ' + JSON.stringify(lista));
-        rechaza({ id: 1, modoFechas: 'auto', cargo: [malo] }, 'El campo activo del cargo debe ser 0 o 1.');
+        for (const id of [undefined, 1]) rechaza({ id, modoFechas: 'auto', cargo: [malo] }, 'El campo activo del cargo debe ser 0 o 1.');
         acepta(cargo({ id: 'x' }), 'el alta no usa cargo[].id');
         rechaza({ id: 1, ...cargo({ id: 'x' }) }, 'El parámetro cargo.id debe ser un número entero positivo');
         acepta({ cargo: [CARGO, { ...malo, fecha: null }] }, 'un cargo sin fecha no se guarda en el alta');

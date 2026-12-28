@@ -696,10 +696,11 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
             if (modoFechas === 'auto' && fecha_inicial) {
                 // Generar las nuevas fechas
                 const fechasAutomaticas = generarFechasDelAnio(fecha_inicial, periodicidad); // DC-16
+                const activo = cargo?.[0]?.activo ?? 1; // U-37: el del primer elemento, como al editar; sin él nacen activos
 
                 // Insertar las fechas generadas automáticamente
                 for (const c of fechasAutomaticas) {
-                    await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, modificado_por) VALUES (?, ?, ?, ?, ?, ?)', [newReciboId, c.fecha, c.estado, c.comentario, c.activo, usuarioId]);
+                    await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, modificado_por) VALUES (?, ?, ?, ?, ?, ?)', [newReciboId, c.fecha, c.estado, c.comentario, activo, usuarioId]);
                 }
             } else if (cargo && cargo.length > 0) {
                 // Insertar fechas de cargo proporcionadas manualmente
