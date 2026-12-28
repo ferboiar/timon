@@ -6,12 +6,13 @@
 //    conexión, la llamada devuelve el aviso y no escribe nada.
 // 3) Borrado de un recibo completo con cargos pagados: 409 sin permiso de sesión y borrado con
 //    `forzar` (opción de administrador, DC-21).
+// 4) DC-102 (F-90, F-95): qué recibos se copian y qué pasa si uno cambia durante la ejecución.
 //
 // Usa una base propia `conta_hogar_o10_test` (sufijo `_test` comprobado) y las funciones reales de
 // `backend/src/db`. Si el usuario de pruebas no puede crear la base, la prueba falla con el error
 // real: no se omite, porque una omisión no es evidencia.
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import { after, before, beforeEach, describe, test } from 'node:test';
 
 import { abrirBaseConservada } from '../../scripts/basePruebas.mjs';
 
@@ -127,3 +128,110 @@ describe('O-10: borrado de un recibo completo con cargos pagados', () => {
     });
 });
 
+describe('La generación anual y los recibos inactivos (F-90, F-95, DC-102)', () => {
+    const DICIEMBRE = '2026-12-15 12:00:00'; // Fecha fija: el límite es 2027 sea cual sea el día real
+    const [PAGADO, PENDIENTE] = ['cargado', 'pendiente'];
+    const generar = async (simular = 0, conexion = db, ahora = DICIEMBRE) => (await conexion.query('CALL generar_recibos_anio(?, 1, ?)', [simular, ahora]))[0][0];
+    /** Recibo trimestral con cargos `[estado, activo]` en enero, abril, julio y octubre. */
+    const alta = async (cargos, { anio = 2026, replicar = 1 } = {}) => {
+        const [r] = await db.query("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial, replicar) VALUES ('dc102', 'trimestral', 50, 1, 1, 1, ?, ?)", [`${anio}-01-10`, replicar]);
+        for (const [i, [estado, activo]] of cargos.entries()) await db.query("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, ?, ?, '', ?)", [r.insertId, `${anio}-${['01', '04', '07', '10'][i]}-10`, estado, activo]);
+        return r.insertId;
+    };
+    /** Copias en cadena: `['2027 1111']`, con el activo de cada cargo. */
+    const copias = async (id) => {
+        const lista = [];
+        for (let actual = id; ; ) {
+            const [[hijo]] = await db.query('SELECT id, YEAR(fecha_inicial) AS anio FROM recibos WHERE recibo_origen_id = ?', [actual]);
+            if (!hijo) return lista;
+            const [cargos] = await db.query('SELECT activo FROM fechas_cargo WHERE recibo_id = ? ORDER BY fecha', [hijo.id]);
+            lista.push(hijo.anio + ' ' + cargos.map((c) => c.activo).join(''));
+            actual = hijo.id;
+        }
+    };
+
+    beforeEach(async () => {
+        for (const sql of ['DELETE FROM fechas_cargo', 'UPDATE recibos SET recibo_origen_id = NULL', 'DELETE FROM recibos', 'DELETE FROM mantenimiento_logs']) await db.query(sql);
+    });
+
+    test('se copia si tiene algún cargo activo o ninguno, y la copia nace activa', async () => {
+        const casos = [];
+        for (const [nombre, cargos, replicar, esperado] of [
+            ['inactivo entero', [[PAGADO, 0], [PENDIENTE, 0]], 1, []],
+            ['inactivo con todo pagado', [[PAGADO, 0], [PAGADO, 0]], 1, []],
+            ['mixto, último inactivo', [[PAGADO, 1], [PENDIENTE, 0]], 1, ['2027 1111']],
+            ['mixto, último activo', [[PAGADO, 0], [PENDIENTE, 1]], 1, ['2027 1111']],
+            ['activo', [[PAGADO, 1], [PENDIENTE, 1]], 1, ['2027 1111']],
+            ['sin cargos', [], 1, ['2027 1111']],
+            ['activo que no se replica', [[PENDIENTE, 1]], 0, []],
+            ['mixto que no se replica', [[PENDIENTE, 1], [PENDIENTE, 0]], 0, []]
+        ]) casos.push({ nombre, esperado, id: await alta(cargos, { replicar }) });
+        const esperados = casos.filter((c) => c.esperado.length).map((c) => c.id);
+
+        assert.deepEqual((await generar(1)).map((f) => f.origen_id), esperados, 'vista previa');
+        assert.deepEqual((await generar()).map((f) => f.origen_id), esperados);
+        for (const { nombre, esperado, id } of casos) assert.deepEqual(await copias(id), esperado, nombre);
+        assert.equal((await generar()).length, 0, 'una segunda ejecución no crea nada');
+    });
+
+    test('los años que faltan se crean si está activo y no si está inactivo', async () => {
+        const [activo, inactivo] = [await alta([[PAGADO, 1]], { anio: 2024 }), await alta([[PAGADO, 0]], { anio: 2024 })];
+        await generar();
+        assert.deepEqual([await copias(activo), await copias(inactivo)], [['2025 1111', '2026 1111', '2027 1111'], []]);
+    });
+
+    test('si un candidato cambia durante la ejecución, manda lo último confirmado y los demás se copian igual', async () => {
+        const abrir = async () => (await import('mysql2/promise')).default.createConnection({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT), user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.DB_DATABASE });
+        const [tapon, otra, evento] = [await abrir(), await abrir(), await abrir()];
+        /** Espera a que el procedimiento esté parado en un bloqueo. */
+        const parado = async () => {
+            for (let i = 0; i < 200; i++) {
+                const [[{ n }]] = await db.query("SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND ID = ? AND COMMAND = 'Query' AND TIME_MS > 100", [evento.threadId]);
+                if (Number(n)) return true;
+                await new Promise((resolver) => setTimeout(resolver, 50));
+            }
+            return false;
+        };
+
+        try {
+            for (const [nombre, cambios, copiado] of [
+                ['limpiarlo', ['UPDATE recibos SET replicar = 0 WHERE id = ?'], 0],
+                ['desactivarlo', ['UPDATE recibos SET importe = 51 WHERE id = ?', 'UPDATE fechas_cargo SET activo = 0 WHERE recibo_id = ?'], 0],
+                ['desactivar un solo cargo', ['UPDATE fechas_cargo SET activo = 0 WHERE recibo_id = ? ORDER BY id LIMIT 1'], 1],
+                ['borrarlo', ['DELETE FROM fechas_cargo WHERE recibo_id = ?', 'DELETE FROM recibos WHERE id = ?'], 0]
+            ]) for (const momento of ['antes de llegar a él', 'mientras espera su bloqueo']) {
+                const etiqueta = nombre + ', ' + momento;
+                await db.query('UPDATE recibos SET replicar = 0');
+                const [primero, objetivo, resto] = [await alta([[PENDIENTE, 1]]), await alta([[PAGADO, 1], [PENDIENTE, 1]]), await alta([[PENDIENTE, 1]])];
+
+                await tapon.beginTransaction();
+                await tapon.query('SELECT id FROM recibos WHERE id = ? FOR UPDATE', [primero]);
+                const ejecucion = generar(0, evento);
+                assert.ok(await parado(), etiqueta + ': espera al primero, con los candidatos ya elegidos');
+
+                await otra.beginTransaction();
+                await otra.query('SELECT id FROM recibos WHERE id = ? FOR UPDATE', [objetivo]);
+                for (const sql of cambios) await otra.query(sql, [objetivo]);
+                if (momento.startsWith('antes')) {
+                    await otra.commit();
+                    await tapon.commit();
+                } else {
+                    await tapon.commit();
+                    await new Promise((resolver) => setTimeout(resolver, 300));
+                    assert.ok(await parado(), etiqueta);
+                    await otra.commit();
+                }
+                await ejecucion;
+
+                assert.deepEqual([(await copias(primero)).length, (await copias(objetivo)).length, (await copias(resto)).length], [1, copiado, 1], etiqueta);
+                const [[log]] = await db.query('SELECT detalles FROM mantenimiento_logs ORDER BY id DESC LIMIT 1');
+                assert.match(log.detalles, new RegExp(`^${2 + copiado} recibos y \\d+ fechas creados hasta 2027$`), etiqueta);
+            }
+        } finally {
+            for (const c of [tapon, otra, evento]) {
+                await c.rollback().catch(() => {});
+                await c.end().catch(() => {});
+            }
+        }
+    });
+});

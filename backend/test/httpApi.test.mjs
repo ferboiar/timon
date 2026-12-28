@@ -2314,8 +2314,8 @@ test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3
         'ajustes_sistema.clave': 'claves literales fijas en backend/src/db/db_ajustes.mjs:59,81,98,103',
         'ajustes_sistema.valor': 'acotada por PUT /api/ajustes/general (backend/src/routes/ajustes.mjs:34-45 -> setZonaHoraria en backend/src/db/db_ajustes.mjs:67-82) y PUT /api/ajustes/recibos (backend/src/routes/ajustes.mjs:57-71 -> backend/src/db/db_ajustes.mjs:102-104)',
         'ajustes_sistema.descripcion': 'escrita solo en backend/src/db/migrations/0004_procedimiento_recibos_anio.sql:14-15, sin ruta de escritura',
-        'mantenimiento_logs.operacion': 'escrita solo por rutinas SQL en backend/src/db/migrations/0007_objetos_esquema_definer.sql:48-52 y 0011_recibos_anio_bloqueo_origen.sql:200',
-        'mantenimiento_logs.detalles': 'escrita solo por rutinas SQL en backend/src/db/migrations/0007_objetos_esquema_definer.sql:48-52 y 0011_recibos_anio_bloqueo_origen.sql:200',
+        'mantenimiento_logs.operacion': 'escrita solo por rutinas SQL en backend/src/db/migrations/0007_objetos_esquema_definer.sql:48-52 y 0012_recibos_anio_inactivos_e_importe.sql:192',
+        'mantenimiento_logs.detalles': 'escrita solo por rutinas SQL en backend/src/db/migrations/0007_objetos_esquema_definer.sql:48-52 y 0012_recibos_anio_inactivos_e_importe.sql:192',
         'presupuestos.concepto': 'definida en backend/src/db/migrations/0001_baseline.sql:118 sin rutas ni módulo db_utils implementado',
         'banco_http_migraciones.ultima': 'tabla centinela interna del arnés de pruebas (scripts/bancoHttp.mjs:85, scripts/basePruebas.mjs:368)'
     };
@@ -4867,7 +4867,7 @@ describe('F-89: limpiar los cargos sin pagar de un recibo inactivo', () => {
         assert.equal((await generarFechas(s.r)).estado, 200);
     });
 
-    test('replicar solo vuelve a 1 al reactivar con el interruptor un recibo inactivo entero del año en curso o posterior (U-44)', async () => {
+    test('reactivar con el interruptor un recibo inactivo entero decide si se copia: sí en su año o después, no si es anterior (DC-102, U-44)', async () => {
         const VACIO = { id: null, fecha: null, activo: null };
         const ACTIVAR = { ...VACIO, activo: 1 };
         const guardar = (r, cargo, extra) => peticion('POST', '/api/recibos', { token: banco.tokens.admin, cuerpo: { id: r, concepto: 'http_f89', periodicidad: 'trimestral', importe: 50, categoria: 'http_f89_cat', cuenta_id: cta, modoFechas: 'manual', cargo, ...extra } });
@@ -4884,7 +4884,7 @@ describe('F-89: limpiar los cargos sin pagar de un recibo inactivo', () => {
             ['reactivar con true', INACTIVO(a), 0, () => [{ ...VACIO, activo: true, fecha: '1970-01-01' }], a >= anio ? 1 : 0, a >= anio, '11'],
             ['reactivar desde un cargo', INACTIVO(a), 0, (c) => [tal(c[1], { activo: 1 })], a >= anio ? 1 : 0, a >= anio, '11'],
             ['reactivar en automático', INACTIVO(a), 0, () => [{ activo: 1 }], a >= anio ? 1 : 0, a >= anio, '11', AUTO(a)],
-            ['ya se replicaba', INACTIVO(a), 1, () => [ACTIVAR], 1, undefined, '11'],
+            ['reactivar uno que aún se replicaba (F-90)', INACTIVO(a), 1, () => [ACTIVAR], a >= anio ? 1 : 0, a >= anio, '11'],
             // U-44: sin tocar el interruptor no hay reactivación
             ['editar sin tocarlo', INACTIVO(a), 0, () => [VACIO], 0, undefined, '00'],
             ['editar un cargo sin tocarlo', INACTIVO(a), 0, (c) => [VACIO, tal(c[1], { activo: 0, comentario: 'x' })], 0, undefined, '00'],
@@ -4903,6 +4903,14 @@ describe('F-89: limpiar los cargos sin pagar de un recibo inactivo', () => {
             assert.equal(r.estado, 201, JSON.stringify(r));
             assert.deepEqual([(await leerRecibo(s.r)).replicar, r.cuerpo.replica, await activos(s.r)], [despues, replica, act], a + ' ' + nombre);
             assert.equal(lineas.some((l) => l.startsWith(`L recibos - reactivación: recibo ${s.r} de ${a}, `)), replica !== undefined, a + ' ' + nombre);
+        }
+        // Con un recibo posterior no cambia nada ni se avisa: la serie sigue por el otro (DC-102)
+        for (const a of [anio - 1, anio]) for (const replicar of [0, 1]) {
+            const s = await sembrar(INACTIVO(a), { replicar });
+            await sembrar([[`${a + 1}-03-10`, 'pendiente']], { origen: s.r });
+            const { resultado: r, lineas } = await conCapturaDeConsola(() => guardar(s.r, [ACTIVAR]));
+            assert.deepEqual([r.estado, r.cuerpo.replica, (await leerRecibo(s.r)).replicar, await activos(s.r)], [201, undefined, replicar, '11'], `${a} con posterior, replicar ${replicar}`);
+            assert.equal(lineas.some((l) => l.includes('recibos - reactivación')), false);
         }
         // Si el guardado falla, tampoco cambia
         const s = await sembrar(INACTIVO(anio), { replicar: 0 });

@@ -1311,14 +1311,14 @@ describe('Procedimiento generar_recibos_anio (DC-17, DC-24, DC-25)', () => {
         assert.equal((await llamar(0, 1, '2026-12-01 10:00:00')).length, 1);
     });
 
-    test('desde el 1 de diciembre crea el año siguiente: importe del último pago, día del último pago, estado y activo', async () => {
+    test('desde el 1 de diciembre crea el año siguiente: importe y día del último pago, y estado; ni los inactivos ni replicar = 0 se copian', async () => {
         const a = await trimestral();
         const b = await alta('B mensual inactivo', 'mensual', '2026-10-05', [['2026-10-05', 'pendiente', null], ['2026-11-05', 'pendiente', null], ['2026-12-05', 'pendiente', null]], { activo: 0 });
         const c = await alta('C anual', 'anual', '2026-03-15', [['2026-03-15', 'pendiente', null]]);
         const d = await alta('D sin replicar', 'anual', '2026-03-15', [['2026-03-15', 'pendiente', null]], { replicar: 0 });
         const f = await alta('E fin de mes', 'mensual', '2026-01-31', [['2026-01-31', 'pendiente', null]]);
 
-        assert.equal((await llamar(0, 0, DICIEMBRE)).length, 4);
+        assert.equal((await llamar(0, 0, DICIEMBRE)).length, 3);
 
         const a2 = await sucesor(a);
         assert.equal(a2.importe, '37.50');
@@ -1327,11 +1327,9 @@ describe('Procedimiento generar_recibos_anio (DC-17, DC-24, DC-25)', () => {
         const [[pendientes]] = await db.query("SELECT COUNT(*) AS n FROM fechas_cargo WHERE recibo_id = ? AND estado = 'pendiente' AND importe IS NULL", [a2.id]);
         assert.equal(Number(pendientes.n), 4);
 
-        const b2 = await sucesor(b);
-        assert.equal(b2.fecha_inicial, '2027-01-05');
-        assert.equal((await fechasDe(b2.id)).length, 12);
-        const [[activos]] = await db.query('SELECT COUNT(*) AS n FROM fechas_cargo WHERE recibo_id = ? AND activo = 1', [b2.id]);
-        assert.equal(Number(activos.n), 0);
+        assert.equal(await sucesor(b), undefined, 'DC-102');
+        const [[activos]] = await db.query('SELECT COUNT(*) AS n FROM fechas_cargo WHERE recibo_id = ? AND activo = 1', [a2.id]);
+        assert.equal(Number(activos.n), 4);
 
         assert.deepEqual(await fechasDe((await sucesor(c)).id), ['2027-03-15']);
         assert.equal(await sucesor(d), undefined);

@@ -41,6 +41,7 @@ const dbName = base + '_f49_test';
 if (!/_test$/.test(dbName)) throw new Error(`La base de pruebas debe terminar en _test: ${dbName}`);
 
 const MIGRACION_0011 = '0011_recibos_anio_bloqueo_origen.sql';
+const MIGRACION_0012 = '0012_recibos_anio_inactivos_e_importe.sql';
 
 const conexion = {
     host: process.env.TEST_DB_HOST ?? 'mariadb-test',
@@ -89,6 +90,9 @@ const espera = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
 /** Definición de `generar_recibos_anio` antes de la 0011, tras aplicarla y tras aplicarla dos veces. */
 const definiciones0011 = {};
 
+/** Lo mismo para la 0012, con las filas y la vista previa de unos recibos `zz-` antes y después. */
+const transicion0012 = {};
+
 /** Definición y DEFINER de `generar_recibos_anio` en la base de la prueba (F-63). */
 async function definicionDelProcedimiento() {
     const [[fila]] = await db.query(
@@ -110,6 +114,29 @@ async function contarObjetos() {
     );
 
     return { rutinas: Number(fila.rutinas), eventos: Number(fila.eventos) };
+}
+
+/** Aplica dos veces la 0012 sobre el esquema de la 0011, con un recibo activo y otro inactivo, y anota qué cambia. */
+async function ensayar0012() {
+    const [activo, inactivo] = [await insertarRecibo({ concepto: 'zz-activo', propietarioId: 2, anio: 2026 }), await insertarRecibo({ concepto: 'zz-inactivo', propietarioId: 2, anio: 2026 })];
+    await db.query('UPDATE fechas_cargo SET activo = 0 WHERE recibo_id = ?', [inactivo]);
+    Object.assign(transicion0012, { activo, inactivo });
+
+    const foto = async () => JSON.stringify([(await db.query('SELECT * FROM recibos ORDER BY id'))[0], (await db.query('SELECT * FROM fechas_cargo ORDER BY id'))[0], await contarObjetos()]);
+    const anotar = async (paso) => {
+        const [[previa]] = await db.query("CALL generar_recibos_anio(1, 1, '2026-12-15 12:00:00')");
+        transicion0012[paso] = { ...(await definicionDelProcedimiento()), filas: await foto(), columnas: Object.keys(previa[0]), origenes: previa.map((f) => f.origen_id) };
+    };
+    const sql = await readFile(new URL(`../src/db/migrations/${MIGRACION_0012}`, import.meta.url), 'utf8');
+
+    await anotar('antes');
+    await ejecutarMigracion(db, sql);
+    await anotar('primera');
+    await ejecutarMigracion(db, sql);
+    await anotar('segunda');
+
+    await db.query('DELETE FROM fechas_cargo WHERE recibo_id IN (?, ?)', [activo, inactivo]);
+    await db.query('DELETE FROM recibos WHERE id IN (?, ?)', [activo, inactivo]);
 }
 
 async function crearBase(nombre) {
@@ -152,8 +179,8 @@ before(async () => {
 
     db = await mysql.createConnection({ ...conexion, database: dbName });
 
-    // Esquema anterior a la 0011: se aplica todo lo demás y después se ensaya la transición (F-63).
-    const migraciones = (await readdir(new URL('../src/db/migrations/', import.meta.url))).filter((f) => f.endsWith('.sql') && f !== MIGRACION_0011).sort();
+    // Esquema anterior a la 0011: se aplica lo anterior y después se ensayan, en orden, su transición (F-63) y la de la 0012.
+    const migraciones = (await readdir(new URL('../src/db/migrations/', import.meta.url))).filter((f) => f.endsWith('.sql') && f < MIGRACION_0011).sort();
     for (const fichero of migraciones) {
         await ejecutarMigracion(db, await readFile(new URL(`../src/db/migrations/${fichero}`, import.meta.url), 'utf8'));
     }
@@ -173,6 +200,8 @@ before(async () => {
     );
     await db.query("INSERT INTO cuentas (id, nombre, tipo, iban, propietario_id) VALUES (1, 'f49 cuenta', 'corriente', NULL, 2)");
     await db.query("INSERT INTO categorias (id, nombre, descripcion, propietario_id) VALUES (1, 'f49-general', NULL, 2)");
+
+    await ensayar0012();
 
     Object.assign(process.env, {
         DB_HOST: conexion.host,
@@ -525,6 +554,22 @@ describe('Migración 0011: el recibo anual lee su origen con bloqueo compartido 
     });
 });
 
+describe('Migración 0012: la generación anual no copia los inactivos (F-90, DC-102)', () => {
+    test('cambia qué recibos se copian, sin tocar filas, objetos ni columnas del resultado', () => {
+        const { activo, inactivo, antes, primera } = transicion0012;
+
+        assert.deepEqual([antes.origenes, primera.origenes], [[activo, inactivo], [activo]]);
+        assert.notEqual(primera.definicion, antes.definicion);
+        assert.deepEqual([primera.filas, primera.columnas], [antes.filas, antes.columnas]);
+        assert.match(primera.definicion, /LOCK IN SHARE MODE/, 'conserva el bloqueo del origen (F-63)');
+    });
+
+    test('es repetible y queda a nombre de la cuenta que la aplica (DC-60)', () => {
+        assert.deepEqual(transicion0012.segunda, transicion0012.primera);
+        assert.equal(transicion0012.primera.definer, definiciones0011.usuario);
+    });
+});
+
 // F-61 (DC-75): la cascada anual de `es_privado` frente al recibo que crea el procedimiento
 // `generar_recibos_anio`. Se reproduce con dos conexiones reales sobre esta base `*_test`, en el
 // aislamiento por defecto del servidor y en READ COMMITTED, que es el que puede tener producción:
@@ -715,7 +760,7 @@ describe('Carrera con el recibo del año siguiente (F-61)', () => {
                 await c1.execute('SELECT id FROM recibos WHERE id = ? FOR UPDATE', [padre]);
                 await c1.execute('UPDATE recibos SET es_privado = 1 WHERE id = ?', [padre]);
 
-                // El procedimiento real, con la lectura LOCK IN SHARE MODE de la migración 0011.
+                // El procedimiento real, con la lectura LOCK IN SHARE MODE de las migraciones 0011 y 0012.
                 const llamada = c2.query('CALL generar_recibos_anio(0, 1, ?)', [AHORA]);
                 const estado = await Promise.race([llamada.then(() => 'hecho', (error) => 'error: ' + (error.code || error.message)), espera(1000).then(() => 'pendiente')]);
 

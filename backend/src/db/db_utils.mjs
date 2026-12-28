@@ -482,8 +482,8 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                     return importeDelCargo(nuevo.estado, guardado, nuevo, importe);
                 };
 
-                // DC-101: antes de escribir, ¿está inactivo entero y dejó de replicarse?
-                const [[previo]] = await connection.execute('SELECT r.replicar, MAX(fc.activo) AS activo FROM recibos r JOIN fechas_cargo fc ON fc.recibo_id = r.id WHERE r.id = ? GROUP BY r.id', [id]);
+                // DC-102: antes de escribir, ¿está inactivo entero y es el último de su serie?
+                const [[previo]] = await connection.execute('SELECT EXISTS (SELECT 1 FROM recibos s WHERE s.recibo_origen_id = r.id) AS con_posterior, MAX(fc.activo) AS activo FROM recibos r JOIN fechas_cargo fc ON fc.recibo_id = r.id WHERE r.id = ? GROUP BY r.id', [id]);
 
                 let cambiaPrivacidad = false;
                 if (valorPrivado !== null) {
@@ -657,10 +657,10 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                 if (activoDelRecibo !== undefined && activoDelRecibo !== null) {
                     await connection.execute('UPDATE fechas_cargo SET activo = ?, modificado_por = ? WHERE recibo_id = ?', [activoDelRecibo, usuarioId, id]);
 
-                    // DC-101: reactivar un recibo inactivo entero le devuelve la copia anual, salvo que sea de un año anterior: nacerían cargos atrasados
-                    if (activoDelRecibo && previo?.activo === 0 && previo.replicar === 0) {
+                    // DC-102: un recibo inactivo entero no se copiaba. Al reactivarlo vuelve a copiarse, salvo que sea de un año anterior: nacerían cargos atrasados
+                    if (activoDelRecibo && previo?.activo === 0 && !previo.con_posterior) {
                         resultadoFechas.replica = anioRecibo >= Number(mesActual.slice(0, 4));
-                        if (resultadoFechas.replica) await connection.execute('UPDATE recibos SET replicar = 1 WHERE id = ?', [id]);
+                        await connection.execute('UPDATE recibos SET replicar = ? WHERE id = ?', [resultadoFechas.replica ? 1 : 0, id]);
                         console.log(`recibos - reactivación: recibo ${id} de ${anioRecibo}, ${resultadoFechas.replica ? 'vuelve a replicarse' : 'sigue sin replicarse'}`);
                     }
                 }
