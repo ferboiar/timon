@@ -10,7 +10,7 @@ import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
 import { formatearImporte } from '@/utils/importeFormato';
 import { anioDe, avisoPagados, avisoRechazados, motivoNoBorrable, porAnios, preguntaBorrado, preguntaLimpieza, resumenLimpieza, resumenMultiple, situacionDelRecibo } from './borradoRecibos';
-import { cargoVisible, conActivoDelInterruptor } from './visibilidadRecibos';
+import { cargoVisible, conActivoDelInterruptor, hayOcultos, recibosConInactivos } from './visibilidadRecibos';
 import { FilterMatchMode } from '@primevue/core/api';
 import { useToast } from 'primevue/usetoast';
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue';
@@ -1082,21 +1082,8 @@ const showSelector = (periodicity) => {
     showSelectionColumn.value[periodicity] = !showSelectionColumn.value[periodicity];
 };
 
-const inactiveBillsCount = (periodicity) => {
-    if (periodicity === 'anual') {
-        return annualBills.value.filter((bill) => !bill.activo).length;
-    } else if (periodicity === 'trimestral') {
-        // Dividido entre 4 porque los trimestrales tienen 4 fechas de cargo, equivalentes a 4 recibos
-        return Math.floor(quarterlyBills.value.filter((bill) => !bill.activo).length / 4);
-    } else if (periodicity === 'bimestral') {
-        // Dividido entre 6 porque los bimestrales tienen 6 fechas de cargo, equivalentes a 6 recibos
-        return Math.floor(bimonthlyBills.value.filter((bill) => !bill.activo).length / 6);
-    } else if (periodicity === 'mensual') {
-        // Un recibo mensual tiene varias fechas: cada recibo se cuenta una sola vez
-        return new Set(monthlyBills.value.filter((bill) => !bill.activo).map((bill) => bill.id)).size;
-    }
-    return 0;
-};
+// U-45: todos los cargos cargados en las cuatro tarjetas (año elegido y atrasados)
+const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quarterlyBills.value, ...bimonthlyBills.value, ...monthlyBills.value]));
 </script>
 
 <template>
@@ -1118,7 +1105,7 @@ const inactiveBillsCount = (periodicity) => {
                     />
                     <Button label="Actualizar" icon="pi pi-refresh" severity="secondary" class="mr-2" @click="updateBills('all')" />
                     <Button :label="isExpanded ? 'Contraer todo' : 'Expandir todo'" :icon="isExpanded ? 'pi pi-chevron-right' : 'pi pi-chevron-down'" severity="secondary" class="mr-2" @click="toggleExpandCollapseAll" />
-                    <Button :label="showInactive ? 'Ocultar inactivos' : 'Mostrar inactivos'" :icon="showInactive ? 'pi pi-eye-slash' : 'pi pi-eye'" severity="secondary" class="mr-2" @click="toggleShowInactive" :disabled="!inactiveBills.length" />
+                    <Button :label="showInactive ? 'Ocultar inactivos' : 'Mostrar inactivos'" :icon="showInactive ? 'pi pi-eye-slash' : 'pi pi-eye'" severity="secondary" class="mr-2" @click="toggleShowInactive" :disabled="sinNadaOculto" />
                 </template>
                 <template #center>
                     <div class="flex items-center justify-center gap-4">
@@ -1142,7 +1129,7 @@ const inactiveBillsCount = (periodicity) => {
                     <div class="flex items-center justify-between mb-0">
                         <div class="font-semibold text-xl mb-4 flex items-center relative">
                             <span>Anuales</span>
-                            <OverlayBadge v-if="inactiveBillsCount('anual') > 0" :value="inactiveBillsCount('anual')" class="absolute -top-2 ml-2" v-tooltip="'Recibos desactivados'"></OverlayBadge>
+                            <OverlayBadge v-if="recibosConInactivos(annualBills) > 0" :value="recibosConInactivos(annualBills)" class="absolute -top-2 ml-2" v-tooltip="'Recibos con cargos inactivos'"></OverlayBadge>
                         </div>
                         <div class="flex flex-wrap gap-2 items-center justify-between">
                             <IconField>
@@ -1242,7 +1229,7 @@ const inactiveBillsCount = (periodicity) => {
                     <div class="flex items-center justify-between mb-0">
                         <div class="font-semibold text-xl mb-4 flex items-center relative">
                             <span>Trimestrales</span>
-                            <OverlayBadge v-if="inactiveBillsCount('trimestral') > 0" :value="inactiveBillsCount('trimestral')" class="absolute -top-2 ml-2" v-tooltip="'Recibos desactivados'"></OverlayBadge>
+                            <OverlayBadge v-if="recibosConInactivos(quarterlyBills) > 0" :value="recibosConInactivos(quarterlyBills)" class="absolute -top-2 ml-2" v-tooltip="'Recibos con cargos inactivos'"></OverlayBadge>
                         </div>
                         <div class="flex flex-wrap gap-2 items-center justify-between">
                             <IconField>
@@ -1389,7 +1376,7 @@ const inactiveBillsCount = (periodicity) => {
                     <div class="flex items-center justify-between mb-0">
                         <div class="font-semibold text-xl mb-4 flex items-center relative">
                             <span>Bimestrales</span>
-                            <OverlayBadge v-if="inactiveBillsCount('bimestral') > 0" :value="inactiveBillsCount('bimestral')" class="absolute -top-2 ml-2" v-tooltip="'Recibos desactivados'"></OverlayBadge>
+                            <OverlayBadge v-if="recibosConInactivos(bimonthlyBills) > 0" :value="recibosConInactivos(bimonthlyBills)" class="absolute -top-2 ml-2" v-tooltip="'Recibos con cargos inactivos'"></OverlayBadge>
                         </div>
                         <div class="flex flex-wrap gap-2 items-center justify-between">
                             <IconField>
@@ -1536,7 +1523,7 @@ const inactiveBillsCount = (periodicity) => {
                     <div class="flex items-center justify-between mb-0">
                         <div class="font-semibold text-xl mb-4 flex items-center relative">
                             <span>Mensuales</span>
-                            <OverlayBadge v-if="inactiveBillsCount('mensual') > 0" :value="inactiveBillsCount('mensual')" class="absolute -top-2 ml-2" v-tooltip="'Recibos desactivados'"></OverlayBadge>
+                            <OverlayBadge v-if="recibosConInactivos(monthlyBills) > 0" :value="recibosConInactivos(monthlyBills)" class="absolute -top-2 ml-2" v-tooltip="'Recibos con cargos inactivos'"></OverlayBadge>
                         </div>
                         <div class="flex flex-wrap gap-2 items-center justify-between">
                             <IconField>

@@ -13,3 +13,13 @@ export function cargoVisible({ activo, estado }, mostrarInactivos = false) {
 export function conActivoDelInterruptor(cargos) {
     return cargos.map((c) => (c.id ? c : { ...c, activo: cargos[0].activo }));
 }
+
+/** Recibos distintos con algún cargo inactivo, aunque esté pagado o el recibo tenga otros activos (U-43). */
+export function recibosConInactivos(cargos) {
+    return new Set(cargos.filter((c) => !c.activo).map((c) => c.id)).size;
+}
+
+/** Si «Mostrar inactivos» enseñaría algo más (U-45). Un inactivo pagado ya se ve. */
+export function hayOcultos(cargos) {
+    return cargos.some((c) => !cargoVisible(c));
+}

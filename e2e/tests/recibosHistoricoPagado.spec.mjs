@@ -2,7 +2,8 @@
  * Recibos y Calendario: lo pagado se ve aunque el cargo esté inactivo (U-40, DC-99), y lo que deja de verse
  * deja de estar seleccionado (U-42). Editar un recibo conserva qué cargos están activos, también los ocultos (U-44).
  * Un cargo pagado solo se cambia durante su mes, salvo con el interruptor de DC-21 (F-91, DC-100).
- * El interruptor vale para todos los cargos nuevos (U-37).
+ * El interruptor vale para todos los cargos nuevos (U-37), el número de cada tarjeta cuenta recibos (U-43) y
+ * «Mostrar inactivos» se deshabilita si no hay nada oculto (U-45).
  * =========================================================================================================
  *
  * Deducciones:
@@ -306,6 +307,61 @@ test('Una fecha añadida al pasar un anual inactivo a trimestral nace inactiva (
     await page.keyboard.press('Tab');
     await guardar(page);
     expect(await enBase(page, anual)).toEqual(['02', '05'].map((mes) => [`${ANIO}-${mes}-10`, 'pendiente', 0]));
+});
+
+const conInactivosAjenos = async (page) => (await listadoApi(page, api, '/api/recibos')).some((r) => r.activo === 0);
+const AJENOS = 'la base ya tiene recibos inactivos: cambiarían el número y el botón';
+/** Número de cada tarjeta: Anuales, Trimestrales, Bimestrales y Mensuales; 0 si no aparece. */
+async function numeros(page) {
+    const lista = [];
+
+    for (const titulo of ['Anuales', 'Trimestrales', 'Bimestrales', 'Mensuales']) {
+        const insignia = tarjeta(page, titulo).locator('.p-badge').first();
+        lista.push((await insignia.count()) ? Number(await insignia.innerText()) : 0);
+    }
+
+    return lista;
+}
+
+test('El número de cada tarjeta cuenta recibos con algún cargo inactivo, no cargos (U-43)', async ({ paginaSesion: page }) => {
+    test.skip(await conInactivosAjenos(page), AJENOS);
+    const [mar, jun] = [`${ANIO}-03-10`, `${ANIO}-06-10`];
+    for (const [periodicidad, cargos] of [
+        ['anual', [[mar], [jun]]],
+        ['trimestral', [[mar], [jun]]],
+        ['trimestral', [[mar], [jun, 1]]],
+        ['trimestral', [[mar, 1]]],
+        ['bimestral', [[`${ANTES}-02-10`]]],
+        ['mensual', [[mar], [jun]]]
+    ]) {
+        await crear(
+            page,
+            periodicidad,
+            cargos.map(([fecha, activo]) => [fecha, 'pendiente', activo])
+        );
+    }
+    await recargarRecibos(page);
+    await expect.poll(() => numeros(page)).toEqual([1, 2, 1, 1]);
+    await tarjeta(page, 'Trimestrales').locator('.p-badge').first().hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Recibos con cargos inactivos');
+});
+
+test('«Mostrar inactivos» solo se habilita si hay algo oculto en el año elegido (U-45)', async ({ paginaSesion: page }) => {
+    test.skip(await conInactivosAjenos(page), AJENOS);
+    const boton = page.getByRole('button', { name: 'Mostrar inactivos' });
+    await expect(boton).toBeDisabled();
+
+    // El pagado cuenta en el número, pero ya se ve; el del año siguiente no lo carga ninguna tarjeta
+    await crear(page, 'anual', [[`${ANIO}-02-10`, 'cargado']]);
+    await crear(page, 'anual', [[`${ANIO + 1}-02-10`, 'pendiente']]);
+    await recargarRecibos(page);
+    await expect.poll(() => numeros(page)).toEqual([1, 0, 0, 0]);
+    await expect(boton).toBeDisabled();
+
+    await page.locator('button:has(.pi-caret-right)').first().click();
+    await expect(boton).toBeEnabled();
+    await page.locator('button:has(.pi-caret-left)').first().click();
+    await expect(boton).toBeDisabled();
 });
 
 test('Editar un recibo inactivo con pagados conserva los cargos que no se ven, y al reactivarlo vuelven todos (U-40)', async ({ paginaSesion: page }) => {
