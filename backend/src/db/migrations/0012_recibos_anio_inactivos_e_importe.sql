@@ -1,4 +1,4 @@
--- Migración 0012: la generación anual no copia los recibos inactivos (F-90, F-95, DC-102)
+-- Migración 0012: la generación anual no copia los recibos inactivos ni hereda un pago de 0 € (F-90, F-88, F-95, DC-102, DC-103)
 --
 -- Redefine `generar_recibos_anio` (`CREATE OR REPLACE`, repetible) a partir de la 0011:
 --   1. Un recibo con todos sus cargos inactivos deja de ser candidato. Con algún cargo activo se copia, y la copia nace
@@ -7,6 +7,8 @@
 --      limpiaba o se desactivaba tras elegir los candidatos se copiaba igualmente.
 --   3. Borrar un candidato durante la ejecución ya no deja sin copiar los siguientes: el SELECT ... INTO sin filas ponía a
 --      1 la variable que termina el bucle (F-95).
+--   4. El importe es el del último cargo pagado mayor que 0; si no hay ninguno, el del recibo (F-88, DC-103). Antes, un
+--      último pago de 0 € creaba el recibo siguiente a 0 €.
 --
 -- La lectura con `LOCK IN SHARE MODE` de la 0011 (F-63) pasa al principio de la serie. Los años siguientes salen de
 -- recibos creados en la misma transacción, que nadie más puede cambiar.
@@ -150,9 +152,10 @@ proc: BEGIN
             INSERT INTO `tmp_gra_resultado` (`origen_id`, `nuevo_id`, `concepto`, `anio_nuevo`, `fechas`, `primera`, `ultima`, `aviso`)
             SELECT `id`, NULL, `concepto`, v_anio_nuevo, v_n, v_primera, v_ultima, v_aviso FROM `recibos` WHERE `id` = v_id;
           ELSE
-            -- Importe del ultimo cargo pagado (o el del recibo si no hay ninguno)
+            -- Importe del ultimo cargo pagado mayor que 0 (o el del recibo si no hay ninguno) (DC-103)
             SET v_importe = (SELECT COALESCE(fc.`importe`, r.`importe`) FROM `fechas_cargo` fc JOIN `recibos` r ON r.`id` = fc.`recibo_id`
-                             WHERE fc.`recibo_id` = v_actual AND fc.`estado` = 'cargado' ORDER BY fc.`fecha` DESC, fc.`id` DESC LIMIT 1);
+                             WHERE fc.`recibo_id` = v_actual AND fc.`estado` = 'cargado' AND COALESCE(fc.`importe`, r.`importe`) > 0
+                             ORDER BY fc.`fecha` DESC, fc.`id` DESC LIMIT 1);
             SET v_importe = COALESCE(v_importe, (SELECT `importe` FROM `recibos` WHERE `id` = v_actual));
 
             INSERT INTO `recibos` (`concepto`, `importe`, `periodicidad`, `categoria_id`, `cuenta_id`, `propietario_id`, `es_privado`, `fecha_inicial`, `recibo_origen_id`, `replicar`)

@@ -2314,8 +2314,8 @@ test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3
         'ajustes_sistema.clave': 'claves literales fijas en backend/src/db/db_ajustes.mjs:59,81,98,103',
         'ajustes_sistema.valor': 'acotada por PUT /api/ajustes/general (backend/src/routes/ajustes.mjs:34-45 -> setZonaHoraria en backend/src/db/db_ajustes.mjs:67-82) y PUT /api/ajustes/recibos (backend/src/routes/ajustes.mjs:57-71 -> backend/src/db/db_ajustes.mjs:102-104)',
         'ajustes_sistema.descripcion': 'escrita solo en backend/src/db/migrations/0004_procedimiento_recibos_anio.sql:14-15, sin ruta de escritura',
-        'mantenimiento_logs.operacion': 'escrita solo por rutinas SQL en backend/src/db/migrations/0007_objetos_esquema_definer.sql:48-52 y 0012_recibos_anio_inactivos_e_importe.sql:192',
-        'mantenimiento_logs.detalles': 'escrita solo por rutinas SQL en backend/src/db/migrations/0007_objetos_esquema_definer.sql:48-52 y 0012_recibos_anio_inactivos_e_importe.sql:192',
+        'mantenimiento_logs.operacion': 'escrita solo por rutinas SQL en backend/src/db/migrations/0007_objetos_esquema_definer.sql:48-52 y 0012_recibos_anio_inactivos_e_importe.sql:195',
+        'mantenimiento_logs.detalles': 'escrita solo por rutinas SQL en backend/src/db/migrations/0007_objetos_esquema_definer.sql:48-52 y 0012_recibos_anio_inactivos_e_importe.sql:195',
         'presupuestos.concepto': 'definida en backend/src/db/migrations/0001_baseline.sql:118 sin rutas ni módulo db_utils implementado',
         'banco_http_migraciones.ultima': 'tabla centinela interna del arnés de pruebas (scripts/bancoHttp.mjs:85, scripts/basePruebas.mjs:368)'
     };

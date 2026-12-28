@@ -1336,6 +1336,31 @@ describe('Procedimiento generar_recibos_anio (DC-17, DC-24, DC-25)', () => {
         assert.deepEqual(await fechasDe((await sucesor(f)).id), ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30', '2027-05-31', '2027-06-30', '2027-07-31', '2027-08-31', '2027-09-30', '2027-10-31', '2027-11-30', '2027-12-31']);
     });
 
+    test('el importe es el del último pago mayor que 0 o, si no hay ninguno, el del recibo (F-88, DC-103)', async () => {
+        const [C, P, R] = ['cargado', 'pendiente', 'rechazado'];
+        const casos = [];
+        // El recibo vale 35; cada cargo es [estado, importe]
+        for (const [nombre, cargos, esperado] of [
+            ['último pago a 0', [[C, 40], [C, 45], [C, 50], [C, 0]], '50.00'],
+            ['varios seguidos a 0', [[C, 40], [C, 0], [C, 0]], '40.00'],
+            ['todos los pagos a 0', [[C, 0], [C, 0]], '35.00'],
+            ['ninguno pagado', [[P, null], [P, 60]], '35.00'],
+            ['un céntimo sí cuenta', [[C, 40], [C, 0.01]], '0.01'],
+            ['pago sin importe propio', [[C, 40], [C, null]], '35.00'],
+            ['rechazado después de pagar', [[C, 45], [R, 60]], '45.00'],
+            ['solo rechazados', [[R, 60]], '35.00'],
+            ['el precio sube', [[C, 40], [C, 45], [C, 50], [C, 55]], '55.00'],
+            ['pendiente después de un pago a 0', [[C, 40], [C, 0], [P, 70]], '40.00']
+        ]) casos.push([nombre, esperado, await alta(nombre.slice(0, 30), 'trimestral', '2026-01-10', cargos.map(([estado, importe], i) => [`2026-${['01', '04', '07', '10'][i]}-10`, estado, importe]))]);
+
+        await llamar(0, 0, DICIEMBRE);
+        for (const [nombre, esperado, id] of casos) assert.equal((await sucesor(id)).importe, esperado, nombre);
+        // El día sigue saliendo del último pago, aunque sea de 0 (DC-24)
+        const dia = await alta('día del pago a 0', 'trimestral', '2026-01-10', [['2026-01-10', C, 40], ['2026-04-25', C, 0]]);
+        await llamar(0, 0, DICIEMBRE);
+        assert.deepEqual([(await sucesor(dia)).importe, (await sucesor(dia)).fecha_inicial], ['40.00', '2027-01-25']);
+    });
+
     test('un servicio contratado antes mantiene su cadencia: el gas del 13 de agosto da febrero, mayo, agosto y noviembre', async () => {
         const g = await alta('G gas', 'trimestral', '2025-08-13', [['2025-08-13', 'pendiente', null], ['2025-11-13', 'pendiente', null]]);
         assert.equal((await llamar(0, 0, '2025-12-01 02:00:00')).length, 1);
