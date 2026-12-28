@@ -10,7 +10,7 @@ import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
 import { formatearImporte } from '@/utils/importeFormato';
 import { anioDe, avisoPagados, avisoRechazados, motivoNoBorrable, porAnios, preguntaBorrado, preguntaLimpieza, resumenLimpieza, resumenMultiple, situacionDelRecibo } from './borradoRecibos';
-import { cargoVisible } from './visibilidadRecibos';
+import { cargoVisible, conActivoDelInterruptor } from './visibilidadRecibos';
 import { FilterMatchMode } from '@primevue/core/api';
 import { useToast } from 'primevue/usetoast';
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue';
@@ -660,12 +660,13 @@ async function guardarRecibo() {
                     console.log('guardarRecibo() - Enviando solo la fecha individual completa:', billToSave.cargo[0]);
                 }
             }
-            // En modo automático para nuevo recibo, enviamos array vacío para que el backend genere las fechas
+            // Alta automática: el servidor genera las fechas; solo viaja el interruptor, en un elemento sin fecha (U-37)
             else if (modoFechas.value === 'auto' && !bill.value.id) {
-                billToSave.cargo = [];
-                console.log('guardarRecibo() - Nuevo recibo en modo automático, enviando cargo vacío');
+                billToSave.cargo = [{ id: null, fecha: null, activo: bill.value.cargo[0].activo }];
+                console.log('guardarRecibo() - Nuevo recibo en modo automático, enviando solo el activo');
+            } else {
+                billToSave.cargo = conActivoDelInterruptor(billToSave.cargo);
             }
-            // Para todos los demás casos, usamos el objeto completo sin modificaciones
 
             // U-44: al editar, el servidor aplica a todos los cargos, también a los que no se ven, el `activo` del primer
             // elemento. Si no se ha tocado el interruptor, va delante uno vacío sin `activo` y cada cargo conserva el suyo

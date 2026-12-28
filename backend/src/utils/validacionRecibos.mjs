@@ -10,7 +10,7 @@
  * - Fechas con `esFechaCalendarioISO`.
  *
  * Solo se valida lo que la operación usa. En automático los cargos los genera el servidor: de `cargo` solo cuenta el
- * `activo` del primero, y solo al editar. En un alta no se usa `cargo[].id`. Un cargo sin fecha ni `id` no se guarda.
+ * `activo` del primero. En un alta no se usa `cargo[].id`. Un cargo sin fecha ni `id` no se guarda.
  * Periodicidad, categoría y estado se contrastan con la base en `pushRecibo`.
  */
 import { ErrorDeNegocio } from './errorDeNegocio.mjs';
@@ -132,7 +132,7 @@ export function validarRecibo({ id, concepto, periodicidad, importe, categoria, 
         throw new ErrorDeNegocio('El campo modoFechas debe ser auto o manual.', 400);
     }
     if (modoFechas === 'auto') {
-        if (id) validarActivo(cargo?.[0]?.activo);
+        validarActivo(cargo?.[0]?.activo);
     } else if (cargo) {
         validarCargos(cargo, Boolean(id));
     } else if (id) {

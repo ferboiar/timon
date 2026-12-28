@@ -2,6 +2,7 @@
  * Recibos y Calendario: lo pagado se ve aunque el cargo esté inactivo (U-40, DC-99), y lo que deja de verse
  * deja de estar seleccionado (U-42). Editar un recibo conserva qué cargos están activos, también los ocultos (U-44).
  * Un cargo pagado solo se cambia durante su mes, salvo con el interruptor de DC-21 (F-91, DC-100).
+ * El interruptor vale para todos los cargos nuevos (U-37).
  * =========================================================================================================
  *
  * Deducciones:
@@ -253,32 +254,58 @@ test('Editar un anual con cargos activos e inactivos no cambia cuáles lo están
     expect(await enBase(page, anual)).toEqual(cargos);
 });
 
-test('Un alta sin tocar el interruptor crea todos los cargos activos, a mano y en automático (U-44)', async ({ paginaSesion: page }) => {
-    for (const modo of ['manual', 'auto']) {
-        const concepto = await nombre('e2e_trimestral', LIMITES.recibos);
-        registro.recibo(concepto);
-        await page.getByRole('button', { name: 'Nuevo' }).click();
-        const dialogo = dialogoRecibo(page);
-        await dialogo.locator('#periodicidad').click();
-        await page.getByRole('option', { name: 'Trimestral' }).click();
-        await dialogo.locator('#cuenta').click();
-        await page.getByRole('option').first().click();
-        await dialogo.locator('#categoria').click();
-        await page.getByRole('option').first().click();
-        await dialogo.locator('#importe').fill('10');
-        if (modo === 'auto') await dialogo.locator('#modo-auto').click();
-        for (const [campo, fecha] of modo === 'auto' ? [['#fecha_inicial', `10/06/${ANIO}`]] : ['', 2, 3].map((n, i) => [`#fecha${n}`, `10/0${6 + i}/${ANIO}`])) {
-            await dialogo.locator(`${campo} input`).fill(fecha);
-            await page.keyboard.press('Tab');
-        }
-        // El concepto, al final: recibe el foco al abrir el diálogo
-        await dialogo.locator('#concepto').fill(concepto);
-        await expect(dialogo.getByText('Recibo activo', { exact: true })).toBeVisible();
-        await guardar(page);
-
-        const meses = modo === 'auto' ? ['06', '09', '12'] : ['06', '07', '08'];
-        expect(await enBase(page, concepto)).toEqual(meses.map((mes) => [`${ANIO}-${mes}-10`, 'pendiente', 1]));
+/** Alta por pantalla de un trimestral: `modo` es 'auto', 'manual' o 'sin primera' (la primera fecha vacía). */
+async function altaTrimestral(page, modo, activo) {
+    const concepto = await nombre('e2e_trimestral', LIMITES.recibos);
+    registro.recibo(concepto);
+    await page.getByRole('button', { name: 'Nuevo' }).click();
+    const dialogo = dialogoRecibo(page);
+    await dialogo.locator('#periodicidad').click();
+    await page.getByRole('option', { name: 'Trimestral' }).click();
+    await dialogo.locator('#cuenta').click();
+    await page.getByRole('option').first().click();
+    await dialogo.locator('#categoria').click();
+    await page.getByRole('option').first().click();
+    await dialogo.locator('#importe').fill('10');
+    if (modo === 'auto') await dialogo.locator('#modo-auto').click();
+    const manuales = [
+        ['#fecha', '06'],
+        ['#fecha2', '07'],
+        ['#fecha3', '08']
+    ];
+    const fechas = modo === 'auto' ? [['#fecha_inicial', '06']] : manuales.slice(modo === 'manual' ? 0 : 1);
+    for (const [campo, mes] of fechas) {
+        await dialogo.locator(`${campo} input`).fill(`10/${mes}/${ANIO}`);
+        await page.keyboard.press('Tab');
     }
+    if (!activo) await dialogo.getByRole('switch').first().click();
+    // El concepto, al final: recibe el foco al abrir el diálogo
+    await dialogo.locator('#concepto').fill(concepto);
+    await expect(dialogo.getByText(activo ? 'Recibo activo' : 'Recibo inactivo', { exact: true })).toBeVisible();
+    await guardar(page);
+
+    const meses = modo === 'auto' ? ['06', '09', '12'] : fechas.map(([, mes]) => mes);
+    expect(await enBase(page, concepto), modo).toEqual(meses.map((mes) => [`${ANIO}-${mes}-10`, 'pendiente', activo]));
+}
+
+test('Un alta sin tocar el interruptor crea todos los cargos activos, a mano y en automático (U-44)', async ({ paginaSesion: page }) => {
+    for (const modo of ['manual', 'auto']) await altaTrimestral(page, modo, 1);
+});
+
+for (const modo of ['manual', 'sin primera', 'auto']) {
+    test(`Un alta con «Recibo inactivo» crea todos los cargos inactivos: ${modo} (U-37)`, async ({ paginaSesion: page }) => altaTrimestral(page, modo, 0));
+}
+
+test('Una fecha añadida al pasar un anual inactivo a trimestral nace inactiva (U-37)', async ({ paginaSesion: page }) => {
+    const anual = await crear(page, 'anual', [[`${ANIO}-02-10`, 'pendiente']]);
+    await recargarRecibos(page);
+    await lapiz(enTarjeta(page, 'Inactivos', anual));
+    await dialogoRecibo(page).locator('#periodicidad').click();
+    await page.getByRole('option', { name: 'Trimestral' }).click();
+    await dialogoRecibo(page).locator('#fecha2 input').fill(`10/05/${ANIO}`);
+    await page.keyboard.press('Tab');
+    await guardar(page);
+    expect(await enBase(page, anual)).toEqual(['02', '05'].map((mes) => [`${ANIO}-${mes}-10`, 'pendiente', 0]));
 });
 
 test('Editar un recibo inactivo con pagados conserva los cargos que no se ven, y al reactivarlo vuelven todos (U-40)', async ({ paginaSesion: page }) => {
