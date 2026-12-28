@@ -12,7 +12,7 @@ Este módulo implementa las rutas de la API REST para la gestión de recibos y s
 | `POST` | `/api/recibos` | Crea o actualiza un recibo con sus fechas de cargo |
 | `DELETE` | `/api/recibos/:id` | Elimina un recibo o una fecha de cargo específica; 409 si hay cargos pagados o el recibo tiene sucesor |
 | `POST` | `/api/recibos/:id/limpiar-sin-pagar` | Borra los cargos sin pagar de un recibo inactivo y conserva siempre los pagados (F-89, DC-101) |
-| `POST` | `/api/recibos/:id/generar-fechas` | Añade las fechas generables que faltan en el año en curso (las posteriores al último cargo y los huecos cuya fecha aún no ha llegado), siguiendo la secuencia del recibo (DC-22); responde 404 si el recibo no existe y 409 si no tiene fechas o su ejercicio está cerrado |
+| `POST` | `/api/recibos/:id/generar-fechas` | Añade las fechas generables que faltan en el año en curso (las posteriores al último cargo y los huecos cuya fecha aún no ha llegado), siguiendo la secuencia del recibo (DC-22); responde 404 si el recibo no existe y 409 si no tiene fechas o su ejercicio está cerrado. [Detalle](#generar-nuevas-fechas-post-apirecibosidgenerar-fechas) |
 
 ## Características Principales
 
@@ -104,14 +104,15 @@ Hasta `F-91`, la tercera fila valía 1 y reactivaba todos los cargos del recibo.
 
 La respuesta 201 incluye, además de `message`, `fechasReescritas` y `fechasConservadas`: ambos valen 0 salvo en modo automático sobre un recibo con fechas.
 
-Al reactivar un recibo inactivo que había dejado de copiarse cada año, incluye además `replica` (DC-101):
+Al reactivar un recibo que tenía **todos** sus cargos inactivos, incluye además `replica` (DC-101, DC-102):
 
-| Recibo con `replicar = 0` y **todos** sus cargos inactivos, al que se envía `activo` 1 | `replicar` | `replica` |
+| Recibo inactivo entero, al que se envía `activo` 1 | `replicar` | `replica` |
 |---|---|---|
 | Del año en curso o posterior | Pasa a 1 | `true` |
-| De un año anterior | Sigue en 0: copiarlo crearía cargos atrasados de los años intermedios | `false` |
+| De un año anterior | Pasa a 0: copiarlo crearía cargos atrasados | `false` |
+| Con un recibo posterior, de cualquier año | No cambia: la serie sigue por el otro | No aparece |
 
-En cualquier otra edición (sin `activo` en el primer elemento, con algún cargo ya activo o si ya se copiaba) no cambia nada y `replica` no aparece. Queda traza: `recibos - reactivación: recibo N de AAAA, vuelve a replicarse` o `sigue sin replicarse`.
+En cualquier otra edición (sin `activo` en el primer elemento o con algún cargo ya activo) no cambia nada y `replica` no aparece. Queda traza: `recibos - reactivación: recibo N de AAAA, vuelve a replicarse` o `sigue sin replicarse`.
 
 #### Año del recibo (DC-14, DC-29)
 
@@ -173,6 +174,21 @@ Esta ruta permite eliminar un recibo completo o solo una fecha de cargo específ
 | `fecha` | String | Fecha del cargo a eliminar (`YYYY-MM-DD`). Omitida, se elimina el recibo entero | No |
 | `periodicidad` | String | Periodicidad del recibo | No |
 | `permitirPagados` | String | `1` para permitir borrar cargos pagados fuera del mes en que vencen y recibos enteros con pagados; solo se aplica si el usuario es administrador (opción de sesión de Ajustes, DC-21) | No |
+
+### Generar nuevas fechas (POST /api/recibos/:id/generar-fechas)
+
+Añade, pendientes y activas, las fechas que faltan en el año en curso (DC-22). Exige permiso de escritura. Se decide con el recibo bloqueado: si otra petición lo está activando o desactivando, espera a lo que confirme.
+
+| Estado | Cuándo |
+|---|---|
+| 200 | `creadas` indica cuántas se han añadido; 0 si no faltaba ninguna |
+| 400 | «El parámetro id debe ser un número entero positivo». Antes la base leía `15abc` como 15 y actuaba sobre ese recibo (`F-94`) |
+| 404 | El recibo no existe o no es visible |
+| 409 | «El ejercicio de este recibo está cerrado.» |
+| 409 | «El recibo está inactivo. Reactívalo para añadir fechas.»: todos sus cargos están inactivos (`F-93`, DC-102) |
+| 409 | El recibo no tiene fechas de cargo |
+
+Un rechazo no escribe nada. Trazas: `recibos - generar-fechas: recibo N, M fecha(s) añadidas` y `recibos - generar-fechas rechazada: motivo`.
 
 ### Limpiar los cargos sin pagar (POST /api/recibos/:id/limpiar-sin-pagar)
 

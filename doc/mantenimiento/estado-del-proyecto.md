@@ -25,8 +25,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
     a toda la API.
   - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
     pantalla siempre lo envía. En un pagado fuera de su mes ya no se pierde: `409` (`DC-100`). Anotado en [#320](https://github.com/ferboiar/timon/issues/320), junto a `F-77`.
-- Recibos, orden acordado (2026-12-26), con `U-40` (`DC-99`), `F-91` (`DC-100`) y `F-89` (`DC-101`) ya resueltos: `F-90` ([#378](https://github.com/ferboiar/timon/issues/378)), generación anual de los inactivos, con migración; en el mismo PR, `F-93` ([#392](https://github.com/ferboiar/timon/issues/392)), en un commit aparte. Decisión reservada: `DC-102`. Las dependencias se intercalan.
-  - Medido, menor: `POST /api/recibos/:id/generar-fechas` responde `500`, sin escribir nada, con un id mal formado.
+- Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). Queda `F-96` ([#394](https://github.com/ferboiar/timon/issues/394)). La migración 0012 (`generar_recibos_anio`) la aplica el propietario en `conta_hogar` antes de fusionar su PR (`DC-73`). Las dependencias se intercalan.
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
   que no había ninguno.
@@ -97,6 +96,8 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-99 | En Recibos y en el calendario, un cargo pagado se ve y se suma siempre, aunque esté inactivo; los inactivos sin pagar solo se ven con «Mostrar inactivos» (`src/views/pages/visibilidadRecibos.js`). Modifica DC-34. |
 | DC-100 | El servidor protege los cargos pagados: solo cambian o se borran durante el mes en que vencen, salvo con el interruptor de DC-21 de un administrador; fuera de él, `409` (`doc/routes/recibos.md`). |
 | DC-101 | Limpiar un recibo inactivo borra lo no pagado y conserva siempre los pagados; deja de replicarse hasta que se reactiva en su año (`doc/routes/recibos.md`). |
+| DC-102 | Un recibo con todos sus cargos inactivos no se copia al año siguiente ni admite «Generar nuevas fechas». Reactivarlo lo devuelve a la copia anual solo si es del año en curso o posterior. Modifica DC-17 y DC-101 (`doc/db/generar_recibos_anio.md`). |
+| DC-103 | El recibo del año nuevo toma el importe del último cargo pagado mayor que 0 o, si no hay, el del recibo. Modifica DC-15. |
 
 
 
