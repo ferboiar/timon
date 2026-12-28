@@ -23,7 +23,7 @@ El componente `ListBills` permite la administración completa de recibos periód
 - Al añadir fechas, generarlas o actualizar la lista se conservan los recibos expandidos; solo el cambio de año los contrae
 - Un fallo al cargar los recibos muestra un aviso con resumen «Error» y el mensaje del servidor (DC-72): con la carga inicial las tarjetas quedan vacías y, con la recarga de un cambio de año, no se conservan las filas del año anterior (U-27)
 - El concepto se muestra con la inicial en mayúscula (DC-31) en la columna «Concepto» de las cuatro tarjetas y de Inactivos y en la etiqueta del desplegable de cuentas del formulario, sin cambiar el valor guardado ni el filtro (U-29)
-- «+» está activo si al recibo le falta cualquier fecha del año en curso (incluso una ya pasada, para añadirla a mano); «Generar nuevas fechas» solo si faltan fechas posteriores al último cargo o huecos cuya fecha aún no ha llegado (DC-22)
+- «+» está activo si al recibo le falta cualquier fecha del año en curso (incluso una ya pasada, para añadirla a mano); «Generar nuevas fechas» solo si faltan fechas posteriores al último cargo o huecos cuya fecha aún no ha llegado (DC-22). En un recibo inactivo están deshabilitados y la ayuda dice «Reactívalo para añadir fechas» (DC-101)
 - Gestión diferenciada según la periodicidad del recibo (anual, trimestral, bimestral, mensual)
 - Selección de cuenta bancaria asociada al recibo
 - Exportación de datos a formato CSV
@@ -84,12 +84,12 @@ El componente `ListBills` permite la administración completa de recibos periód
 | `reloadBills()` | Recarga en silencio todas las periodicidades (la usan los botones de año). Por defecto conserva los recibos expandidos; `changeYear` y `resetYear` la llaman con `conservarExpansion: false`, que contrae las filas y, si la recarga falla, vacía las cuatro listas para no dejar las filas del año anterior bajo la etiqueta del año nuevo (U-27) |
 | `changeYear(delta)` / `resetYear()` | Cambian el año mostrado o vuelven al año en curso |
 | `puedeEditarCargo(cargo)` | Indica si el lápiz y la papelera de un cargo están activos: siempre si está pendiente; si está pagado, solo durante su mes o con la opción de sesión «Permitir editar/borrar recibos pagados» de Ajustes (DC-21) |
-| `puedeAnadirFecha(grupo)` / `puedeGenerarFechas(grupo)` | Activan el «+» (falta cualquier fecha) y «Generar nuevas fechas» (faltan fechas generables); replican `fechasFaltantes` del backend |
+| `puedeAnadirFecha(grupo)` / `puedeGenerarFechas(grupo)` | Activan el «+» (falta cualquier fecha) y «Generar nuevas fechas» (faltan fechas generables); replican `fechasFaltantes` del backend. Siempre falsos en un recibo inactivo; `ayudaFechas` lo explica (DC-101) |
 | `openNew(periodicity)` | Inicializa un nuevo objeto recibo para la periodicidad indicada, en modo manual y sin fecha inicial (F-18) |
 | `guardarRecibo()` | Guarda un recibo nuevo o actualiza uno existente; si no ha cambiado nada y `modoFechas` sigue en manual, avisa «No se ha cambiado nada.» y no envía la petición (DC-30); elegir el modo automático cuenta como cambio (F-45). Antes de enviar comprueba que todas las fechas sean del año del recibo (DC-14) y envía `permitirFueraDeAnio` (DC-29) y `permitirPagados` (DC-21, DC-100). El servidor guarda el concepto en minúsculas (DC-31) y la pantalla lo capitaliza al mostrarlo |
 | `editBill(prod, openFCDialog)` | Carga los datos de un recibo existente para su edición, siempre en modo de fechas manual (F-04); guarda el año de su `fecha_inicial` en `anioReciboGuardado` (DC-14) y, en `cargoProtegido`, si el cargo está pagado y no se puede cambiar (DC-100) |
-| `confirmDeleteBill(prod, { inactivo })` | Pregunta por el cargo si la fila lleva `fecha`; si no, o en «Inactivos», consulta antes el recibo entero (`BillService.getBills`) y pregunta por él o explica por qué no se puede borrar (U-38) |
-| `deleteBill()` | Elimina el cargo o el recibo de `borrado` y recarga, también si falla (U-39) |
+| `confirmDeleteBill(prod, { inactivo, entero })` | Pregunta por el cargo si la fila lleva `fecha`; si no, o en «Inactivos», consulta antes el recibo entero (`BillService.getBills`) y pregunta por él o explica por qué no se puede borrar (U-38). En «Inactivos» pregunta por la limpieza si hay pagados, salvo con `entero` (F-89) |
+| `deleteBill()` | Elimina el cargo o el recibo de `borrado`, o lo limpia si `borrado` lleva `cargos`, y recarga, también si falla (U-39, F-89) |
 | `recargarTrasBorrar()` | Recarga las cuatro tarjetas e «Inactivos» (U-39) |
 | `confirmDeleteSelected()` | Abre el diálogo de la selección; con el interruptor de DC-21, consulta antes qué pagados se perderían |
 | `deleteSelectedBills()` | Elimina los seleccionados con una petición por recibo y fecha, por años y del más reciente al más antiguo (U-41), cuenta los borrados y los fallidos y deja marcados solo estos (U-39) |
@@ -231,6 +231,22 @@ Cada tabla de periodicidad mantiene **su propia** selección: `selectedAnualBill
 
 Lo que deja de verse en su tarjeta (al ocultar los inactivos, cambiar de año o recargar) deja de estar seleccionado (U-42). No se aplica a lo que oculta el buscador ni a otras páginas de la tabla: sigue seleccionado.
 
+### Limpiar un recibo inactivo (F-89, DC-101)
+
+En «Inactivos», los botones dependen de lo que tenga el recibo:
+
+| Contenido | Sin interruptor | Administrador con el interruptor de DC-21 |
+|---|---|---|
+| Sin pagados | «Borrar recibo» | Igual |
+| Pagados y sin pagar | «Limpiar cargos sin pagar» | Los dos |
+| Solo pagados | Ninguno; lleva la etiqueta «Solo pagados» | «Borrar recibo» |
+| Algún cargo activo | «Borrar recibo», que explica por qué no se puede | Igual |
+
+- **Ruta:** «Limpiar» y «Borrar recibo» sin pagados usan `BillService.limpiarSinPagar` con los cargos que contó la pregunta. Si han cambiado, el servidor no escribe nada, el diálogo se cierra y la lista se recarga. «Borrar recibo» con pagados usa el borrado de siempre.
+- **Después de limpiar**, el recibo sigue en «Inactivos», porque es donde se reactiva, y en su año con la etiqueta «Inactivo» (DC-99).
+- **Al reactivarlo**, un aviso dice si volverá a crearse cada año, según la respuesta del servidor (`replica`).
+- **Las demás tarjetas y la selección múltiple** no limpian: el mensaje del servidor remite a «Inactivos».
+
 ### Qué se borra y qué se avisa (U-38, U-39)
 
 Los textos y las comprobaciones están en `src/views/pages/borradoRecibos.js`, funciones puras probadas en `backend/test/borradoRecibos.test.mjs`.
@@ -238,10 +254,11 @@ Los textos y las comprobaciones están en `src/views/pages/borradoRecibos.js`, f
 | Papelera | Qué borra | Pregunta |
 |---|---|---|
 | De un cargo, incluida una fila de Anuales | Ese cargo | «…borrar el cargo del 10/11/26 del recibo «X»?» |
-| De un recibo agrupado o de «Inactivos» | El recibo entero | «…borrar el recibo «X» (2025) con sus 3 cargos?» |
+| De un recibo agrupado, o de «Inactivos» sin pagados | El recibo entero | «…borrar el recibo «X» (2025) con sus 3 cargos?» |
 
-- **«Inactivos»** tiene una fila por recibo, con el año de su `fecha_inicial`, y no depende del selector de año. Antes de preguntar comprueba el recibo y, si no se puede borrar, dice por qué y no envía nada: tiene cargos activos, hay un recibo de un año posterior o tiene cargos pagados sin el interruptor de DC-21. **El bloqueo por cargos activos es solo de la pantalla:** el servidor borraría el recibo con ellos.
+- **«Inactivos»** tiene una fila por recibo, con el año de su `fecha_inicial`, y no depende del selector de año. Antes de preguntar comprueba el recibo y, si no se puede borrar, dice por qué y no envía nada: tiene cargos activos o, si no tiene pagados, hay un recibo de un año posterior.
 - **Interruptor de DC-21:** si se van a perder cargos pagados, el diálogo lo avisa en rojo con su número y sus meses. Vale para «Inactivos», los recibos agrupados, un cargo pagado suelto y la selección múltiple.
+- **Rechazados:** al limpiar o borrar desde «Inactivos», el diálogo los nombra en rojo, porque siguen debiéndose (DC-01).
 - **Si la consulta previa falla**, se muestra el error y no se pregunta.
 - **Anuales** usa el cargo (`fc_id`) como clave de fila, así que se marca solo el pulsado.
 - **La selección se borra por años (U-41)**, del más reciente al más antiguo, esperando a cada uno; los de un mismo año, a la vez. El servidor no borra un recibo mientras exista el de un año posterior. Si el reciente no se puede borrar, el antiguo tampoco, y el aviso da los dos motivos.

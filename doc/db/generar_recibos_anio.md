@@ -19,6 +19,7 @@ Las horas se guardan en UTC. El ajuste `zona_horaria` de `ajustes_sistema` (por 
 ## Reglas
 
 - **Candidatos:** el último recibo de cada serie (sin sucesor), con `replicar = 1`, cuyo año (el de su fecha inicial) es anterior al límite. El límite es el año en curso, o el siguiente desde el 1 de diciembre.
+- **`replicar`:** pasa a 0 al limpiar un recibo inactivo que conserva pagados (F-89, DC-101) y, en su origen, al borrar un recibo (DC-18). Vuelve a 1 al reactivar un recibo del año en curso o posterior que estaba inactivo entero. Los candidatos se eligen al empezar: uno que se limpie justo después puede copiarse esa vez (F-90).
 - **Puesta al día:** si faltan varios años, se crean uno tras otro sin pasar del límite.
 - **Contenido:** copia concepto, categoría, cuenta, propietario, periodicidad y privacidad. El importe es el del último cargo pagado, o el del recibo si no hay ninguno. `recibo_origen_id` apunta al origen.
 - **Cadencia:** los meses salen de la secuencia anclada en la fecha inicial del origen; el día del mes es el del último cargo pagado (si no hay ninguno, el de la fecha inicial), ajustado al último día del mes cuando no existe. La fecha inicial del recibo nuevo es la primera de las fechas del año nuevo, con lo que la cadencia se conserva año tras año.

@@ -21,6 +21,7 @@ import { esTextoBienFormado, longitudCaracteres, normalizarTextoIdentificativo }
 export const LONGITUD_MAXIMA_CONCEPTO_RECIBO = 30;
 export const IMPORTE_MAXIMO_RECIBO = 99999999.99;
 export const BYTES_MAXIMOS_COMENTARIO_CARGO = 65535;
+export const ESTADOS_CARGO = ['pendiente', 'cargado', 'rechazado']; // Los del ENUM de `fechas_cargo.estado` (DC-01)
 const ID_MAXIMO = 2147483647; // INT de MariaDB: un id mayor no puede existir
 
 /** Normaliza el concepto del recibo como se persiste en BD (DC-31): recorte y minúsculas. */
@@ -161,4 +162,19 @@ export function cambiaCargoPagado(guardado, nuevo, importeRecibo) {
 export function validarBorradoRecibo({ id, fecha } = {}) {
     leerEnteroPositivo(id, 'id');
     if (fecha !== undefined && fecha !== null) validarFecha(fecha, 'La fecha del cargo');
+}
+
+/** Valida el id y los cargos que anunció el aviso de una limpieza (F-89, DC-101): todos los del recibo, también los pagados. */
+export function validarLimpieza({ id, cargos } = {}) {
+    leerEnteroPositivo(id, 'id');
+    if (!Array.isArray(cargos) || cargos.length === 0) throw new ErrorDeNegocio('El campo cargos debe ser una lista no vacía.', 400);
+
+    const ids = cargos.map((c) => {
+        if (c === null || typeof c !== 'object' || Array.isArray(c)) throw new ErrorDeNegocio('Cada elemento de cargos debe ser un objeto.', 400);
+        const cargoId = leerEnteroPositivo(c.id, 'cargos.id');
+        if (!ESTADOS_CARGO.includes(c.estado)) throw new ErrorDeNegocio('El estado del cargo debe ser uno de los siguientes: ' + ESTADOS_CARGO.join(', ') + '.', 400);
+        if (c.fecha !== null) validarFecha(c.fecha, 'La fecha del cargo'); // La columna admite nulos
+        return cargoId;
+    });
+    if (new Set(ids).size !== ids.length) throw new ErrorDeNegocio('El campo cargos no puede repetir un cargo.', 400);
 }

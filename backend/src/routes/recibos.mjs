@@ -10,13 +10,13 @@
  */
 
 // Importamos Router de express para crear rutas
-import { completarFechasAnio, deleteRecibo, getRecibos, pushRecibo } from '#backend/db/db_utils.mjs';
+import { completarFechasAnio, deleteRecibo, getRecibos, limpiarSinPagar, pushRecibo } from '#backend/db/db_utils.mjs';
 import { autorizar } from '#backend/middleware/auth.mjs';
 import { leerEsPrivado } from '#backend/utils/parametros.mjs';
 import { filtrarVisibles } from '../utils/autorizacion.mjs';
 import { asegurarBorrado, asegurarCambioPrivacidad, asegurarEdicion, privacidadParaGuardar, registroDeRecibo } from '../utils/propiedad.mjs';
 import { detalleParaLog, responderError } from '../utils/errorDeNegocio.mjs';
-import { validarBorradoRecibo, validarRecibo } from '../utils/validacionRecibos.mjs';
+import { validarBorradoRecibo, validarLimpieza, validarRecibo } from '../utils/validacionRecibos.mjs';
 import { Router } from 'express';
 
 // Creamos una instancia de Router
@@ -130,6 +130,21 @@ router.delete('/:id', autorizar('recibos', 'borrado'), async (req, res) => {
     } catch (error) {
         console.log('recibos - borrado rechazado: ' + detalleParaLog(error));
         responderError(res, error, 'No se pudo eliminar el recibo.', { clave: 'message', contexto: 'recibos - DELETE' });
+    }
+});
+
+// Borra los cargos sin pagar de un recibo inactivo y conserva los pagados (F-89, DC-101). `permitirPagados` no se lee: aquí nunca se borran
+router.post('/:id/limpiar-sin-pagar', autorizar('recibos', 'borrado'), async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { cargos } = req.body ?? {};
+        validarLimpieza({ id, cargos }); // DC-91: el 400 precede al 404 y al 403 del registro
+        asegurarBorrado(req.usuario, await registroDeRecibo(id), 'recibos');
+        const resultado = await limpiarSinPagar(id, cargos, req.usuario.id);
+        res.status(200).json({ message: resultado.reciboEliminado ? 'Recibo eliminado correctamente' : 'Cargos sin pagar eliminados correctamente', ...resultado });
+    } catch (error) {
+        console.log('recibos - limpieza rechazada: ' + detalleParaLog(error));
+        responderError(res, error, 'No se pudo limpiar el recibo.', { contexto: 'recibos - limpiar-sin-pagar' });
     }
 });
 

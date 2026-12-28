@@ -9,7 +9,7 @@ import { anioEnCurso, cargarZonaHoraria, fechaDeCalendario, hoyEnZona } from '@/
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
 import { formatearImporte } from '@/utils/importeFormato';
-import { anioDe, avisoPagados, motivoNoBorrable, porAnios, preguntaBorrado, resumenMultiple, situacionDelRecibo } from './borradoRecibos';
+import { anioDe, avisoPagados, avisoRechazados, motivoNoBorrable, porAnios, preguntaBorrado, preguntaLimpieza, resumenLimpieza, resumenMultiple, situacionDelRecibo } from './borradoRecibos';
 import { cargoVisible } from './visibilidadRecibos';
 import { FilterMatchMode } from '@primevue/core/api';
 import { useToast } from 'primevue/usetoast';
@@ -141,12 +141,17 @@ function fechasFaltantesDelGrupo(grupo) {
 
 // «+»: activo si falta cualquier fecha, incluso una ya pasada (para añadirla a mano)
 function puedeAnadirFecha(grupo) {
-    return fechasFaltantesDelGrupo(grupo).length > 0;
+    return Boolean(grupo.activo) && fechasFaltantesDelGrupo(grupo).length > 0;
 }
 
 // «Generar nuevas fechas»: activo solo si hay fechas posteriores al último cargo o huecos cuya fecha aún no ha llegado
 function puedeGenerarFechas(grupo) {
-    return fechasFaltantesDelGrupo(grupo).some((f) => f.generable);
+    return Boolean(grupo.activo) && fechasFaltantesDelGrupo(grupo).some((f) => f.generable);
+}
+
+// DC-101: a un recibo inactivo no se le añaden fechas, y menos si se acaba de limpiar
+function ayudaFechas(grupo, texto) {
+    return !grupo.activo && fechasFaltantesDelGrupo(grupo).length > 0 ? 'Reactívalo para añadir fechas' : texto;
 }
 
 // DC-31: la base guarda los textos identificativos en minúsculas y la pantalla capitaliza la inicial al mostrarlos
@@ -689,6 +694,16 @@ async function guardarRecibo() {
                 toast.add({ severity: 'success', summary: 'Éxito', detail: 'Recibo guardado!', life: 5000 });
             }
 
+            // DC-101: solo llega al reactivar un recibo inactivo que había dejado de copiarse cada año
+            if (respuesta?.replica !== undefined) {
+                toast.add({
+                    severity: respuesta.replica ? 'success' : 'warn',
+                    summary: respuesta.replica ? 'Éxito' : 'Aviso',
+                    detail: respuesta.replica ? 'Recibo reactivado. Volverá a crearse cada año. Revisa si le faltan fechas.' : 'Recibo reactivado, pero no se creará en los años siguientes. Crea un recibo nuevo para este año.',
+                    life: 10000
+                });
+            }
+
             // 9. ACTUALIZAR UI y LIMPIAR
             updateBills(bill.value.periodicidad);
             updateBills('inactivo');
@@ -787,8 +802,11 @@ function editBill(prod, openFCDialog = false) {
 const borrado = ref(null);
 const avisoSeleccion = ref('');
 
-/** Pregunta antes de borrar. El recibo entero se consulta primero: en pantalla pueden faltar cargos (los de otro estado o año). */
-async function confirmDeleteBill(prod, { inactivo = false } = {}) {
+/**
+ * Pregunta antes de borrar. El recibo entero se consulta primero: en pantalla pueden faltar cargos (los de otro estado o año).
+ * En «Inactivos» se conservan los pagados (DC-101), salvo con `entero`, que solo se ofrece con el interruptor de DC-21.
+ */
+async function confirmDeleteBill(prod, { inactivo = false, entero = false } = {}) {
     const { concepto } = prod;
 
     if (prod.fecha && !inactivo) {
@@ -807,7 +825,8 @@ async function confirmDeleteBill(prod, { inactivo = false } = {}) {
             return;
         }
 
-        const motivo = inactivo ? motivoNoBorrable(situacion, { concepto, anio }, permitirEditarPagados.value) : null;
+        const limpiar = inactivo && !entero && situacion.pagados.length > 0;
+        const motivo = inactivo ? motivoNoBorrable(situacion, { concepto, anio }, limpiar) : null;
 
         if (motivo) {
             toast.add({ severity: 'warn', summary: 'Aviso', detail: motivo, life: 8000 });
@@ -817,8 +836,10 @@ async function confirmDeleteBill(prod, { inactivo = false } = {}) {
         borrado.value = {
             id: prod.id,
             periodicidad: prod.periodicidad,
-            pregunta: preguntaBorrado({ concepto, anio, total: situacion.total }),
-            aviso: permitirEditarPagados.value ? avisoPagados(situacion.pagados) : ''
+            // Con `cargos` se usa la ruta que nunca borra un pagado
+            cargos: inactivo && !entero && situacion.total > 0 ? situacion.cargos : null,
+            pregunta: limpiar ? preguntaLimpieza(situacion, { concepto, anio }) : preguntaBorrado({ concepto, anio, total: situacion.total }),
+            aviso: [permitirEditarPagados.value && !limpiar ? avisoPagados(situacion.pagados) : '', inactivo ? avisoRechazados(situacion.rechazados) : ''].filter(Boolean).join(' ')
         };
         deleteBillDialog.value = true;
     } catch (error) {
@@ -834,7 +855,20 @@ async function recargarTrasBorrar() {
 }
 
 async function deleteBill() {
-    const { id, fecha, periodicidad } = borrado.value;
+    const { id, fecha, periodicidad, cargos } = borrado.value;
+
+    if (cargos) {
+        // Se cierra también si falla: la pregunta ya no describe el recibo
+        deleteBillDialog.value = false;
+        try {
+            toast.add({ severity: 'success', summary: 'Éxito', detail: resumenLimpieza(await BillService.limpiarSinPagar(id, cargos)), life: 8000 });
+        } catch (error) {
+            toast.add({ severity: 'error', summary: 'Error', detail: getApiErrorMessage(error), life: 8000 });
+            console.error('deleteBill(). Error al limpiar el recibo: ', error.response?.data || error.message);
+        }
+        await recargarTrasBorrar();
+        return;
+    }
 
     try {
         await BillService.deleteBill(id, fecha, periodicidad, permitirEditarPagados.value);
@@ -1028,9 +1062,11 @@ watch([visibleAnnualBills, groupedQuarterlyBills, groupedBimonthlyBills, grouped
 const groupedInactiveBills = computed(() => {
     const porRecibo = new Map();
     inactiveBills.value.forEach((b) => {
-        if (!porRecibo.has(b.id)) porRecibo.set(b.id, { ...b, anio: anioDe(b) });
+        if (!porRecibo.has(b.id)) porRecibo.set(b.id, { ...b, anio: anioDe(b), pagados: 0, sinPagar: 0 });
+        porRecibo.get(b.id)[b.estado === 'cargado' ? 'pagados' : 'sinPagar']++;
     });
-    return [...porRecibo.values()];
+    // DC-101: con pagados se limpia; uno con cargos activos conserva la papelera, que explica por qué no se puede
+    return [...porRecibo.values()].map((r) => ({ ...r, conPagados: !r.recibo_activo && r.pagados > 0 }));
 });
 
 // muestra/oculta la columna de selección
@@ -1257,27 +1293,29 @@ const inactiveBillsCount = (periodicity) => {
                             <template #body="trimestralSlotProps">
                                 <Button icon="pi pi-pencil" outlined rounded class="mr-2" :disabled="anioCerrado" :class="{ 'pointer-events-none': anioCerrado }" @click="editBill(trimestralSlotProps.data)" />
                                 <Button icon="pi pi-trash" outlined rounded severity="danger" @click="confirmDeleteBill(trimestralSlotProps.data)" />
-                                <Button
-                                    icon="pi pi-plus"
-                                    outlined
-                                    rounded
-                                    class="ml-2"
-                                    :disabled="!puedeAnadirFecha(trimestralSlotProps.data)"
-                                    :class="{ 'pointer-events-none': !puedeAnadirFecha(trimestralSlotProps.data) }"
-                                    @click="editBill(trimestralSlotProps.data, true)"
-                                    v-tooltip="'Añadir una fecha de cargo'"
-                                />
+                                <span class="ml-2 inline-block" v-tooltip="ayudaFechas(trimestralSlotProps.data, 'Añadir una fecha de cargo')">
+                                    <Button
+                                        icon="pi pi-plus"
+                                        outlined
+                                        rounded
+                                        :disabled="!puedeAnadirFecha(trimestralSlotProps.data)"
+                                        :class="{ 'pointer-events-none': !puedeAnadirFecha(trimestralSlotProps.data) }"
+                                        @click="editBill(trimestralSlotProps.data, true)"
+                                        :aria-label="ayudaFechas(trimestralSlotProps.data, 'Añadir una fecha de cargo')"
+                                    />
+                                </span>
                                 <!-- Botón para generar nuevas fechas para este recibo específico -->
-                                <Button
-                                    icon="pi pi-calendar"
-                                    outlined
-                                    rounded
-                                    class="ml-2"
-                                    :disabled="!puedeGenerarFechas(trimestralSlotProps.data)"
-                                    :class="{ 'pointer-events-none': !puedeGenerarFechas(trimestralSlotProps.data) }"
-                                    @click="generateDates(trimestralSlotProps.data.id)"
-                                    v-tooltip="'Generar nuevas fechas'"
-                                />
+                                <span class="ml-2 inline-block" v-tooltip="ayudaFechas(trimestralSlotProps.data, 'Generar nuevas fechas')">
+                                    <Button
+                                        icon="pi pi-calendar"
+                                        outlined
+                                        rounded
+                                        :disabled="!puedeGenerarFechas(trimestralSlotProps.data)"
+                                        :class="{ 'pointer-events-none': !puedeGenerarFechas(trimestralSlotProps.data) }"
+                                        @click="generateDates(trimestralSlotProps.data.id)"
+                                        :aria-label="ayudaFechas(trimestralSlotProps.data, 'Generar nuevas fechas')"
+                                    />
+                                </span>
                             </template>
                         </Column>
 
@@ -1403,27 +1441,29 @@ const inactiveBillsCount = (periodicity) => {
                             <template #body="bimestralSlotProps">
                                 <Button icon="pi pi-pencil" outlined rounded class="mr-2" :disabled="anioCerrado" :class="{ 'pointer-events-none': anioCerrado }" @click="editBill(bimestralSlotProps.data)" />
                                 <Button icon="pi pi-trash" outlined rounded severity="danger" @click="confirmDeleteBill(bimestralSlotProps.data)" />
-                                <Button
-                                    icon="pi pi-plus"
-                                    outlined
-                                    rounded
-                                    class="ml-2"
-                                    :disabled="!puedeAnadirFecha(bimestralSlotProps.data)"
-                                    :class="{ 'pointer-events-none': !puedeAnadirFecha(bimestralSlotProps.data) }"
-                                    @click="editBill(bimestralSlotProps.data, true)"
-                                    v-tooltip="'Añadir una fecha de cargo'"
-                                />
+                                <span class="ml-2 inline-block" v-tooltip="ayudaFechas(bimestralSlotProps.data, 'Añadir una fecha de cargo')">
+                                    <Button
+                                        icon="pi pi-plus"
+                                        outlined
+                                        rounded
+                                        :disabled="!puedeAnadirFecha(bimestralSlotProps.data)"
+                                        :class="{ 'pointer-events-none': !puedeAnadirFecha(bimestralSlotProps.data) }"
+                                        @click="editBill(bimestralSlotProps.data, true)"
+                                        :aria-label="ayudaFechas(bimestralSlotProps.data, 'Añadir una fecha de cargo')"
+                                    />
+                                </span>
                                 <!-- Botón para generar nuevas fechas para este recibo específico -->
-                                <Button
-                                    icon="pi pi-calendar"
-                                    outlined
-                                    rounded
-                                    class="ml-2"
-                                    :disabled="!puedeGenerarFechas(bimestralSlotProps.data)"
-                                    :class="{ 'pointer-events-none': !puedeGenerarFechas(bimestralSlotProps.data) }"
-                                    @click="generateDates(bimestralSlotProps.data.id)"
-                                    v-tooltip="'Generar nuevas fechas'"
-                                />
+                                <span class="ml-2 inline-block" v-tooltip="ayudaFechas(bimestralSlotProps.data, 'Generar nuevas fechas')">
+                                    <Button
+                                        icon="pi pi-calendar"
+                                        outlined
+                                        rounded
+                                        :disabled="!puedeGenerarFechas(bimestralSlotProps.data)"
+                                        :class="{ 'pointer-events-none': !puedeGenerarFechas(bimestralSlotProps.data) }"
+                                        @click="generateDates(bimestralSlotProps.data.id)"
+                                        :aria-label="ayudaFechas(bimestralSlotProps.data, 'Generar nuevas fechas')"
+                                    />
+                                </span>
                             </template>
                         </Column>
 
@@ -1549,26 +1589,28 @@ const inactiveBillsCount = (periodicity) => {
                             <template #body="mensualSlotProps">
                                 <Button icon="pi pi-pencil" outlined rounded class="mr-2" :disabled="anioCerrado" :class="{ 'pointer-events-none': anioCerrado }" @click="editBill(mensualSlotProps.data)" />
                                 <Button icon="pi pi-trash" outlined rounded severity="danger" @click="confirmDeleteBill(mensualSlotProps.data)" />
-                                <Button
-                                    icon="pi pi-plus"
-                                    outlined
-                                    rounded
-                                    class="ml-2"
-                                    :disabled="!puedeAnadirFecha(mensualSlotProps.data)"
-                                    :class="{ 'pointer-events-none': !puedeAnadirFecha(mensualSlotProps.data) }"
-                                    @click="editBill(mensualSlotProps.data, true)"
-                                    v-tooltip="'Añadir una fecha de cargo'"
-                                />
-                                <Button
-                                    icon="pi pi-calendar"
-                                    outlined
-                                    rounded
-                                    class="ml-2"
-                                    :disabled="!puedeGenerarFechas(mensualSlotProps.data)"
-                                    :class="{ 'pointer-events-none': !puedeGenerarFechas(mensualSlotProps.data) }"
-                                    @click="generateDates(mensualSlotProps.data.id)"
-                                    v-tooltip="'Generar nuevas fechas'"
-                                />
+                                <span class="ml-2 inline-block" v-tooltip="ayudaFechas(mensualSlotProps.data, 'Añadir una fecha de cargo')">
+                                    <Button
+                                        icon="pi pi-plus"
+                                        outlined
+                                        rounded
+                                        :disabled="!puedeAnadirFecha(mensualSlotProps.data)"
+                                        :class="{ 'pointer-events-none': !puedeAnadirFecha(mensualSlotProps.data) }"
+                                        @click="editBill(mensualSlotProps.data, true)"
+                                        :aria-label="ayudaFechas(mensualSlotProps.data, 'Añadir una fecha de cargo')"
+                                    />
+                                </span>
+                                <span class="ml-2 inline-block" v-tooltip="ayudaFechas(mensualSlotProps.data, 'Generar nuevas fechas')">
+                                    <Button
+                                        icon="pi pi-calendar"
+                                        outlined
+                                        rounded
+                                        :disabled="!puedeGenerarFechas(mensualSlotProps.data)"
+                                        :class="{ 'pointer-events-none': !puedeGenerarFechas(mensualSlotProps.data) }"
+                                        @click="generateDates(mensualSlotProps.data.id)"
+                                        :aria-label="ayudaFechas(mensualSlotProps.data, 'Generar nuevas fechas')"
+                                    />
+                                </span>
                             </template>
                         </Column>
 
@@ -1661,6 +1703,7 @@ const inactiveBillsCount = (periodicity) => {
                         <Column field="concepto" header="Concepto" sortable style="min-width: 10rem">
                             <template #body="inactiveSlotProps">
                                 <i v-if="inactiveSlotProps.data.es_privado === 1" class="pi pi-lock mr-2" v-tooltip.top="'Privado: solo lo ven su propietario y los administradores'"></i>{{ capitalizar(inactiveSlotProps.data.concepto) }}
+                                <Tag v-if="inactiveSlotProps.data.conPagados && !inactiveSlotProps.data.sinPagar" value="Solo pagados" severity="secondary" style="font-size: calc(0.875rem - 1pt)" class="ml-2" />
                             </template>
                         </Column>
                         <Column field="anio" header="Año" sortable style="min-width: 3rem"></Column>
@@ -1673,7 +1716,27 @@ const inactiveBillsCount = (periodicity) => {
                         <Column :exportable="false" style="min-width: 12rem">
                             <template #body="inactiveSlotProps">
                                 <Button icon="pi pi-pencil" outlined rounded class="mr-2" @click="editBill(inactiveSlotProps.data)" />
-                                <Button icon="pi pi-trash" outlined rounded severity="danger" @click="confirmDeleteBill(inactiveSlotProps.data, { inactivo: true })" />
+                                <Button
+                                    v-if="inactiveSlotProps.data.conPagados && inactiveSlotProps.data.sinPagar"
+                                    icon="pi pi-eraser"
+                                    outlined
+                                    rounded
+                                    severity="warn"
+                                    class="mr-2"
+                                    aria-label="Limpiar cargos sin pagar"
+                                    v-tooltip.top="'Limpiar cargos sin pagar'"
+                                    @click="confirmDeleteBill(inactiveSlotProps.data, { inactivo: true })"
+                                />
+                                <Button
+                                    v-if="!inactiveSlotProps.data.conPagados || permitirEditarPagados"
+                                    icon="pi pi-trash"
+                                    outlined
+                                    rounded
+                                    severity="danger"
+                                    aria-label="Borrar recibo"
+                                    v-tooltip.top="'Borrar recibo'"
+                                    @click="confirmDeleteBill(inactiveSlotProps.data, { inactivo: true, entero: inactiveSlotProps.data.conPagados })"
+                                />
                             </template>
                         </Column>
                     </DataTable>

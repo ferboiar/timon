@@ -67,6 +67,12 @@ export class BillService {
         }
     }
 
+    // Borrar los cargos sin pagar de un recibo inactivo y conservar los pagados (F-89). `cargos` son todos los que vio el usuario
+    static async limpiarSinPagar(id, cargos) {
+        const response = await apiClient.post(`${API_URL}/${id}/limpiar-sin-pagar`, { cargos });
+        return response.data;
+    }
+
     // Obtener recibos por periodicidad
     static async getBillsByPeriodicity(periodicity, year) {
         try {

@@ -1,8 +1,8 @@
-// U-38, U-39, U-41: qué se pregunta, qué se impide, en qué orden se pide y qué se cuenta al borrar en ListBills.vue.
+// U-38, U-39, U-41, F-89: qué se pregunta, qué se impide, en qué orden se pide y qué se cuenta al borrar en ListBills.vue.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { anioDe, avisoPagados, motivoNoBorrable, porAnios, preguntaBorrado, resumenMultiple, situacionDelRecibo } from '../../src/views/pages/borradoRecibos.js';
+import { anioDe, avisoPagados, avisoRechazados, motivoNoBorrable, porAnios, preguntaBorrado, preguntaLimpieza, resumenLimpieza, resumenMultiple, situacionDelRecibo } from '../../src/views/pages/borradoRecibos.js';
 
 const cargo = (extra) => ({ id: 1, recibo_origen_id: null, concepto: 'seguro', fecha_inicial: '2025-03-10', fc_id: 10, fecha: '2025-03-10', estado: 'pendiente', activo: 0, ...extra });
 const situacion = (filas, id = 1) => situacionDelRecibo(filas, id);
@@ -15,12 +15,24 @@ describe('situacionDelRecibo', () => {
             cargo({ fc_id: 12, estado: 'rechazado' }),
             cargo({ id: 2, recibo_origen_id: 1, concepto: 'otro nombre', fecha_inicial: '2026-03-10', fecha: '2026-03-10' })
         ];
-        assert.deepEqual(situacion(filas), { total: 3, activos: 1, pagados: ['2025-05-10'], anioPosterior: 2026 });
-        assert.deepEqual(situacion(filas, 2), { total: 1, activos: 0, pagados: [], anioPosterior: null });
+        assert.deepEqual(situacion(filas), {
+            total: 3,
+            activos: 1,
+            cargos: [
+                { id: 10, estado: 'pendiente', fecha: '2025-03-10' },
+                { id: 11, estado: 'cargado', fecha: '2025-05-10' },
+                { id: 12, estado: 'rechazado', fecha: '2025-03-10' }
+            ],
+            pagados: ['2025-05-10'],
+            sinPagar: ['2025-03-10', '2025-03-10'],
+            rechazados: ['2025-03-10'],
+            anioPosterior: 2026
+        });
+        assert.deepEqual(situacion(filas, 2), { total: 1, activos: 0, cargos: [{ id: 10, estado: 'pendiente', fecha: '2026-03-10' }], pagados: [], sinPagar: ['2026-03-10'], rechazados: [], anioPosterior: null });
     });
 
     test('un recibo sin cargos cuenta 0 y uno que ya no está devuelve null', () => {
-        assert.deepEqual(situacion([cargo({ fc_id: null, fecha: null, estado: null, activo: null })]), { total: 0, activos: 0, pagados: [], anioPosterior: null });
+        assert.deepEqual(situacion([cargo({ fc_id: null, fecha: null, estado: null, activo: null })]), { total: 0, activos: 0, cargos: [], pagados: [], sinPagar: [], rechazados: [], anioPosterior: null });
         assert.equal(situacion([cargo()], 99), null);
     });
 
@@ -33,21 +45,52 @@ describe('situacionDelRecibo', () => {
 
 describe('motivoNoBorrable', () => {
     const recibo = { concepto: 'Seguro', anio: 2025 };
-    const base = { total: 3, activos: 0, pagados: [], anioPosterior: null };
+    const base = { activos: 0, sinPagar: ['2025-05-10'], anioPosterior: null };
 
-    test('cargos activos, recibo posterior y pagados, por ese orden', () => {
-        const todo = { ...base, activos: 1, pagados: ['2025-03-10', '2025-05-10'], anioPosterior: 2026 };
-        assert.equal(motivoNoBorrable(todo, recibo, false), 'Tiene 1 cargo activo. Edítalo y desactívalo entero antes de borrarlo.');
-        assert.equal(motivoNoBorrable({ ...todo, activos: 2 }, recibo, true), 'Tiene 2 cargos activos. Edítalo y desactívalo entero antes de borrarlo.');
-        assert.equal(motivoNoBorrable({ ...todo, activos: 0 }, recibo, false), 'No se puede borrar «Seguro» (2025): ya existe el de 2026. Borra antes el de 2026.');
-        assert.equal(motivoNoBorrable({ ...todo, activos: 0, anioPosterior: null }, recibo, false), 'No se puede borrar «Seguro» (2025): tiene 2 cargos pagados.');
-        assert.equal(motivoNoBorrable({ ...base, pagados: ['2025-03-10'] }, recibo, false), 'No se puede borrar «Seguro» (2025): tiene 1 cargo pagado.');
+    test('los cargos activos impiden limpiar y borrar, antes que cualquier otro motivo', () => {
+        for (const limpiar of [true, false]) {
+            assert.equal(motivoNoBorrable({ activos: 1, sinPagar: [], anioPosterior: 2026 }, recibo, limpiar), 'Tiene 1 cargo activo. Edítalo y desactívalo entero antes de borrarlo.');
+            assert.equal(motivoNoBorrable({ ...base, activos: 2 }, recibo, limpiar), 'Tiene 2 cargos activos. Edítalo y desactívalo entero antes de borrarlo.');
+            assert.equal(motivoNoBorrable(base, recibo, limpiar), null);
+        }
     });
 
-    test('el interruptor de DC-21 solo levanta el de los pagados', () => {
-        assert.equal(motivoNoBorrable({ ...base, pagados: ['2025-03-10'] }, recibo, true), null);
-        assert.match(motivoNoBorrable({ ...base, anioPosterior: 2026 }, recibo, true), /Borra antes el de 2026/);
-        assert.equal(motivoNoBorrable(base, recibo, false), null);
+    test('un recibo posterior impide borrar, pero no limpiar; sin nada sin pagar no se limpia', () => {
+        assert.equal(motivoNoBorrable({ ...base, anioPosterior: 2026 }, recibo, false), 'No se puede borrar «Seguro» (2025): ya existe el de 2026. Borra antes el de 2026.');
+        assert.equal(motivoNoBorrable({ ...base, anioPosterior: 2026 }, recibo, true), null);
+        assert.equal(motivoNoBorrable({ ...base, sinPagar: [] }, recibo, true), 'No hay nada que limpiar en «Seguro» (2025): solo tiene cargos pagados.');
+    });
+});
+
+describe('limpiar los cargos sin pagar (F-89)', () => {
+    const recibo = { concepto: 'Luz', anio: 2026 };
+
+    test('la pregunta dice qué se borra, qué se conserva y si hay un recibo posterior', () => {
+        assert.equal(
+            preguntaLimpieza({ sinPagar: ['2026-09-10', '2026-07-10', '2026-11-10'], pagados: ['2026-03-10', '2026-01-10'], anioPosterior: null }, recibo),
+            '¿Seguro que quieres limpiar el recibo «Luz» (2026)? Se borrarán 3 cargos sin pagar (de jul-26 a nov-26) y se conservarán 2 pagados (de ene-26 a mar-26). No se puede deshacer.'
+        );
+        assert.equal(
+            preguntaLimpieza({ sinPagar: ['2026-07-10'], pagados: ['2026-03-10'], anioPosterior: 2027 }, recibo),
+            '¿Seguro que quieres limpiar el recibo «Luz» (2026)? Se borrará 1 cargo sin pagar (jul-26) y se conservará 1 pagado (mar-26). El recibo de 2027 no cambia. No se puede deshacer.'
+        );
+    });
+
+    test('los rechazados se nombran porque siguen debiéndose (DC-01)', () => {
+        assert.equal(avisoRechazados([]), '');
+        assert.equal(avisoRechazados(['2026-09-10']), 'Se borrará 1 cargo rechazado (sep-26), que sigue debiéndose.');
+        assert.equal(avisoRechazados(['2026-09-10', '2026-05-10']), 'Se borrarán 2 cargos rechazados (de may-26 a sep-26), que siguen debiéndose.');
+    });
+
+    test('el resultado sale de la respuesta del servidor', () => {
+        const r = { borrados: 3, conservados: 2, fechasConservadas: ['2026-01-10', '2026-03-10'], reciboEliminado: false };
+        assert.equal(resumenLimpieza(r), 'Se han borrado 3 cargos sin pagar y se han conservado 2 pagados (de ene-26 a mar-26). El recibo no se creará en los años siguientes.');
+        assert.equal(resumenLimpieza({ ...r, borrados: 1, conservados: 1, fechasConservadas: ['2026-03-10'] }), 'Se ha borrado 1 cargo sin pagar y se ha conservado 1 pagado (mar-26). El recibo no se creará en los años siguientes.');
+        assert.equal(resumenLimpieza({ ...r, reciboEliminado: true }), 'Recibo eliminado');
+    });
+
+    test('un cargo antiguo sin fecha no rompe los textos', () => {
+        assert.match(preguntaLimpieza({ sinPagar: [null], pagados: [null, '2026-03-10'], anioPosterior: null }, recibo), /1 cargo sin pagar y se conservarán 2 pagados \(mar-26\)/);
     });
 });
 

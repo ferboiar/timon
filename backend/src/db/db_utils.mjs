@@ -13,7 +13,7 @@ import { hoyEnZona } from './db_ajustes.mjs';
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
-import { cambiaCargoPagado, fechasInformadas, normalizarConceptoRecibo, validarBorradoRecibo, validarRecibo } from '../utils/validacionRecibos.mjs';
+import { cambiaCargoPagado, fechasInformadas, normalizarConceptoRecibo, validarBorradoRecibo, validarLimpieza, validarRecibo } from '../utils/validacionRecibos.mjs';
 
 const validFilters = ['periodicidad', 'fecha', 'año', 'concepto', 'categoria', 'estado', 'activo'];
 
@@ -39,7 +39,8 @@ async function getRecibos(filters) {
     try {
         connection = await getConnection();
         let query = `
-            SELECT r.*, c.nombre AS categoria, fc.id AS fc_id, fc.recibo_id, fc.fecha, fc.estado, fc.activo, fc.comentario, fc.importe AS importe_cargo, fc.modificado_por AS cargo_modificado_por
+            SELECT r.*, c.nombre AS categoria, fc.id AS fc_id, fc.recibo_id, fc.fecha, fc.estado, fc.activo, fc.comentario, fc.importe AS importe_cargo, fc.modificado_por AS cargo_modificado_por,
+                   EXISTS (SELECT 1 FROM fechas_cargo fa WHERE fa.recibo_id = r.id AND fa.activo = 1) AS recibo_activo
             FROM recibos r
             LEFT JOIN fechas_cargo fc ON r.id = fc.recibo_id
             LEFT JOIN categorias c ON r.categoria_id = c.id
@@ -219,6 +220,12 @@ function importeDelCargo(estado, cargoActual, cargoPeticion, importeRecibo) {
 /** Mes AAAA-MM de una fecha local. */
 const mesDe = (hoy) => hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
 
+/** Mensaje al borrar entero un recibo con pagados: cómo quitar solo lo demás, si lo hay, y cómo borrarlo todo (DC-101). */
+const mensajeReciboConPagados = (haySinPagar, rol) =>
+    'No se puede borrar un recibo con cargos pagados.' +
+    (haySinPagar ? ' Para quitar solo lo que quedó sin pagar, desactívalo y usa «Limpiar cargos sin pagar» en «Inactivos».' : '') +
+    (rol === 'admin' ? ' Para borrarlo entero, activa «Permitir editar/borrar recibos pagados» en Ajustes › Administrar recibos.' : ' Para borrarlo entero, pide a un administrador que lo haga.');
+
 /** Mensaje de DC-21, que dice cómo seguir según quien lo recibe (DC-100). */
 const mensajePagadoCerrado = (verbo, rol) =>
     `Un cargo pagado solo se puede ${verbo} durante el mes en que vence. ` +
@@ -332,7 +339,7 @@ async function aplicarPrivacidadEnCadena(connection, ids, reciboId, propietarioI
  * @param {boolean} [permitirFueraDeAnio=false] - Si es true (la ruta solo lo activa para un administrador, DC-29), no se rechazan las fechas fuera del año natural del recibo (DC-14).
  * @param {boolean} [permitirPagados=false] - Si es true (la ruta solo lo activa para un administrador, DC-21), un cargo pagado se puede cambiar fuera del mes en que vence; si no, lanza un error con status 409 (F-91, DC-100).
  * @param {string} [rol=null] - Rol de quien guarda; solo decide qué consejo da ese mensaje.
- * @returns {{fechasReescritas: number, fechasConservadas: number}} - En modo automático sobre un recibo con fechas, cuántas fechas pendientes se reescribieron y cuántas se conservaron; en los demás casos, 0 y 0.
+ * @returns {{fechasReescritas: number, fechasConservadas: number}} - En modo automático sobre un recibo con fechas, cuántas fechas pendientes se reescribieron y cuántas se conservaron; en los demás casos, 0 y 0. Solo al reactivar un recibo inactivo que ya no se replicaba lleva además `replica`: si vuelve a hacerlo (DC-101).
  * @throws {Error} - Si falta algún parámetro obligatorio o si algún parámetro no es válido.
  */
 async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo, propietarioId, cuenta_id, fecha_inicial, modoFechas, permitirFueraDeAnio = false, es_privado = null, usuarioId = null, permitirPagados = false, rol = null) {
@@ -474,6 +481,9 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                     }
                     return importeDelCargo(nuevo.estado, guardado, nuevo, importe);
                 };
+
+                // DC-101: antes de escribir, ¿está inactivo entero y dejó de replicarse?
+                const [[previo]] = await connection.execute('SELECT r.replicar, MAX(fc.activo) AS activo FROM recibos r JOIN fechas_cargo fc ON fc.recibo_id = r.id WHERE r.id = ? GROUP BY r.id', [id]);
 
                 let cambiaPrivacidad = false;
                 if (valorPrivado !== null) {
@@ -646,6 +656,13 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                 const activoDelRecibo = cargo?.[0]?.activo;
                 if (activoDelRecibo !== undefined && activoDelRecibo !== null) {
                     await connection.execute('UPDATE fechas_cargo SET activo = ?, modificado_por = ? WHERE recibo_id = ?', [activoDelRecibo, usuarioId, id]);
+
+                    // DC-101: reactivar un recibo inactivo entero le devuelve la copia anual, salvo que sea de un año anterior: nacerían cargos atrasados
+                    if (activoDelRecibo && previo?.activo === 0 && previo.replicar === 0) {
+                        resultadoFechas.replica = anioRecibo >= Number(mesActual.slice(0, 4));
+                        if (resultadoFechas.replica) await connection.execute('UPDATE recibos SET replicar = 1 WHERE id = ?', [id]);
+                        console.log(`recibos - reactivación: recibo ${id} de ${anioRecibo}, ${resultadoFechas.replica ? 'vuelve a replicarse' : 'sigue sin replicarse'}`);
+                    }
                 }
             } else {
                 throw new ErrorDeNegocio('El recibo con el ID especificado no existe.', 404);
@@ -732,6 +749,23 @@ class ErrorDeRecibo extends ErrorDeNegocio {
 }
 
 /**
+ * Borra un recibo que ya no tiene cargos, dentro de la transacción de quien llama (DC-18): 409 si tiene uno posterior, y
+ * su origen queda con replicar = 0 para que el evento anual no lo recree.
+ */
+async function borrarReciboSinCargos(connection, id, reciboOrigenId, usuarioId) {
+    const [sucesores] = await connection.execute('SELECT id FROM recibos WHERE recibo_origen_id = ?', [id]);
+    if (sucesores.length > 0) {
+        throw new ErrorDeRecibo('No se puede borrar un recibo que tiene recibos de años posteriores.', 409);
+    }
+
+    const [result] = await connection.execute('DELETE FROM recibos WHERE id = ?', [id]);
+    if (reciboOrigenId) {
+        await connection.execute('UPDATE recibos SET replicar = 0, modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [usuarioId, reciboOrigenId]);
+    }
+    return result.affectedRows > 0;
+}
+
+/**
  * Elimina un recibo completo o solo una fecha de cargo (DC-18).
  * - Con fecha solo se borra ese cargo, sea cual sea la periodicidad; si era el último, también el recibo.
  * - Si lo que se borra tiene cargos pagados, o el recibo tiene recibos de años posteriores, lanza un error con status 409.
@@ -761,11 +795,11 @@ async function deleteRecibo(id, fecha, periodicidad, hoy, forzar = false, usuari
         const filtroFecha = soloUnaFecha ? ' AND fecha = ?' : '';
         const parametros = soloUnaFecha ? [id, fecha] : [id];
 
-        const filtroPagados = soloUnaFecha ? filtroFecha + " AND DATE_FORMAT(fecha, '%Y-%m') <> ?" : '';
-        const parametrosPagados = soloUnaFecha ? [id, fecha, mesDe(hoy)] : [id];
-        const [[pagados]] = await connection.execute(`SELECT COUNT(*) AS total FROM fechas_cargo WHERE recibo_id = ? AND estado = 'cargado'${filtroPagados}`, parametrosPagados);
-        if (!forzar && Number(pagados.total) > 0) {
-            throw new ErrorDeRecibo(soloUnaFecha ? mensajePagadoCerrado('borrar', rol) : 'No se puede borrar un recibo con cargos pagados.', 409);
+        // Se bloquean todos los que se van a borrar, no solo los pagados: así ninguno puede pagarse antes del DELETE (DC-101)
+        const [afectados] = await connection.execute(`SELECT estado, fecha FROM fechas_cargo WHERE recibo_id = ?${filtroFecha} FOR UPDATE`, parametros);
+        const pagados = afectados.filter((c) => c.estado === 'cargado');
+        if (!forzar && pagados.length > 0 && !(soloUnaFecha && fecha.slice(0, 7) === mesDe(hoy))) {
+            throw new ErrorDeRecibo(soloUnaFecha ? mensajePagadoCerrado('borrar', rol) : mensajeReciboConPagados(pagados.length < afectados.length, rol), 409);
         }
 
         const [cargos] = await connection.execute(`DELETE FROM fechas_cargo WHERE recibo_id = ?${filtroFecha}`, parametros);
@@ -782,23 +816,59 @@ async function deleteRecibo(id, fecha, periodicidad, hoy, forzar = false, usuari
             }
         }
 
-        const [sucesores] = await connection.execute('SELECT id FROM recibos WHERE recibo_origen_id = ?', [id]);
-        if (sucesores.length > 0) {
-            throw new ErrorDeRecibo('No se puede borrar un recibo que tiene recibos de años posteriores.', 409);
-        }
-
-        const [result] = await connection.execute('DELETE FROM recibos WHERE id = ?', [id]);
-        if (reciboOrigenId) {
-            await connection.execute('UPDATE recibos SET replicar = 0, modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [usuarioId, reciboOrigenId]);
-        }
+        const borrado = await borrarReciboSinCargos(connection, id, reciboOrigenId, usuarioId);
         await connection.commit();
-        return result.affectedRows > 0;
+        return borrado;
     } catch (error) {
         if (connection) await connection.rollback();
         if (esErrorDeReferencia(error)) {
             throw new ErrorDeRecibo('No se puede borrar el recibo porque tiene datos asociados.', 409);
         }
         if (error.status !== 409) console.error('API. Error al eliminar el recibo: ', error);
+        throw error;
+    } finally {
+        if (connection) connection.release();
+    }
+}
+
+/**
+ * Limpia un recibo inactivo (F-89, DC-101): borra los cargos sin pagar y conserva siempre los pagados. No hay permiso que lo
+ * cambie; para borrar pagados está `deleteRecibo`. Si no hay ninguno pagado, borra el recibo entero.
+ * - Solo actúa si `cargos` (id, estado y fecha de todos los del recibo) coincide con lo guardado: es lo que anunció el aviso.
+ * - El recibo que se conserva queda con replicar = 0, para que la generación anual no lo copie.
+ * @returns {{borrados: number, conservados: number, fechasConservadas: string[], reciboEliminado: boolean}}
+ * @throws {Error} - Con status 404 si no existe, o 409 si ha cambiado, tiene cargos activos, no hay nada que limpiar o tendría que borrarse y tiene uno posterior
+ */
+async function limpiarSinPagar(id, cargos, usuarioId = null) {
+    validarLimpieza({ id, cargos });
+    const huella = (lista) => lista.map((c) => `${Number(c.id)} ${c.fecha} ${c.estado}`).sort().join(', ');
+    let connection;
+    try {
+        connection = await getConnection();
+        await connection.beginTransaction();
+
+        const [[recibo]] = await connection.execute('SELECT recibo_origen_id FROM recibos WHERE id = ? FOR UPDATE', [id]);
+        if (!recibo) throw new ErrorDeRecibo('No se ha encontrado el registro.', 404);
+
+        const [actuales] = await connection.execute('SELECT id, fecha, estado, activo FROM fechas_cargo WHERE recibo_id = ? ORDER BY fecha, id FOR UPDATE', [id]);
+        if (huella(actuales) !== huella(cargos)) throw new ErrorDeRecibo('El recibo ha cambiado. Revisa los cargos y vuelve a intentarlo.', 409);
+        if (actuales.some((c) => c.activo)) throw new ErrorDeRecibo('El recibo tiene cargos activos. Desactívalo entero antes de limpiarlo.', 409);
+
+        const pagados = actuales.filter((c) => c.estado === 'cargado');
+        const sinPagar = actuales.filter((c) => c.estado !== 'cargado');
+        if (sinPagar.length === 0) throw new ErrorDeRecibo('El recibo no tiene cargos sin pagar: no hay nada que limpiar.', 409);
+
+        await connection.execute("DELETE FROM fechas_cargo WHERE recibo_id = ? AND estado <> 'cargado'", [id]);
+        const reciboEliminado = pagados.length === 0;
+        if (reciboEliminado) await borrarReciboSinCargos(connection, id, recibo.recibo_origen_id, usuarioId);
+        else await connection.execute('UPDATE recibos SET replicar = 0, modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [usuarioId, id]);
+
+        await connection.commit();
+        console.log(`recibos - limpieza: recibo ${id}, borrados [${huella(sinPagar)}], conservados ${pagados.length}, recibo eliminado ${reciboEliminado ? 'sí' : 'no'}`);
+        return { borrados: sinPagar.length, conservados: pagados.length, fechasConservadas: pagados.map((c) => c.fecha), reciboEliminado };
+    } catch (error) {
+        if (connection) await connection.rollback();
+        if (esErrorDeReferencia(error)) throw new ErrorDeRecibo('No se puede borrar el recibo porque tiene datos asociados.', 409);
         throw error;
     } finally {
         if (connection) connection.release();
@@ -934,4 +1004,4 @@ async function generarRecibosAnio(simular = true, fechaSimulada = null) {
 // `bloquearCadenaDeRecibos` y `aplicarPrivacidadEnCadena` se exportan para las pruebas de la carrera
 // de F-61, que necesitan abrir la ventana entre la lectura de la cadena y su bloqueo (mismo criterio
 // que `generarFechasFuturas` en `backend/test/fechas.test.mjs`).
-export { aplicarPrivacidadEnCadena, bloquearCadenaDeRecibos, completarFechasAnio, deleteRecibo, fechasFaltantes, generarFechasDelAnio, generarFechasFuturas, generarRecibosAnio, getRecibos, importeDelCargo, pushRecibo };
+export { aplicarPrivacidadEnCadena, bloquearCadenaDeRecibos, completarFechasAnio, deleteRecibo, fechasFaltantes, generarFechasDelAnio, generarFechasFuturas, generarRecibosAnio, getRecibos, importeDelCargo, limpiarSinPagar, pushRecibo };

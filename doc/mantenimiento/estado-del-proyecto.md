@@ -25,10 +25,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
     a toda la API.
   - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
     pantalla siempre lo envía. En un pagado fuera de su mes ya no se pierde: `409` (`DC-100`). Anotado en [#320](https://github.com/ferboiar/timon/issues/320), junto a `F-77`.
-- Recibos, orden acordado (2026-12-26), con `U-40` (`DC-99`) y `F-91` (`DC-100`) ya resueltos: `F-89` ([#376](https://github.com/ferboiar/timon/issues/376)), limpiar los cargos sin pagar y conservar los
-  pagados; `F-90` ([#378](https://github.com/ferboiar/timon/issues/378)), generación anual de los inactivos, con migración. Decisiones reservadas: `DC-101` para `F-89` y `DC-102` para `F-90`. Las dependencias se intercalan.
-  - Por decidir: si el borrado de un recibo agrupado en las demás tarjetas sigue la política de `F-89`. Hoy, con algún
-    pagado, responde `409`.
+- Recibos, orden acordado (2026-12-26), con `U-40` (`DC-99`), `F-91` (`DC-100`) y `F-89` (`DC-101`) ya resueltos: `F-90` ([#378](https://github.com/ferboiar/timon/issues/378)), generación anual de los inactivos, con migración. Decisión reservada: `DC-102`. Las dependencias se intercalan.
   - Medido, menor: `POST /api/recibos/:id/generar-fechas` responde `500`, sin escribir nada, con un id mal formado.
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
@@ -99,6 +96,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-98 | Al cambiar el importe de un pago de Anticipos, o al cancelarlo o recuperarlo, el plan se concilia siempre: absorben los posteriores hasta 1,5 × sugerido o se crean cuotas; lo que sobra se recorta y las cuotas a cero se eliminan; un importe mayor que lo que queda da `400`; tope de 1200 pagos en total. Sustituye a DC-40 y a los puntos 2, 3 y 4 de DC-94. La pantalla avisa antes de cancelar o recuperar un pago y resume después lo que ha cambiado. Borrado (DC-12), sustitución, alta y cambio del principal quedan fuera (`F-82`). |
 | DC-99 | En Recibos y en el calendario, un cargo pagado se ve y se suma siempre, aunque esté inactivo; los inactivos sin pagar solo se ven con «Mostrar inactivos» (`src/views/pages/visibilidadRecibos.js`). Modifica DC-34. |
 | DC-100 | El servidor protege los cargos pagados: solo cambian o se borran durante el mes en que vencen, salvo con el interruptor de DC-21 de un administrador; fuera de él, `409` (`doc/routes/recibos.md`). |
+| DC-101 | Limpiar un recibo inactivo borra lo no pagado y conserva siempre los pagados; deja de replicarse hasta que se reactiva en su año (`doc/routes/recibos.md`). |
 
 
 
