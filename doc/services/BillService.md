@@ -13,6 +13,7 @@ El servicio `BillService` actúa como intermediario entre la interfaz de usuario
 | `getBills()` | Obtiene todos los recibos disponibles | `GET /api/recibos` |
 | `saveBill(bill)` | Crea o actualiza un recibo; el servidor guarda el concepto en minúsculas (DC-31). Si responde con un error, como el 409 de un pagado fuera de su mes (DC-100), lanza uno con su mensaje | `POST /api/recibos` |
 | `deleteBill(id, fecha, periodicidad, permitirPagados = false)` | Elimina un recibo o una fecha de cargo específica. Con `permitirPagados` envía `permitirPagados=1`, que el servidor solo acepta de un administrador (DC-21). Si el servidor responde 409 (cargos pagados o recibo con sucesor) o 404 (el cargo ya no existe, F-87), lanza un error con el mensaje del servidor | `DELETE /api/recibos/:id` |
+| `limpiarSinPagar(id, cargos)` | Borra los cargos sin pagar de un recibo inactivo y conserva los pagados (F-89, DC-101). `cargos` son todos los del recibo, con `id`, `estado` y `fecha` | `POST /api/recibos/:id/limpiar-sin-pagar` |
 | `generateBillDates(id)` | Añade a un recibo las fechas generables que le faltan (botón «Generar nuevas fechas», DC-22) | `POST /api/recibos/:id/generar-fechas` |
 
 ### Filtrado de Recibos

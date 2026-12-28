@@ -11,6 +11,7 @@ Este módulo implementa las rutas de la API REST para la gestión de recibos y s
 | `GET` | `/api/recibos` | Obtiene recibos con filtros opcionales |
 | `POST` | `/api/recibos` | Crea o actualiza un recibo con sus fechas de cargo |
 | `DELETE` | `/api/recibos/:id` | Elimina un recibo o una fecha de cargo específica; 409 si hay cargos pagados o el recibo tiene sucesor |
+| `POST` | `/api/recibos/:id/limpiar-sin-pagar` | Borra los cargos sin pagar de un recibo inactivo y conserva siempre los pagados (F-89, DC-101) |
 | `POST` | `/api/recibos/:id/generar-fechas` | Añade las fechas generables que faltan en el año en curso (las posteriores al último cargo y los huecos cuya fecha aún no ha llegado), siguiendo la secuencia del recibo (DC-22); responde 404 si el recibo no existe y 409 si no tiene fechas o su ejercicio está cerrado |
 
 ## Características Principales
@@ -35,7 +36,7 @@ Esta ruta permite obtener todos los recibos o filtrarlos según diversos criteri
 - `estado`: Filtrar por uno o varios estados de cargo separados por comas (`pendiente`, `cargado`, `rechazado`), validados contra el ENUM. Los atrasados piden `pendiente,rechazado`, porque un rechazado sigue debiéndose (DC-01)
 - `activo`: Filtrar por estado de actividad (1 activo, 0 inactivo)
 
-La respuesta es un array de objetos con los datos de los recibos y sus fechas de cargo correspondientes. Cada objeto incluye `importe` (el del recibo) e `importe_cargo` (el real del cargo, vacío si está pendiente). Las columnas `DATE` (`fecha_inicial` del recibo y `fecha` del cargo) se devuelven como texto `YYYY-MM-DD` (F-13, DC-05).
+La respuesta es un array de objetos con los datos de los recibos y sus fechas de cargo correspondientes. Cada objeto incluye `importe` (el del recibo) e `importe_cargo` (el real del cargo, vacío si está pendiente), y `recibo_activo` (1 si el recibo tiene algún cargo activo, aunque el filtro no lo devuelva; F-89). Las columnas `DATE` (`fecha_inicial` del recibo y `fecha` del cargo) se devuelven como texto `YYYY-MM-DD` (F-13, DC-05).
 
 ### Crear o actualizar un recibo (POST /api/recibos)
 
@@ -91,6 +92,15 @@ Hasta `F-91`, la tercera fila valía 1 y reactivaba todos los cargos del recibo.
 
 La respuesta 201 incluye, además de `message`, `fechasReescritas` y `fechasConservadas`: ambos valen 0 salvo en modo automático sobre un recibo con fechas.
 
+Al reactivar un recibo inactivo que había dejado de copiarse cada año, incluye además `replica` (DC-101):
+
+| Recibo con `replicar = 0` y **todos** sus cargos inactivos, al que se envía `activo` 1 | `replicar` | `replica` |
+|---|---|---|
+| Del año en curso o posterior | Pasa a 1 | `true` |
+| De un año anterior | Sigue en 0: copiarlo crearía cargos atrasados de los años intermedios | `false` |
+
+En cualquier otra edición (sin `activo` en el primer elemento, con algún cargo ya activo o si ya se copiaba) no cambia nada y `replica` no aparece. Queda traza: `recibos - reactivación: recibo N de AAAA, vuelve a replicarse` o `sigue sin replicarse`.
+
 #### Año del recibo (DC-14, DC-29)
 
 Todas las fechas de un recibo deben caer en su año natural (el de su `fecha_inicial`; en un alta manual sin ella, el de la primera fecha de `cargo`). «Primera» es la primera informada en el orden de la lista, no la más antigua, y es la que se guarda como `fecha_inicial`. Un alta con `cargo` pero sin ninguna fecha responde 400 «Indica al menos una fecha de cargo.» (F-75). Si alguna cae fuera —una fecha de `cargo`, una `fecha_inicial` de otro año al editar, o fechas pendientes que el modo `auto` desplazaría al año siguiente—, `pushRecibo` lanza un error y la ruta responde 400 con el mensaje «Todas las fechas de un recibo deben ser del año AAAA…» en el campo `error`, sin modificar el recibo. Para otro año se usa otro recibo.
@@ -129,6 +139,9 @@ Esta ruta permite eliminar un recibo completo o solo una fecha de cargo específ
   - Si era la última fecha de cargo, se elimina también el recibo.
   - Si el recibo no tiene ningún cargo en esa fecha, responde 404 «El recibo no tiene ningún cargo en esa fecha.» y no escribe nada (F-87). También si el recibo no tiene cargos: ese se elimina sin `fecha`.
 - Si el recibo (o la fecha indicada) tiene cargos pagados, responde 409 y no borra nada (DC-18), salvo que un administrador envíe `permitirPagados=1` (DC-21). Un cargo pagado suelto sí se borra durante el mes en que vence; fuera de él, antes o después, el mensaje es el de la edición con «borrar» (DC-100). También responde 409 si el recibo tiene recibos de años posteriores. Al borrar un recibo que procede de otro, el origen queda con `replicar = 0`.
+- El mensaje de un recibo entero con pagados dice cómo seguir: limpiar lo que quedó sin pagar, si lo hay, y cómo borrarlo todo según el rol (DC-101).
+- Los cargos que se van a borrar se leen con bloqueo, también los que no están pagados: ninguno puede pagarse antes del borrado (F-89).
+- **No comprueba si el recibo está activo.** Para uno inactivo, la ruta siguiente sí lo hace.
 
 **Validación (F-87).** Un `id` que no sea un entero positivo, o una `fecha` informada que no sea de calendario con el formato `YYYY-MM-DD`, responde 400 antes que el 404 y el 403 del registro (DC-91). Los errores usan el campo `message`. Medido antes del cambio en `conta_hogar_http_test`:
 
@@ -148,6 +161,35 @@ Esta ruta permite eliminar un recibo completo o solo una fecha de cargo específ
 | `fecha` | String | Fecha del cargo a eliminar (`YYYY-MM-DD`). Omitida, se elimina el recibo entero | No |
 | `periodicidad` | String | Periodicidad del recibo | No |
 | `permitirPagados` | String | `1` para permitir borrar cargos pagados fuera del mes en que vencen y recibos enteros con pagados; solo se aplica si el usuario es administrador (opción de sesión de Ajustes, DC-21) | No |
+
+### Limpiar los cargos sin pagar (POST /api/recibos/:id/limpiar-sin-pagar)
+
+Borra los cargos pendientes y rechazados de un recibo **inactivo** y conserva los pagados, de cualquier fecha (F-89, DC-101). Exige permiso de borrado. Ningún rol ni parámetro permite borrar aquí un pagado: `permitirPagados` se ignora.
+
+El cuerpo lleva **todos** los cargos del recibo, también los pagados, tal como los vio el usuario. Si el id, el estado o la fecha de alguno ya no coinciden, no se escribe nada:
+
+```json
+{ "cargos": [{ "id": 10, "estado": "cargado", "fecha": "2026-03-10" }, { "id": 11, "estado": "pendiente", "fecha": "2026-06-10" }] }
+```
+
+| Situación | Resultado |
+|---|---|
+| Tiene pagados | Se conservan intactos; el recibo queda con `replicar = 0` y no se copia a los años siguientes. Un recibo posterior no lo impide ni cambia |
+| No tiene pagados | Se borra el recibo, y su origen queda con `replicar = 0` (DC-18) |
+
+Respuesta `200`: `message`, `borrados`, `conservados`, `fechasConservadas` y `reciboEliminado`.
+
+Errores, en el campo `error` y en este orden (DC-91):
+
+| Código | Causa |
+|---|---|
+| 403 | El rol no puede borrar |
+| 400 | `id` no válido; `cargos` vacío, repetido o con un `id`, `estado` o `fecha` no válidos |
+| 404 / 403 | El recibo no existe, o no se puede borrar por ser privado de otro |
+| 409 | «El recibo ha cambiado. Revisa los cargos y vuelve a intentarlo.» |
+| 409 | «El recibo tiene cargos activos. Desactívalo entero antes de limpiarlo.» |
+| 409 | «El recibo no tiene cargos sin pagar: no hay nada que limpiar.» |
+| 409 | «No se puede borrar un recibo que tiene recibos de años posteriores.», si no tiene pagados |
 
 ## Sistema de Propiedad y Acceso
 
@@ -231,6 +273,8 @@ Las rutas usan la utilidad común `backend/src/utils/errorDeNegocio.mjs` (F-47):
 Cada borrado deja `recibos - borrado: recibo N, cargo del AAAA-MM-DD` (o `entero`) y cada rechazo, `recibos - borrado rechazado: motivo` (F-87, DC-09).
 
 Al cambiar un pagado fuera de su mes con `permitirPagados`, `recibos - edición de pagado fuera de su mes: recibo N, cargo M del AAAA-MM-DD, con permitirPagados`. Si se rechaza, `recibos - alta o edición: motivo` (DC-100).
+
+Cada limpieza deja `recibos - limpieza: recibo N, borrados [id fecha estado, …], conservados M, recibo eliminado sí/no`, que es lo único que queda de los cargos borrados; cada rechazo, `recibos - limpieza rechazada: motivo` (DC-101).
 
 Al guardar un recibo en modo automático, `pushRecibo` registra en el log cada fecha reescrita, conservada o sin cambios (DC-09); el detalle está en [db_utilsBill](../db/db_utilsBill.md#trazas-en-el-log).
 
