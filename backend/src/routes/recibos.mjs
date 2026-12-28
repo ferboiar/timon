@@ -12,7 +12,7 @@
 // Importamos Router de express para crear rutas
 import { completarFechasAnio, deleteRecibo, getRecibos, limpiarSinPagar, pushRecibo } from '#backend/db/db_utils.mjs';
 import { autorizar } from '#backend/middleware/auth.mjs';
-import { leerEsPrivado } from '#backend/utils/parametros.mjs';
+import { leerEnteroPositivo, leerEsPrivado } from '#backend/utils/parametros.mjs';
 import { filtrarVisibles } from '../utils/autorizacion.mjs';
 import { asegurarBorrado, asegurarCambioPrivacidad, asegurarEdicion, privacidadParaGuardar, registroDeRecibo } from '../utils/propiedad.mjs';
 import { detalleParaLog, responderError } from '../utils/errorDeNegocio.mjs';
@@ -151,14 +151,16 @@ router.post('/:id/limpiar-sin-pagar', autorizar('recibos', 'borrado'), async (re
 // Ruta para generar nuevas fechas de cargo para un recibo específico
 router.post('/:id/generar-fechas', autorizar('recibos', 'escritura'), async (req, res) => {
     try {
-        const { id } = req.params;
+        const id = leerEnteroPositivo(req.params.id, 'id'); // F-94, DC-91: la base leería «15abc» como 15
         asegurarEdicion(req.usuario, await registroDeRecibo(id), 'recibos');
         const creadas = await completarFechasAnio(id, undefined, undefined, req.usuario.id);
+        console.log(`recibos - generar-fechas: recibo ${id}, ${creadas} fecha(s) añadidas`);
         res.status(200).json({
             message: creadas > 0 ? 'Se han añadido ' + creadas + ' fecha(s) de cargo hasta completar el año' : 'No faltan fechas de cargo para completar el año',
             creadas
         });
     } catch (error) {
+        console.log('recibos - generar-fechas rechazada: ' + detalleParaLog(error));
         responderError(res, error, 'No se pudieron generar nuevas fechas.', { contexto: 'recibos - generar-fechas' });
     }
 });

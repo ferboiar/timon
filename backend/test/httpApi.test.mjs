@@ -4801,6 +4801,72 @@ describe('F-89: limpiar los cargos sin pagar de un recibo inactivo', () => {
         }
     });
 
+    const generarFechas = (r, rol = 'usuario') => peticion('POST', `/api/recibos/${r}/generar-fechas`, { token: banco.tokens[rol], cuerpo: {} });
+
+    test('generar-fechas: con todos los cargos inactivos, 409 sin escribir; si hay alguno activo, las nuevas nacen activas (F-93, DC-102)', async () => {
+        const INACTIVO = 'El recibo está inactivo. Reactívalo para añadir fechas.';
+        const [MAR, JUN, SEP, DIC] = ['03', '06', '09', '12'].map((mes) => `${anio}-${mes}-10`);
+        for (const [nombre, cargos, error, activos] of [
+            ['inactivo con un pagado', [[MAR, 'cargado']], INACTIVO],
+            ['inactivo sin pagar', [[MAR, 'pendiente']], INACTIVO],
+            ['inactivo sin fechas que añadir', [MAR, JUN, SEP, DIC].map((f) => [f, 'pendiente']), INACTIVO],
+            ['inactivo de un año cerrado', [[`${anio - 1}-03-10`, 'cargado']], 'El ejercicio de este recibo está cerrado.'],
+            ['activo', [[MAR, 'cargado', 1]], null, '1111'],
+            ['mixto, último inactivo', [[MAR, 'cargado', 1], [JUN, 'pendiente']], null, '1011'],
+            ['mixto, último activo', [[MAR, 'cargado'], [JUN, 'pendiente', 1]], null, '0111']
+        ]) {
+            const s = await sembrar(cargos);
+            const antes = await foto();
+            const { resultado: r, lineas } = await conCapturaDeConsola(() => generarFechas(s.r));
+            assert.deepEqual([r.estado, r.cuerpo.error ?? null], [error ? 409 : 200, error], nombre);
+            if (error) {
+                assert.equal(await foto(), antes, nombre + ': nada escrito');
+                assert.ok(lineas.some((l) => l.startsWith('L recibos - generar-fechas rechazada: ')), nombre);
+            } else {
+                const filas = await q("SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, activo FROM fechas_cargo WHERE recibo_id = ? ORDER BY fecha", [s.r]);
+                assert.deepEqual([filas.map((c) => c.fecha), filas.map((c) => c.activo).join('')], [[MAR, JUN, SEP, DIC], activos], nombre);
+                assert.ok(lineas.includes(`L recibos - generar-fechas: recibo ${s.r}, ${4 - cargos.length} fecha(s) añadidas`), nombre + lineas.join('\n'));
+            }
+        }
+    });
+
+    test('generar-fechas espera a quien activa o desactiva el recibo y decide con lo confirmado (F-93)', async () => {
+        for (const [antes, despues, estado, cargos] of [[0, 1, 200, 4], [1, 0, 409, 1]]) {
+            const s = await sembrar([[`${anio}-03-10`, 'cargado', antes]]);
+            const c2 = await conexion();
+            try {
+                await c2.beginTransaction();
+                await c2.query('SELECT id FROM recibos WHERE id = ? FOR UPDATE', [s.r]);
+                const promesa = generarFechas(s.r);
+                let esperando = false;
+                for (let i = 0; i < 200 && !esperando; i++) {
+                    const [[{ n }]] = await c2.query("SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND COMMAND = 'Execute' AND TIME_MS > 100 AND INFO LIKE 'SELECT periodicidad%'");
+                    esperando = Number(n) > 0;
+                    if (!esperando) await new Promise((resolver) => setTimeout(resolver, 50));
+                }
+                await c2.query('UPDATE fechas_cargo SET activo = ? WHERE recibo_id = ?', [despues, s.r]);
+                await c2.commit();
+                assert.deepEqual([esperando, (await promesa).estado, (await leer(s.r)).length], [true, estado, cargos], `de ${antes} a ${despues}`);
+            } finally {
+                await c2.rollback().catch(() => {});
+                await c2.end();
+            }
+        }
+    });
+
+    test('generar-fechas: un id mal formado da 400 y no actúa sobre el recibo que empieza por ese número (F-94)', async () => {
+        const s = await sembrar([[`${anio}-03-10`, 'cargado', 1]]);
+        const antes = await foto();
+        for (const id of [s.r + 'abc', '0' + s.r, s.r + '.0', 'abc', '0', '-1', '1.5', '%20', '9'.repeat(30)]) {
+            const r = await generarFechas(id);
+            assert.deepEqual([r.estado, r.cuerpo.error], [400, 'El parámetro id debe ser un número entero positivo'], id);
+        }
+        assert.equal((await generarFechas('abc', 'reader')).estado, 403, 'el rol va antes');
+        assert.equal((await generarFechas(99999999)).estado, 404);
+        assert.equal(await foto(), antes);
+        assert.equal((await generarFechas(s.r)).estado, 200);
+    });
+
     test('replicar solo vuelve a 1 al reactivar con el interruptor un recibo inactivo entero del año en curso o posterior (U-44)', async () => {
         const VACIO = { id: null, fecha: null, activo: null };
         const ACTIVAR = { ...VACIO, activo: 1 };

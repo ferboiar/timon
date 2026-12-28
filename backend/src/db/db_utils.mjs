@@ -921,12 +921,13 @@ function fechasFaltantes(fechaInicial, periodicidad, fechasExistentes, anioActua
 
 /**
  * Añade a un recibo las fechas generables que le faltan (botón «Generar nuevas fechas»): las posteriores a su último cargo y los
- * huecos intermedios cuya fecha aún no ha llegado. Nunca toca ejercicios cerrados ni fechas existentes.
+ * huecos intermedios cuya fecha aún no ha llegado. Nunca toca ejercicios cerrados ni fechas existentes. Un recibo con todos
+ * sus cargos inactivos no admite fechas; si tiene alguno activo, las nuevas nacen activas (DC-102).
  * @param {number|string} reciboId - ID del recibo
  * @param {number} [anioActual] - Año en curso en la zona horaria de los ajustes (parámetro para poder probar el cierre de ejercicio)
  * @param {Date} [hoy] - Fecha de hoy (parámetro para poder probarlo)
  * @returns {number} - Número de fechas añadidas
- * @throws {Error} - Con status 404 si el recibo no existe, o 409 si no tiene fechas o su ejercicio está cerrado
+ * @throws {Error} - Con status 404 si el recibo no existe, o 409 si no tiene fechas, su ejercicio está cerrado o está inactivo
  */
 async function completarFechasAnio(reciboId, anioActual, hoy, usuarioId = null) {
     let connection;
@@ -951,10 +952,13 @@ async function completarFechasAnio(reciboId, anioActual, hoy, usuarioId = null) 
         if (Number(ultima.fecha.slice(0, 4)) < anioActual) {
             throw new ErrorDeRecibo('El ejercicio de este recibo está cerrado.', 409);
         }
+        if (!cargos.some((c) => c.activo)) {
+            throw new ErrorDeRecibo('El recibo está inactivo. Reactívalo para añadir fechas.', 409);
+        }
 
         const faltantes = fechasFaltantes(recibos[0].fecha_inicial ?? cargos[0].fecha, recibos[0].periodicidad, cargos.map((c) => c.fecha), anioActual, hoy).filter((f) => f.generable);
         for (const f of faltantes) {
-            await connection.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, ?, 'pendiente', '', ?)", [reciboId, f.fecha, ultima.activo]);
+            await connection.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, ?, 'pendiente', '', 1)", [reciboId, f.fecha]);
         }
         if (faltantes.length > 0) {
             await connection.execute('UPDATE recibos SET modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [usuarioId, reciboId]);
