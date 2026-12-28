@@ -52,7 +52,7 @@ Esta ruta permite crear un nuevo recibo o actualizar uno existente si se proporc
 | `importe` | Number o texto decimal | Cantidad del recibo: mayor que 0, hasta `99999999.99` y con dos decimales como máximo. Se guarda el número validado (DC-97, F-75) | Sí |
 | `categoria` | String | Categoría a la que pertenece el recibo | Sí |
 | `cuenta_id` | Number | ID de la cuenta bancaria asociada al recibo: entero positivo de una cuenta que exista | Sí |
-| `cargo` | Array | Lista de fechas de cargo con sus estados. En modo automático se ignora, salvo el `activo` del primer elemento al editar | En modo manual |
+| `cargo` | Array | Lista de fechas de cargo con sus estados. En modo automático se ignora, salvo el `activo` del primer elemento | En modo manual |
 | `fecha_inicial` | String | Fecha desde la que se generan las fechas de cargo en modo automático (YYYY-MM-DD). Obligatoria con `modoFechas` = `auto` | No |
 | `modoFechas` | String | `manual` o `auto`. Con `auto` el servidor genera las fechas; ausente equivale a `manual`, sin exigir `cargo` en el alta. Cualquier otro valor responde 400. **Hallazgo abierto (`F-86`, [#368](https://github.com/ferboiar/timon/issues/368)):** un alta con `fecha_inicial`, sin este campo y sin `cargo`, crea el recibo sin ninguna fecha. Al editar sin este campo ni `cargo`, 400 «Para editar un recibo en modo manual hay que indicar cargo.» | No |
 | `permitirFueraDeAnio` | Boolean | `true` para no rechazar fechas fuera del año del recibo (DC-14). Solo se respeta si quien guarda es administrador; de otro usuario se ignora y se deja una traza (DC-29) | No |
@@ -64,11 +64,23 @@ Cada elemento del array `cargo` debe contener:
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | `id` | Number | ID de la fecha de cargo, entero positivo (solo para actualización: en el alta se ignora) |
-| `fecha` | String | Fecha del cargo: de calendario, `YYYY-MM-DD`, entre los años 1000 y 9999 (DC-96). Un cargo sin fecha (vacía) ni `id`, o con `1970-01-01`, se ignora: no se guarda ni se validan sus demás campos, salvo el `activo` del primero al editar. Sin fecha pero con `id`, al editar se actualiza el resto y se conserva la fecha |
+| `fecha` | String | Fecha del cargo: de calendario, `YYYY-MM-DD`, entre los años 1000 y 9999 (DC-96). Un cargo sin fecha (vacía) ni `id`, o con `1970-01-01`, se ignora: no se guarda ni se validan sus demás campos, salvo el `activo` del primero al editar y en el alta automática. Sin fecha pero con `id`, al editar se actualiza el resto y se conserva la fecha |
 | `estado` | String | Estado del cargo: `pendiente`, `cargado` o `rechazado` (DC-01). Obligatorio con fecha, donde `''` equivale a `pendiente`; al editar sin fecha, si se omite se conserva |
 | `importe` | Number o texto decimal | Importe real del cargo: de 0 a `99999999.99` y con dos decimales como máximo. Omitido, `null` o `''` cuenta como no indicado; un texto no válido, como un espacio, responde 400 y no se toma por 0 (F-75). Al pasarlo a cargado siempre se guarda; en un cargo pendiente solo si difiere del importe del recibo (si coincide, el cargo sigue al recibo). Si no se indica, se conserva el que ya tuviera o, al pagar, el del recibo (DC-15) |
 | `comentario` | String | Comentario opcional, texto bien formado de hasta 65 535 bytes UTF-8, medidos sobre el texto tal como se guarda (F-71). `null` se guarda vacío |
-| `activo` | Boolean/Number | Estado de actividad (1 activo, 0 inactivo). En el alta, cada cargo guarda el suyo; omitido o `null`, 1. Al editar, ver debajo |
+| `activo` | Boolean/Number | Estado de actividad (1 activo, 0 inactivo). En el alta manual, cada cargo guarda el suyo; omitido o `null`, 1. En el alta automática y al editar, ver debajo |
+
+#### `activo` en el alta automática (U-37)
+
+Los cargos los genera el servidor; de `cargo` solo cuenta el `activo` del **primer elemento**:
+
+| Primer elemento | Cargos generados |
+|---|---|
+| No hay, o `activo` omitido o `null` | Todos nacen activos |
+| `activo` 0, 1 o booleano | Todos toman ese valor |
+| Cualquier otro `activo` | `400`, «El campo activo del cargo debe ser 0 o 1.», sin escribir nada |
+
+Ese elemento no crea ningún cargo. La pantalla envía `[{ id: null, fecha: null, activo }]`. Hasta `U-37` el `activo` se ignoraba, y todos nacían activos.
 
 #### `activo` al editar
 
@@ -233,7 +245,7 @@ Este campo asocia el recibo con una cuenta bancaria específica, lo que permite 
 ## Validaciones
 
 La API implementa las siguientes validaciones:
-- El campo `cargo` debe ser un array de objetos, salvo en modo automático, donde se ignora
+- El campo `cargo` debe ser un array de objetos, salvo en modo automático, donde solo cuenta el `activo` del primer elemento
 - La ruta exige `cuenta_id` y `cargo` o `fecha_inicial` según el modo. Después, y otra vez al entrar en `pushRecibo`, `validarRecibo` (`backend/src/utils/validacionRecibos.mjs`) valida `concepto` antes de comprobar el resto de campos obligatorios, de consultar catálogos en BD o de abrir conexión: si falta `concepto` (o solo contiene espacios/NBSP) responde `400` («El concepto del recibo es obligatorio.») antes que «Faltan campos obligatorios: …»; valores no texto (`0`, `false`, `true`, números, objetos) responden `400` («El concepto del recibo debe ser texto.»); los sustitutos UTF-16 sueltos responden `400` («El concepto del recibo contiene caracteres no válidos.»); y más de 30 puntos de código Unicode sobre el valor normalizado responden `400` («El concepto del recibo no puede superar los 30 caracteres.») (`F-69`, `DC-91`).
 - **Orden (F-75, DC-91):** `403` de rol; `400` de modo, `cargo` y cuenta ausente; `es_privado`; `400` de campos; `404` y `403` del registro; `400` de periodicidad, categoría y estado; y, por último, año (DC-14), existencia de la cuenta y, cargo a cargo en el orden de la lista, su pertenencia al recibo (S-25) y el `409` de un pagado (DC-100). `pushRecibo` repite la validación al entrar. Ningún rechazo deja cambios escritos.
 - Si falta alguno de periodicidad, importe o categoría, `Faltan campos obligatorios: …` nombra los campos ausentes; un importe vacío o 0 cuenta como falta. El propietario no se envía: lo asigna el servidor desde el token
@@ -253,7 +265,7 @@ La pantalla no envía ninguno. Medido antes y después en `conta_hogar_http_test
 | `cargo[].fecha` | `'2026/03/05'`, `'2026-3-5'`, con espacios o con hora, el número `20260305` y los años anteriores a 1000 |
 | `cuenta_id`, `id` y `cargo[].id` | `'1.0'` y `'01'`; en `cuenta_id`, también `true` |
 | `cargo[].comentario` | Números, booleanos, listas y objetos; sustitutos UTF-16 sueltos |
-| `cargo[].activo` | `'0'`, `'1'`, `''`, `'true'`, `'false'` y cualquier otro valor que no sea 0, 1, booleano o `null`. `'0'` se guardaba como 1 en modo manual, pero como 0 al editar en automático: también ahí deja de admitirse |
+| `cargo[].activo` | `'0'`, `'1'`, `''`, `'true'`, `'false'` y cualquier otro valor que no sea 0, 1, booleano o `null`. `'0'` se guardaba como 1 en modo manual, pero como 0 al editar en automático: también ahí deja de admitirse. En el alta automática se ignoraba hasta `U-37` |
 | `modoFechas` | Valores distintos de `auto` y `manual` (se trataban como ausentes) |
 | `cargo` | Una lista dentro de la lista; `''` al editar sin `modoFechas` |
 

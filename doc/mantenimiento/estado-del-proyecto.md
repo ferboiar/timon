@@ -25,7 +25,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
     a toda la API.
   - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
     pantalla siempre lo envía. En un pagado fuera de su mes ya no se pierde: `409` (`DC-100`). Anotado en [#320](https://github.com/ferboiar/timon/issues/320), junto a `F-77`.
-- Recibos, orden acordado (2026-12-26), con `U-40` (`DC-99`), `F-91` (`DC-100`) y `F-89` (`DC-101`) ya resueltos: `F-90` ([#378](https://github.com/ferboiar/timon/issues/378)), generación anual de los inactivos, con migración. Decisión reservada: `DC-102`. Las dependencias se intercalan.
+- Recibos, orden acordado (2026-12-26), con `U-40` (`DC-99`), `F-91` (`DC-100`) y `F-89` (`DC-101`) ya resueltos: `F-90` ([#378](https://github.com/ferboiar/timon/issues/378)), generación anual de los inactivos, con migración; en el mismo PR, `F-93` ([#392](https://github.com/ferboiar/timon/issues/392)), en un commit aparte. Decisión reservada: `DC-102`. Las dependencias se intercalan.
   - Medido, menor: `POST /api/recibos/:id/generar-fechas` responde `500`, sin escribir nada, con un id mal formado.
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de

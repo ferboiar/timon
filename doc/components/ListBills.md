@@ -7,7 +7,7 @@ Este documento proporciona documentación detallada sobre el componente `ListBil
 El componente `ListBills` permite la administración completa de recibos periódicos, que representan pagos regulares con fechas de cargo asociadas. Proporciona funcionalidad para:
 - Crear, editar y eliminar recibos
 - Gestionar fechas de cargo asociadas a cada recibo
-- Buscar texto en cada tabla, mostrar u ocultar inactivos y cambiar el año; las periodicidades se muestran en tablas separadas. Sin inactivos, el botón «Mostrar/Ocultar inactivos» queda deshabilitado (U-10, DC-34); los inactivos se muestran siempre en la tarjeta «Inactivos» y los cargos pagados, también en su periodicidad (DC-99)
+- Buscar texto en cada tabla, mostrar u ocultar inactivos y cambiar el año; las periodicidades se muestran en tablas separadas. El botón «Mostrar/Ocultar inactivos» queda deshabilitado si no hay ningún cargo oculto (U-10, DC-34, U-45); los inactivos se muestran siempre en la tarjeta «Inactivos» y los cargos pagados, también en su periodicidad (DC-99)
 - Visualizar el estado de los recibos y sus fechas de cargo
 
 ## Características principales
@@ -220,10 +220,13 @@ Antes de enviar, `guardarRecibo()` comprueba también que todas las fechas sean 
 - La etiqueta «Inactivo» acompaña a cada cargo inactivo, y al recibo agrupado si lo están todos sus cargos.
 - «+» y «Generar nuevas fechas» cuentan todos los cargos, también los ocultos, para no ofrecer una fecha que ya existe.
 - Las filas agrupadas guardan todos los cargos en `cargos` y los que se ven en `bills`. Ningún diálogo se construye con ellos: el del recibo no muestra ni envía sus fechas, así que los cargos ocultos no se pierden al guardar.
-- **El interruptor de activo** se aplica a todos los cargos, también a los ocultos, y solo si se cambia (U-44). En un recibo agrupado parte de «Recibo activo» si lo está algún cargo, igual que la etiqueta. Si no se toca, la petición lleva delante un elemento vacío con `activo: null` y cada cargo conserva el suyo ([contrato](../routes/recibos.md#activo-al-editar)); una fecha nueva toma el del recibo.
+- **El interruptor de activo** se aplica a todos los cargos, también a los ocultos, y solo si se cambia (U-44). En un recibo agrupado parte de «Recibo activo» si lo está algún cargo, igual que la etiqueta. Si no se toca, la petición lleva delante un elemento vacío con `activo: null` y cada cargo conserva el suyo ([contrato](../routes/recibos.md#activo-al-editar)).
+- **Los cargos que aún no están guardados** toman el valor del interruptor, en un alta y al añadir fechas (`conActivoDelInterruptor()`, U-37). Antes nacían activos y el recibo quedaba con cargos activos e inactivos. En un alta automática la pantalla envía solo el interruptor, en un elemento sin fecha.
+- **Número de cada tarjeta**, «Recibos con cargos inactivos» (`recibosConInactivos()`, U-43): recibos distintos con algún cargo inactivo entre los que carga la tarjeta, que son los del año elegido y, en el actual, los atrasados. Cuentan los que tienen además cargos activos y los que solo tienen inactivos pagados. «Inactivos» reúne todos los años, así que los totales pueden no coincidir.
+- **«Mostrar inactivos»** se habilita solo si alguna de las cuatro tarjetas tiene un cargo oculto (`hayOcultos()`, U-45). Con un único inactivo pagado el número lo cuenta y el botón queda deshabilitado, porque ya se ve.
 - La exportación CSV incluye también los que no se ven.
 
-La regla se prueba en `backend/test/visibilidadRecibos.test.mjs` y en pantalla, junto con la selección (U-42), en `e2e/tests/recibosHistoricoPagado.spec.mjs`.
+Las reglas se prueban en `backend/test/visibilidadRecibos.test.mjs` y en pantalla, junto con la selección (U-42), en `e2e/tests/recibosHistoricoPagado.spec.mjs`.
 
 ## Selección y borrado (F-30, F-31)
 
