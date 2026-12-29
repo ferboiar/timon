@@ -116,7 +116,7 @@ El duplicado se resuelve con `campoDuplicado(error)`, que lee el **nombre del í
 
 ## Validación y datos (F-42, DC-51)
 
-createUser y updateUser reciben los datos ya validados por la ruta. La validación vive en backend/src/utils/validacionUsuarios.mjs y se comparte con la pantalla. La columna users.password es VARCHAR(100) (el hash bcrypt ocupa 60 caracteres) y los permisos usan no, lectura y escritura; la documentación anterior que citaba VARCHAR(255) o ninguno queda corregida.
+createUser y updateUser reciben los datos ya validados por la ruta. La validación vive en backend/src/utils/validacionUsuarios.mjs, con una copia para la pantalla en src/utils/validacionUsuarios.js; las compara backend/test/paridadValidacionUsuarios.test.mjs. La columna users.password es VARCHAR(100) (el hash bcrypt ocupa 60 caracteres) y los permisos usan no, lectura y escritura; la documentación anterior que citaba VARCHAR(255) o ninguno queda corregida.
 
 ## Referencias
 

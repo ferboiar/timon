@@ -19,8 +19,8 @@ Archivo: `backend/src/utils/validacionTexto.mjs`. Reúne las primitivas puras co
 
 ## Consumidores
 
-- **Activos:** Categorías ([`validacionCategorias.mjs`](../routes/categorias.md)), Cuentas ([`validacionCuentas.mjs`](../routes/cuentas.md)), Recibos ([`validacionRecibos.mjs`](../routes/recibos.md)), Anticipos y Pagos ([`validacionAnticipos.mjs`](../routes/anticipos.md)) y Ahorros ([`validacionAhorros.mjs`](../routes/ahorros.md)).
-- **Pendientes:** ninguno. Usuarios no usa este módulo y su validación UTF-16 está registrada en `F-70` ([`#299`](https://github.com/ferboiar/timon/issues/299)).
+- **Activos:** Categorías ([`validacionCategorias.mjs`](../routes/categorias.md)), Cuentas ([`validacionCuentas.mjs`](../routes/cuentas.md)), Recibos ([`validacionRecibos.mjs`](../routes/recibos.md)), Anticipos y Pagos ([`validacionAnticipos.mjs`](../routes/anticipos.md)), Ahorros ([`validacionAhorros.mjs`](../routes/ahorros.md)) y Usuarios ([`validacionUsuarios.mjs`](../routes/users.md)), que valida en la ruta porque la contraseña se cifra antes de llegar a la base (F-70).
+- **Pendientes:** ninguno.
 
 ## Primitivas de fecha y decimal (`utils/validacionFechaDecimal`)
 

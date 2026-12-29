@@ -162,6 +162,8 @@ La pestaña **Base de Datos** muestra además `invalidFileTypeMessage` en españ
 
 Los mensajes por campo se calculan con src/utils/validacionUsuarios.js, espejo de la validación del servidor. En la edición la contraseña es opcional; si se escribe, se valida. El botón Guardar se deshabilita con datos inválidos y saveUser/changePassword vuelven a comprobarlo antes de llamar a la API.
 
+Los campos de contraseña no llevan maxlength (F-70): recortaría sin avisar un texto que no se ve, y cuenta unidades UTF-16, no los 72 bytes de DC-51. Una contraseña demasiado larga se conserva, muestra el error y bloquea Guardar.
+
 ## Referencias
 
 - [Servicio de Usuarios](../services/UsersService.md) - Operaciones CRUD para gestionar usuarios
