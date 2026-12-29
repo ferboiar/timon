@@ -24,6 +24,7 @@ import { normalizarConceptoAnticipo, validarAnticipo, validarPago, validarPeriod
 import { esFechaCalendarioISO } from '../utils/validacionFechaDecimal.mjs';
 import {
     MAXIMO_PAGOS,
+    aCentimos,
     calcularAjustesTrasBorrado,
     calcularCuotasConciliacion,
     calcularCuotasPlan,
@@ -58,13 +59,46 @@ function errorHttp(estado, mensaje, codigo = null) {
     return new ErrorDeNegocio(mensaje, estado, codigo);
 }
 
-/** Marca el anticipo como modificado por el usuario, dentro de la transacción que lo bloquea. */
-async function marcarAnticipoModificado(connection, anticipoId, usuarioId) {
+/** Céntimos pagados por encima del principal, o 0 (F-101). */
+async function leerExceso(connection, anticipoId) {
+    return Math.max(0, -aCentimos(await leerPendiente(connection, anticipoId)));
+}
+
+const euros = (valor) => Number(valor).toFixed(2).replace('.', ',');
+
+/** Rechaza que la operación haya aumentado lo pagado por encima del principal. Un exceso previo se puede reducir (F-101, DC-110). */
+async function exigirSinMasExceso(connection, anticipoId, excesoPrevioC) {
+    const excesoC = await leerExceso(connection, anticipoId);
+    if (excesoC <= excesoPrevioC) return;
+    const [[{ principal }]] = await connection.execute('SELECT importe_original AS principal FROM anticipos WHERE id = ?', [anticipoId]);
+    throw errorHttp(400, 'Los pagos ya pagados sumarían ' + euros(deCentimos(aCentimos(principal) + excesoC)) + ' €, más que el importe del anticipo (' + euros(principal) + ' €). Sube antes el importe del anticipo o revisa los pagos.', 'EXCESO_PAGADO');
+}
+
+/** Pone como fecha fin la del último pago no cancelado y la devuelve; si no queda ninguno, conserva la que había (F-102, DC-98, DC-110). */
+async function actualizarFechaFin(connection, anticipoId) {
+    const [[{ guardada, ultima }]] = await connection.execute(
+        "SELECT a.fecha_fin_prevista AS guardada, (SELECT MAX(p.fecha) FROM anticipos_pagos p WHERE p.anticipo_id = a.id AND p.estado <> 'cancelado') AS ultima FROM anticipos a WHERE a.id = ?",
+        [anticipoId]
+    );
+    if (ultima === null || ultima === guardada) return guardada;
+    await connection.execute('UPDATE anticipos SET fecha_fin_prevista = ? WHERE id = ?', [ultima, anticipoId]);
+    console.log('anticipos - fecha fin: anticipo ' + anticipoId + ', ' + (guardada ?? 'sin fecha') + ' -> ' + ultima);
+    return ultima;
+}
+
+/**
+ * Cierre común de toda operación sobre los pagos de un anticipo (DC-110), dentro de la transacción que lo bloquea:
+ * rechaza un exceso nuevo, actualiza la fecha fin y anota quién lo ha modificado.
+ */
+async function cerrarCambioDePagos(connection, anticipoId, usuarioId, { excesoC }) {
+    await exigirSinMasExceso(connection, anticipoId, excesoC);
+    await actualizarFechaFin(connection, anticipoId);
     await connection.execute('UPDATE anticipos SET modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [usuarioId ?? null, anticipoId]);
 }
 
 /**
- * Bloquea la fila del anticipo hasta el final de la transacción (SELECT ... FOR UPDATE) y devuelve true si existe.
+ * Bloquea la fila del anticipo hasta el final de la transacción (SELECT ... FOR UPDATE). Devuelve lo pagado de más antes
+ * de la operación, en céntimos, para compararlo al terminar (DC-110), o null si el anticipo no existe.
  * Todas las operaciones que modifican un anticipo o sus pagos empiezan por aquí: el bloqueo las serializa por anticipo
  * y evita, por ejemplo, que dos recálculos simultáneos del plan inserten los mismos pagos dos veces.
  * Se bloquea siempre primero el anticipo y después se leen o escriben sus pagos, en ese orden, para que dos
@@ -72,7 +106,7 @@ async function marcarAnticipoModificado(connection, anticipoId, usuarioId) {
  */
 async function bloquearAnticipo(connection, anticipoId) {
     const [filas] = await connection.execute('SELECT id FROM anticipos WHERE id = ? FOR UPDATE', [anticipoId]);
-    return filas.length > 0;
+    return filas.length > 0 ? { excesoC: await leerExceso(connection, anticipoId) } : null;
 }
 
 async function getAdvances() {
@@ -131,7 +165,8 @@ async function pushAdvance(id, concepto, importe_original, pago_sugerido, fecha_
         return await enTransaccion(null, async (connection) => {
             if (id) {
                 // Se bloquea el anticipo antes de tocarlo: ninguna otra petición puede cambiar sus pagos mientras se recalcula el plan
-                if (!(await bloquearAnticipo(connection, id))) {
+                const bloqueo = await bloquearAnticipo(connection, id);
+                if (!bloqueo) {
                     throw errorHttp(404, 'Anticipo con ID ' + id + ' no encontrado');
                 }
 
@@ -146,6 +181,8 @@ async function pushAdvance(id, concepto, importe_original, pago_sugerido, fecha_
                     'UPDATE anticipos SET concepto = ?, importe_original = ?, pago_sugerido = ?, fecha_inicio = ?, fecha_fin_prevista = ?, descripcion = COALESCE(?, descripcion), estado = ?, cuenta_origen_id = ?, periodicidad = ?, es_privado = COALESCE(?, es_privado), modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
                     [concepto, importe_original, pago_sugerido, fecha_inicio, fecha_fin_prevista, descripcion, estado, cuenta_origen_id, periodicidad, valorPrivado, usuarioId, id]
                 );
+
+                await exigirSinMasExceso(connection, id, bloqueo.excesoC);
 
                 // Si se especifica periodicidad y pago sugerido, recalcular el plan de pagos
                 if (periodicidad && Number(pago_sugerido) > 0) {
@@ -283,11 +320,12 @@ async function generarPlanDePagos(connection, anticipoId, { conciliando = false 
  */
 async function recalculatePaymentPlan(anticipoId, conexion = null, usuarioId = null) {
     return enTransaccion(conexion, async (connection) => {
-        if (!(await bloquearAnticipo(connection, anticipoId))) {
+        const bloqueo = await bloquearAnticipo(connection, anticipoId);
+        if (!bloqueo) {
             throw errorHttp(404, 'Anticipo con ID ' + anticipoId + ' no encontrado');
         }
         const resultado = await generarPlanDePagos(connection, anticipoId);
-        await marcarAnticipoModificado(connection, anticipoId, usuarioId);
+        await cerrarCambioDePagos(connection, anticipoId, usuarioId, bloqueo);
         return resultado;
     });
 }
@@ -420,7 +458,7 @@ async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = nul
                     throw errorHttp(400, 'El pago no pertenece al anticipo indicado.', 'PADRE_INCORRECTO');
                 }
 
-                await bloquearAnticipo(connection, anticipoDelPago);
+                const bloqueo = await bloquearAnticipo(connection, anticipoDelPago);
 
                 // El pago se lee de nuevo ya con el anticipo bloqueado y acotado a él (S-26): mientras se esperaba el
                 // bloqueo otra petición pudo modificarlo, borrarlo o moverlo de anticipo
@@ -456,12 +494,13 @@ async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = nul
                 const entraOSaleDeCancelado = (previousEstado === 'cancelado') !== (estado === 'cancelado');
                 const concilia = entraOSaleDeCancelado || (estado !== 'cancelado' && importeCambiaCentimos(previousImporte, importe));
                 const plan = concilia ? await recalculatePostEditPayments(connection, anticipoDelPago, { importe: previousImporte, estado: previousEstado, fecha: previousFecha }, id) : null;
-                await marcarAnticipoModificado(connection, anticipoDelPago, usuarioId);
+                await cerrarCambioDePagos(connection, anticipoDelPago, usuarioId, bloqueo);
                 return plan;
             }
 
             // Alta: el anticipo debe existir y se bloquea igual que en la edición
-            if (!(await bloquearAnticipo(connection, anticipo_id))) {
+            const bloqueo = await bloquearAnticipo(connection, anticipo_id);
+            if (!bloqueo) {
                 throw errorHttp(404, 'Anticipo con ID ' + anticipo_id + ' no encontrado');
             }
             const [result] = await connection.execute('INSERT INTO anticipos_pagos (anticipo_id, importe, fecha, tipo, descripcion, estado, cuenta_destino_id, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
@@ -479,7 +518,7 @@ async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = nul
             if (tipo === 'extraordinario') {
                 await generarPlanDePagos(connection, anticipo_id);
             }
-            await marcarAnticipoModificado(connection, anticipo_id, usuarioId);
+            await cerrarCambioDePagos(connection, anticipo_id, usuarioId, bloqueo);
             return result.insertId;
         });
     } catch (error) {
@@ -532,9 +571,7 @@ async function recalculatePostEditPayments(connection, anticipoId, previo, pagoE
         }
         const creados = porCrearC > 0 ? await generarPlanDePagos(connection, anticipoId, { conciliando: true }) : [];
 
-        // DC-98: la fecha fin es la del último pago no cancelado; si no queda ninguno, se conserva
-        await connection.execute("UPDATE anticipos SET fecha_fin_prevista = COALESCE((SELECT MAX(p.fecha) FROM anticipos_pagos p WHERE p.anticipo_id = ? AND p.estado <> 'cancelado'), fecha_fin_prevista) WHERE id = ?", [anticipoId, anticipoId]);
-        const [[{ fecha_fin_prevista: fechaFin }]] = await connection.execute('SELECT fecha_fin_prevista FROM anticipos WHERE id = ?', [anticipoId]);
+        const fechaFin = await actualizarFechaFin(connection, anticipoId);
 
         console.log(
             'recalculatePostEditPayments - Anticipo ' + anticipoId + ' conciliado tras editar el pago ' + idEditado + ': hueco ' + deCentimos(huecoC).toFixed(2) +
@@ -643,7 +680,7 @@ async function handlePaymentDeletion(pagoId, redistribuir = false, usuarioId = n
                 throw errorHttp(404, 'Pago con ID ' + pagoId + ' no encontrado');
             }
             const anticipo_id = duenio[0].anticipo_id;
-            await bloquearAnticipo(connection, anticipo_id);
+            const bloqueo = await bloquearAnticipo(connection, anticipo_id);
 
             // Detalles del pago a eliminar, ya con el anticipo bloqueado y acotado a él (S-26): otra petición pudo
             // borrarlo mientras se esperaba el bloqueo
@@ -686,7 +723,7 @@ async function handlePaymentDeletion(pagoId, redistribuir = false, usuarioId = n
             }
 
             // El importe pendiente devuelto es el de antes del reparto: el reparto solo mueve importes entre pagos pendientes
-            await marcarAnticipoModificado(connection, anticipo_id, usuarioId);
+            await cerrarCambioDePagos(connection, anticipo_id, usuarioId, bloqueo);
             return { pendiente, anticipoId: anticipo_id, redistribuido, pagosAjustados, pagosCreados };
         });
     } catch (error) {
@@ -718,7 +755,7 @@ async function sustituirPago(pagoId, datos, usuarioId = null) {
                 throw errorHttp(404, 'Pago con ID ' + pagoId + ' no encontrado');
             }
             const anticipo_id = duenio[0].anticipo_id;
-            await bloquearAnticipo(connection, anticipo_id);
+            const bloqueo = await bloquearAnticipo(connection, anticipo_id);
 
             // S-26: el pago se vuelve a leer ya con el anticipo bloqueado y acotado a él. Si mientras se esperaba el
             // bloqueo otra petición lo borró o lo cambió de anticipo, no se crea el pago nuevo.
@@ -756,7 +793,7 @@ async function sustituirPago(pagoId, datos, usuarioId = null) {
             console.log('sustituirPago - Pago ' + pagoId + ' sustituido por el pago ' + resultadoAlta.insertId + ' en el anticipo ' + anticipo_id + ' (filas borradas: ' + resultadoBaja.affectedRows + '), autor ' + (usuarioId ?? 'sistema'));
 
             const pendiente = await leerPendiente(connection, anticipo_id);
-            await marcarAnticipoModificado(connection, anticipo_id, usuarioId);
+            await cerrarCambioDePagos(connection, anticipo_id, usuarioId, bloqueo);
             return { pagoNuevoId: resultadoAlta.insertId, anticipoId: anticipo_id, pendiente };
         });
     } catch (error) {
