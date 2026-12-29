@@ -63,6 +63,7 @@ Este módulo contiene todas las funciones de acceso a la base de datos relaciona
 | `deleteUsers(userIds)` | Elimina uno o más usuarios por sus IDs; rechaza con 409 `ULTIMO_ADMIN` si dejaría cero administradores |
 | `revocarSesiones(userId)` | Incrementa `token_version` y devuelve la versión nueva (logout) |
 | `verifyCredentials(username, password)` | Verifica las credenciales de un usuario para autenticación; compara siempre con bcrypt (hash ficticio de coste 10 si el usuario no existe, F-59) |
+| `identidadDeUsuario(username)` | Resumen que coincide para dos nombres si, y solo si, la base los considera el mismo (S-39). Es la clave del límite de intentos de login; no busca el usuario ni revela si existe |
 
 ### Sesión revocable y último administrador (S-04)
 

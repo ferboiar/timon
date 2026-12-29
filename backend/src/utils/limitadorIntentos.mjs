@@ -12,7 +12,7 @@
  * Crea un limitador con ventana deslizante por clave.
  *
  * @param {{ maxIntentos?: number, ventanaMs?: number, ahora?: () => number, programarLimpieza?: boolean }} opciones
- * @returns {{ comprobar: Function, registrarFallo: Function, registrarExito: Function, limpiar: Function, maxIntentos: number, ventanaMs: number }}
+ * @returns {{ comprobar: Function, registrarFallo: Function, anularFallo: Function, registrarExito: Function, limpiar: Function, maxIntentos: number, ventanaMs: number }}
  */
 export function crearLimitador({ maxIntentos = 5, ventanaMs = 15 * 60 * 1000, ahora = Date.now, programarLimpieza = true } = {}) {
     if (!Number.isInteger(maxIntentos) || maxIntentos < 1) throw new TypeError('maxIntentos debe ser un entero positivo');
@@ -57,6 +57,14 @@ export function crearLimitador({ maxIntentos = 5, ventanaMs = 15 * 60 * 1000, ah
         return estado(clave);
     }
 
+    /** Descuenta un intento anotado que no llegó a comprobarse, por ejemplo por un fallo técnico. */
+    function anularFallo(clave) {
+        const registro = registros.get(clave);
+        if (!registro) return;
+        registro.fallos -= 1;
+        if (registro.fallos === 0) registros.delete(clave);
+    }
+
     function registrarExito(clave) {
         registros.delete(clave);
     }
@@ -64,13 +72,12 @@ export function crearLimitador({ maxIntentos = 5, ventanaMs = 15 * 60 * 1000, ah
     const temporizador = programarLimpieza ? setInterval(limpiar, ventanaMs) : null;
     if (temporizador && typeof temporizador.unref === 'function') temporizador.unref();
 
-    return { comprobar: estado, registrarFallo, registrarExito, limpiar, maxIntentos, ventanaMs };
+    return { comprobar: estado, registrarFallo, anularFallo, registrarExito, limpiar, maxIntentos, ventanaMs };
 }
 
-/** Clave normalizada: IP y usuario en minúsculas, sin espacios y acotado a 50. */
-export function claveDeIntento(ip, username) {
-    const usuario = typeof username === 'string' ? username.trim().toLowerCase().slice(0, 50) : '';
+/** Clave de un intento: la IP y la identidad del usuario según la base (`identidadDeUsuario`, S-39). */
+export function claveDeIntento(ip, identidad) {
     const origen = typeof ip === 'string' && ip.trim() ? ip.trim() : 'desconocida';
 
-    return origen + '|' + usuario;
+    return origen + '|' + identidad;
 }

@@ -9,6 +9,8 @@
  * @module db_utilsUsers
  */
 
+import crypto from 'node:crypto';
+
 import bcrypt from 'bcrypt';
 import { enTransaccion, getConnection } from './db_connection.mjs';
 import { campoDuplicado, codigoDeError } from '../utils/catalogoErrores.mjs';
@@ -365,6 +367,28 @@ async function getUserByEmail(email) {
     } catch (error) {
         console.error('Error al buscar usuario por email:', error);
         throw error;
+    } finally {
+        if (connection) connection.release();
+    }
+}
+
+/** Colación de `users.username`: decide qué nombres son el mismo usuario. Una prueba la compara con la columna. */
+export const COLACION_USUARIO = 'utf8mb4_spanish_ci';
+
+/**
+ * Resumen que coincide para dos nombres si, y solo si, la base los considera el mismo usuario (S-39, DC-63): iguala
+ * mayúsculas, acentos y caracteres invisibles como ella. No busca el usuario, así que no revela si existe.
+ */
+export async function identidadDeUsuario(username) {
+    let connection;
+    try {
+        connection = await getConnection();
+        const [[{ peso }]] = await connection.execute(`SELECT HEX(WEIGHT_STRING(CONVERT(? USING utf8mb4) COLLATE ${COLACION_USUARIO})) AS peso`, [username]);
+        // 0209 es el peso del espacio: al comparar, la base ignora los del final. En bucle: una expresión regular tardaría
+        // segundos con un nombre lleno de espacios
+        let fin = peso.length;
+        while (fin > 0 && peso.slice(fin - 4, fin) === '0209') fin -= 4;
+        return crypto.createHash('sha256').update(peso.slice(0, fin)).digest('hex');
     } finally {
         if (connection) connection.release();
     }
