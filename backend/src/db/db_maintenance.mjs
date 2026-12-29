@@ -3,9 +3,10 @@
  *
  * Incluye funciones para realizar copias de seguridad y restauraciones.
  *
- * S-02: la contraseña no viaja en la línea de comandos. Se entrega al cliente de MySQL
- * por un fichero de opciones temporal (modo 600) que se borra al terminar, así que no
- * aparece ni en `ps` ni en el log. Los comandos se ejecutan sin shell y con los
+ * S-02 y S-40 (DC-113): la contraseña no viaja en la línea de comandos. Se entrega al
+ * cliente de MySQL por un fichero de opciones (modo 600) que se borra antes de lanzarlo:
+ * lo lee por un descriptor ya abierto. No aparece en `ps` ni en el log, y no se queda en el
+ * disco aunque el servidor se detenga. Los comandos se ejecutan sin shell y con los
  * argumentos en un array.
  *
  * O-06: el volcado incluye rutinas y eventos (--routines --events). El estado del evento
@@ -39,6 +40,63 @@ const MAX_LINEAS_VALIDACION = 10000;
 
 /** Espacio libre mínimo exigido en el directorio temporal antes de la copia previa. */
 const ESPACIO_MINIMO_TEMPORAL = 100 * 1024 * 1024;
+
+/** Tiempos máximos en milisegundos (DC-113). El de la copia es menor que los 5 minutos que espera la pantalla. */
+export const TIEMPOS = { copia: 270_000, avisoRestauracion: 600_000, restauracion: 1_800_000 };
+
+/** Antigüedad desde la que un temporal se borra al arrancar: más que la operación más larga. */
+const TEMPORAL_ANTIGUO_MS = 60 * 60 * 1000;
+
+/** Herramientas en marcha, para cortarlas si el servidor se detiene. */
+const enMarcha = new Set();
+
+/** Restauración en curso, o null. En memoria: solo protege dentro de este proceso (DC-113). */
+let restauracion = null;
+
+/** Ruta de un temporal de este proceso. El pid permite borrar solo los propios al parar. */
+export function rutaTemporal(tipo, extension) {
+    return path.join(os.tmpdir(), `timon-${tipo}-${process.pid}-${crypto.randomUUID()}${extension}`);
+}
+
+/** S-40: al arrancar, borra los temporales que dejó una caída y avisa de las copias previas, que no se borran nunca. */
+export function limpiarTemporalesAntiguos() {
+    try {
+        for (const nombre of fs.readdirSync(os.tmpdir())) {
+            const ruta = path.join(os.tmpdir(), nombre);
+            if (nombre.startsWith('timon-pre-restore-')) {
+                console.warn('db_maintenance - arranque: hay una copia previa sin borrar, quizá de una restauración que falló o se cortó: ' + ruta);
+            } else if (/^timon-(mysql|backup|restore)-/.test(nombre) && Date.now() - fs.lstatSync(ruta).mtimeMs > TEMPORAL_ANTIGUO_MS) {
+                fs.rmSync(ruta, { force: true });
+                console.log('db_maintenance - arranque: temporal antiguo borrado: ' + ruta);
+            }
+        }
+    } catch (error) {
+        console.error('db_maintenance - limpieza al arrancar: ' + detalleParaLog(error));
+    }
+}
+
+/** S-40: al detenerse el servidor, corta las herramientas en marcha y borra los temporales de este proceso. */
+export function vigilarParada() {
+    // SIGUSR2 es la señal con la que nodemon reinicia
+    for (const senal of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGUSR2']) {
+        process.once(senal, () => {
+            if (restauracion) console.error('db_maintenance - parada durante una restauración: la base puede quedar a medias; copia previa: ' + (restauracion.copiaPrevia || 'sin hacer'));
+            for (const proceso of enMarcha) proceso.kill('SIGKILL');
+            try {
+                const propio = new RegExp(`^timon-(mysql|backup|restore)-${process.pid}-`);
+                for (const nombre of fs.readdirSync(os.tmpdir())) if (propio.test(nombre)) fs.rmSync(path.join(os.tmpdir(), nombre), { force: true });
+            } catch (error) {
+                console.error('db_maintenance - limpieza al parar: ' + detalleParaLog(error));
+            }
+            process.kill(process.pid, senal);
+        });
+    }
+}
+
+/** S-40: mientras se restaura, otra restauración se cruzaría con ella y una copia saldría mezclada. */
+function exigirSinRestauracion() {
+    if (restauracion) throw new ErrorDeNegocio('Hay una restauración en curso. Espera a que termine e inténtalo de nuevo.', 409, 'RESTAURACION_EN_CURSO');
+}
 
 /**
  * F-48: una configuración incompleta es un estado que el administrador puede corregir
@@ -96,34 +154,28 @@ function valorDeOpcion(valor) {
 }
 
 /**
- * S-02: prepara las credenciales sin exponerlas en la línea de comandos.
+ * S-02 y S-40: deja las credenciales en un fichero de opciones ya borrado y devuelve su descriptor abierto.
  *
- * Lo normal es un fichero de opciones temporal con modo 600 (--defaults-extra-file), que
- * se borra al terminar. Los ficheros de opciones recortan los espacios del final del
- * valor, así que una contraseña que acabe en espacio se pasa por la variable MYSQL_PWD
- * del proceso del cliente, que tampoco aparece en ps.
+ * El fichero existe solo durante la escritura, así que no se queda en el disco si el servidor se detiene. MYSQL_PWD
+ * evitaría también ese instante, pero el cliente de MariaDB cree que no hay contraseña y deja de verificar el
+ * certificado TLS (DC-113).
  *
- * @returns {Promise<{ argumentos: string[], entorno: Object, limpiar: Function }>}
+ * @returns {Promise<import('fs/promises').FileHandle>} Hay que cerrarlo al terminar.
  */
 async function prepararCredenciales(config, credenciales) {
-    if (/\s$/.test(credenciales.contrasena)) {
-        console.warn('db_maintenance - credenciales: la contraseña termina en un espacio; se pasa por el entorno del cliente de MySQL');
-        return { argumentos: [], entorno: { MYSQL_PWD: credenciales.contrasena }, limpiar: async () => {} };
-    }
-
-    const ruta = path.join(os.tmpdir(), 'timon-mysql-' + crypto.randomUUID() + '.cnf');
+    const ruta = rutaTemporal('mysql', '.cnf');
     const contenido = ['[client]', 'host=' + valorDeOpcion(config.DB_HOST), 'port=' + valorDeOpcion(config.DB_PORT), 'user=' + valorDeOpcion(credenciales.usuario), 'password=' + valorDeOpcion(credenciales.contrasena), ''].join('\n');
 
-    await fsp.writeFile(ruta, contenido, { mode: 0o600 });
-
-    return {
-        argumentos: ['--defaults-extra-file=' + ruta],
-        entorno: {},
-        limpiar: async () => {
-            await fsp.unlink(ruta).catch(() => {});
-        }
-    };
+    try {
+        await fsp.writeFile(ruta, contenido, { mode: 0o600, flag: 'wx' });
+        return await fsp.open(ruta, 'r');
+    } finally {
+        await fsp.rm(ruta, { force: true });
+    }
 }
+
+/** Las herramientas reciben las credenciales por el descriptor 3 (posición en `stdio`). */
+const OPCION_CREDENCIALES = '--defaults-extra-file=/dev/fd/3';
 
 /** Error técnico de una herramienta externa: conserva el código de salida para el catálogo. */
 function errorDeHerramienta(herramienta, codigo, detalle) {
@@ -136,24 +188,27 @@ function errorDeHerramienta(herramienta, codigo, detalle) {
 }
 
 /** Argumentos del volcado. O-06: incluye rutinas y eventos; MariaDB 11.8 no tiene --skip-definer. */
-function argumentosDeVolcado(config, credenciales) {
-    return [...credenciales.argumentos, '--single-transaction', '--routines', '--events', config.DB_DATABASE];
+function argumentosDeVolcado(config) {
+    return [OPCION_CREDENCIALES, '--single-transaction', '--routines', '--events', config.DB_DATABASE];
 }
 
-/** Argumentos de la restauración. */
-function argumentosDeRestauracion(config, credenciales) {
-    return [...credenciales.argumentos, config.DB_DATABASE];
-}
-
-/** Vuelca la base en `destino` con mysqldump, sin shell y sin contraseña en los argumentos. */
-async function volcarBase(config, credenciales, destino) {
-    const proceso = spawn('mysqldump', argumentosDeVolcado(config, credenciales), {
-        env: { ...process.env, ...credenciales.entorno },
-        stdio: ['ignore', 'pipe', 'pipe']
-    });
-
+/**
+ * Lanza una herramienta y espera siempre a las dos cosas, el flujo de datos y el final del proceso (S-40): si se
+ * esperase solo a la primera que falla, el error de un `spawn` fallido quedaría sin capturar y Node se detendría.
+ *
+ * @returns {Promise<{ codigo: number, errores: string, agotado: boolean }>}
+ */
+async function ejecutar(herramienta, argumentos, credenciales, { stdio, flujo, limite }) {
+    const proceso = spawn(herramienta, argumentos, { stdio: [...stdio, credenciales.fd] });
     let errores = '';
+    let agotado = false;
+    // El `timeout` de spawn no se cancela si la herramienta no llega a arrancar
+    const tope = setTimeout(() => {
+        agotado = true;
+        proceso.kill('SIGKILL');
+    }, limite);
 
+    enMarcha.add(proceso);
     proceso.stderr.on('data', (trozo) => {
         errores += trozo.toString();
     });
@@ -162,40 +217,46 @@ async function volcarBase(config, credenciales, destino) {
         proceso.on('close', resolver);
         proceso.on('error', rechazar);
     });
+    const [datos, final] = await Promise.allSettled([flujo(proceso), cerrado]);
 
-    await pipeline(proceso.stdout, fs.createWriteStream(destino, { mode: 0o600 }));
+    clearTimeout(tope);
+    enMarcha.delete(proceso);
 
-    const codigo = await cerrado;
+    if (final.status === 'rejected') throw final.reason;
+    // Si mysql cierra la entrada antes de tiempo (credenciales rechazadas), manda su código
+    if (!agotado && datos.status === 'rejected' && !['EPIPE', 'ERR_STREAM_PREMATURE_CLOSE'].includes(datos.reason.code)) throw datos.reason;
 
+    return { codigo: final.value, errores, agotado };
+}
+
+/** Vuelca la base en `destino` con mysqldump, sin shell y sin contraseña en los argumentos. */
+async function volcarBase(config, credenciales, destino, mensajeAgotado) {
+    const { codigo, errores, agotado } = await ejecutar('mysqldump', argumentosDeVolcado(config), credenciales, {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        flujo: (proceso) => pipeline(proceso.stdout, fs.createWriteStream(destino, { mode: 0o600 })),
+        limite: TIEMPOS.copia
+    });
+
+    if (agotado) throw new ErrorDeNegocio(mensajeAgotado, 504, 'COPIA_TIEMPO_AGOTADO');
     if (codigo !== 0) throw errorDeHerramienta('mysqldump', codigo, errores);
 }
 
 /** Restaura el volcado con mysql, sin shell y sin contraseña en los argumentos. */
 async function restaurarVolcado(config, credenciales, fichero) {
-    const proceso = spawn('mysql', argumentosDeRestauracion(config, credenciales), {
-        env: { ...process.env, ...credenciales.entorno },
-        stdio: ['pipe', 'ignore', 'pipe']
-    });
+    const aviso = setTimeout(() => console.warn('db_maintenance - restore: sigue en marcha; se cortará si no termina antes del tiempo máximo'), TIEMPOS.avisoRestauracion);
+    const { codigo, errores, agotado } = await ejecutar('mysql', [OPCION_CREDENCIALES, config.DB_DATABASE], credenciales, {
+        stdio: ['pipe', 'ignore', 'pipe'],
+        flujo: (proceso) => pipeline(fs.createReadStream(fichero), proceso.stdin),
+        limite: TIEMPOS.restauracion
+    }).finally(() => clearTimeout(aviso));
 
-    let errores = '';
-
-    proceso.stderr.on('data', (trozo) => {
-        errores += trozo.toString();
-    });
-
-    const cerrado = new Promise((resolver, rechazar) => {
-        proceso.on('close', resolver);
-        proceso.on('error', rechazar);
-    });
-
-    try {
-        await pipeline(fs.createReadStream(fichero), proceso.stdin);
-    } catch (error) {
-        // Si mysql cierra la entrada antes de tiempo (credenciales rechazadas), manda su código
-        if (error.code !== 'EPIPE') throw error;
+    if (agotado) {
+        throw new ErrorDeNegocio(
+            'La restauración no ha terminado a tiempo y se ha cortado: la base de datos puede haber quedado a medias. No sigas usándola. La copia previa se conserva y su ruta está en el registro del servidor.',
+            504,
+            'RESTAURACION_TIEMPO_AGOTADO'
+        );
     }
-
-    const codigo = await cerrado;
 
     if (codigo !== 0) {
         // O-06: el SQL incluye DEFINER. Sin SET USER, MariaDB responde 1227 y la carga se corta.
@@ -235,6 +296,8 @@ export const backupDb = async (backupFilePath) => {
     let iniciado = false;
 
     try {
+        exigirSinRestauracion();
+
         const { config } = await getDbConfig();
         const efectivas = await resolverCredenciales(config);
 
@@ -246,7 +309,7 @@ export const backupDb = async (backupFilePath) => {
         console.log('db_maintenance - backup: base ' + config.DB_DATABASE + ' en ' + config.DB_HOST + ':' + config.DB_PORT);
 
         iniciado = true;
-        await volcarBase(config, credenciales, backupFilePath);
+        await volcarBase(config, credenciales, backupFilePath, 'La copia de seguridad no ha terminado a tiempo y se ha cancelado. Inténtalo de nuevo; si se repite, consulta el registro del servidor.');
 
         const { size } = await fsp.stat(backupFilePath);
 
@@ -257,7 +320,7 @@ export const backupDb = async (backupFilePath) => {
         if (iniciado) await fsp.unlink(backupFilePath).catch(() => {});
         throw error;
     } finally {
-        if (credenciales) await credenciales.limpiar();
+        await credenciales?.close();
     }
 };
 
@@ -330,10 +393,13 @@ const validateSqlDump = async (filePath) => {
 export const restoreDb = async (dumpFilePath) => {
     let credenciales;
     let copiaPrevia = null;
+    const propia = {};
 
     try {
         // 1. Validar el fichero (tamaño incluido) antes de hacer nada
         await validateSqlDump(dumpFilePath);
+        exigirSinRestauracion();
+        restauracion = propia;
 
         // 2. Configuración y credenciales efectivas
         const { config } = await getDbConfig();
@@ -349,14 +415,14 @@ export const restoreDb = async (dumpFilePath) => {
         const rutaCopia = path.join(os.tmpdir(), 'timon-pre-restore-' + new Date().toISOString().replace(/[:.]/g, '-') + '.sql');
 
         try {
-            await volcarBase(config, credenciales, rutaCopia);
+            await volcarBase(config, credenciales, rutaCopia, 'La copia previa no ha terminado a tiempo y la restauración se ha cancelado. La base de datos no ha cambiado.');
         } catch (error) {
             // Un volcado parcial no sirve como copia previa
             await fsp.unlink(rutaCopia).catch(() => {});
             throw error;
         }
 
-        copiaPrevia = rutaCopia;
+        copiaPrevia = propia.copiaPrevia = rutaCopia;
         console.log('db_maintenance - copia previa: ' + copiaPrevia);
 
         // 4. Restaurar
@@ -379,6 +445,7 @@ export const restoreDb = async (dumpFilePath) => {
         if (!esErrorDeNegocio(error)) console.error('db_maintenance - restauración: ' + detalleParaLog(error));
         throw error;
     } finally {
-        if (credenciales) await credenciales.limpiar();
+        await credenciales?.close();
+        if (restauracion === propia) restauracion = null;
     }
 };

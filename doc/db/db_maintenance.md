@@ -5,10 +5,11 @@ Archivo: `backend/src/db/db_maintenance.mjs`.
 ## Cómo se ejecutan los comandos (S-02)
 
 - Se usa **`spawn` con un array de argumentos**, sin shell: ni las rutas ni las credenciales se interpolan en una cadena.
-- Las credenciales van en un **fichero de opciones temporal** (`--defaults-extra-file`), creado con modo **`600`** en el directorio temporal y borrado en el `finally`, también si el proceso falla. No se borra si el servidor se detiene a mitad (`S-40`, pendiente). Así la contraseña no aparece en `ps` ni en el log.
-- **Excepción:** los ficheros de opciones de MySQL recortan los espacios del final del valor, así que si la contraseña termina en espacio se pasa por la variable `MYSQL_PWD` del proceso del cliente (tampoco aparece en `ps`), con un aviso en el log sin el valor.
+- Las credenciales van en un **fichero de opciones** con modo **`600`** que **se borra antes de lanzar la herramienta** (S-40, DC-113): se abre, se borra y el cliente lo lee por el descriptor heredado (`--defaults-extra-file=/dev/fd/3`). No aparece en `ps` ni en el log, y no se queda en el disco aunque el servidor se detenga. Exige un sistema con `/dev/fd` (Linux o macOS).
+- **Por qué no `MYSQL_PWD`:** medido con MariaDB 11.8.6, el cliente cree entonces que no hay contraseña y deja de verificar el certificado TLS. Se usaba para contraseñas acabadas en espacio, y esa rama no pasaba servidor, puerto ni usuario: la copia no funcionaba. El fichero de opciones, con el valor entre comillas, conserva el espacio.
 - La contraseña del log ya estaba cubierta por `sanearParaLog`: la fuga verificable era `ps`.
-- Hay una prueba automática (`backend/test/mantenimientoCredenciales.test.mjs`) que sustituye `mysqldump` y `mysql` por un ejecutable de prueba y comprueba que los argumentos no llevan la contraseña, que el fichero de opciones es `600` y que se borra, también al fallar.
+- `backend/test/mantenimientoCredenciales.test.mjs` sustituye `mysqldump` y `mysql` por ejecutables de prueba. Usa una conexión inventada, su propia carpeta temporal y un `PATH` sin las herramientas reales: no puede llegar a la base ni a los temporales de otros.
+- Si la herramienta no está instalada, la operación falla con su motivo y el servidor sigue en marcha (S-40).
 
 ## Credenciales de mantenimiento (DC-06)
 
@@ -33,6 +34,25 @@ Orden estricto: **validar → comprobar tamaño → copia previa → restaurar**
 | Retención | Se **borra tras una restauración correcta**; si falla, se **conserva** y su ruta queda en el log (sin contraseña) |
 | Trazas | `db_maintenance - copia previa: <ruta>`, `db_maintenance - restore: base <X> desde <fichero>` y `db_maintenance - restore: completada` |
 
+## Tiempos máximos y bloqueo (S-40, DC-113)
+
+| Operación | Límite | Al superarlo |
+|---|---|---|
+| Copia, y copia previa a restaurar | 4 min 30 s (la pantalla espera 5) | Se corta, se borra el volcado y **504 `COPIA_TIEMPO_AGOTADO`** |
+| Restauración | Aviso en el log a los 10 min; corte a los **30 min** | Se corta y **504 `RESTAURACION_TIEMPO_AGOTADO`**. La base puede quedar a medias |
+
+- **Una restauración cortada** deja unas tablas con los datos de la copia, quizá una vacía o incompleta, y el resto con los anteriores. Se recupera con la copia previa, cuya ruta queda en el log.
+- El corte detiene el cliente. El servidor de MariaDB puede tardar unos segundos en abandonar la sentencia que ejecutaba.
+- **Restauración en curso:** otra restauración, o una copia, responden **409 `RESTAURACION_EN_CURSO`**. El bloqueo está en la memoria de un solo proceso: no protege entre varios servidores ni de quien use `mysql` a mano.
+
+## Temporales (S-40)
+
+Todos llevan el identificador del proceso: `timon-mysql-`, `timon-backup-` y `timon-restore-<pid>-<uuid>`.
+
+- **Al detenerse** el servidor (`SIGTERM`, `SIGINT`, `SIGHUP` y `SIGUSR2`, la de `nodemon`), `vigilarParada()` corta las herramientas en marcha y borra los suyos. Si había una restauración, el log dice dónde está la copia previa.
+- **Al arrancar**, `limpiarTemporalesAntiguos()` borra los de más de una hora: los recientes pueden ser de otro servidor.
+- **Las copias previas (`timon-pre-restore-*`) no se borran nunca** ahí; al arrancar, el log avisa de cada una.
+
 ## Rutinas y eventos (O-06)
 
 - El volcado usa `--routines` y `--events`; el cliente los desactiva por defecto (`events FALSE`, `routines FALSE`). La copia previa usa los mismos argumentos.
@@ -51,7 +71,7 @@ Orden estricto: **validar → comprobar tamaño → copia previa → restaurar**
 
 ## Limpieza de copias previas
 
-- Tras una restauración manual, borrar siempre los ficheros `timon-pre-restore-*` de `/tmp`: son copias previas y contienen la tabla `users`. La prueba `mantenimientoCredenciales` falla si quedan restos.
+- Tras una restauración manual, borrar siempre los ficheros `timon-pre-restore-*` de `/tmp`: son copias previas y contienen la tabla `users`. El servidor avisa de ellos al arrancar (S-40).
 
 ## Errores (F-48)
 

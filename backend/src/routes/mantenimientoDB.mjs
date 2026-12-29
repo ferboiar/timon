@@ -12,12 +12,11 @@
  * @module routes/mantenimientoDB
  */
 
-import { backupDb, MAX_BYTES_VOLCADO, MENSAJE_VOLCADO_DEMASIADO_GRANDE, restoreDb } from '#backend/db/db_maintenance.mjs';
+import { backupDb, MAX_BYTES_VOLCADO, MENSAJE_VOLCADO_DEMASIADO_GRANDE, restoreDb, rutaTemporal } from '#backend/db/db_maintenance.mjs';
 import { verifyAdmin } from '#backend/middleware/auth.mjs';
 import { opcionesLimitadorIp } from '#backend/middleware/limitadorIp.mjs';
 import { AUDIENCIA_ADMIN } from '#backend/utils/catalogoErrores.mjs';
 import { detalleParaLog, ErrorDeNegocio, responderError } from '#backend/utils/errorDeNegocio.mjs';
-import crypto from 'crypto';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import fs from 'fs';
@@ -31,9 +30,8 @@ const router = Router();
 const almacen = multer.diskStorage({
     destination: os.tmpdir(),
     filename: (req, _file, cb) => {
-        const nombre = 'timon-restore-' + crypto.randomUUID() + '.sql';
-        req.res.locals.rutaVolcado = path.join(os.tmpdir(), nombre);
-        cb(null, nombre);
+        req.res.locals.rutaVolcado = rutaTemporal('restore', '.sql');
+        cb(null, path.basename(req.res.locals.rutaVolcado));
     }
 });
 
@@ -127,7 +125,7 @@ function subirVolcado(req, res, next) {
  */
 router.get('/backup', verifyAdmin, limiteCopias, async (req, res) => {
     // S-02: nombre único en el directorio temporal (dos administradores no se pisan)
-    const backupFilePath = path.join(os.tmpdir(), 'timon-backup-' + crypto.randomUUID() + '.sql');
+    const backupFilePath = rutaTemporal('backup', '.sql');
     try {
         await backupDb(backupFilePath);
         console.log('mantenimientoDB - copia de seguridad: volcado generado');

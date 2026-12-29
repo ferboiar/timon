@@ -4,14 +4,14 @@ Rutas montadas en `/api/db` (`backend/src/routes/mantenimientoDB.mjs`). Exigen a
 
 | Método | Ruta | Descripción |
 |--------|------|-------------|
-| `GET` | `/api/db/backup` | Genera un volcado con `mysqldump` (con `--routines --events`) en el directorio temporal (`timon-backup-<uuid>.sql`), lo envía como `backup.sql` y lo borra después. 500 si falla |
+| `GET` | `/api/db/backup` | Genera un volcado con `mysqldump` (con `--routines --events`) en el directorio temporal (`timon-backup-<pid>-<uuid>.sql`), lo envía como `backup.sql` y lo borra después. 500 si falla |
 | `POST` | `/api/db/restore` | Recibe un fichero `.sql` (campo `backupFile`, `multipart/form-data`), lo valida y restaura la base sobrescribiendo los datos actuales. 400 si no hay fichero o no parece un volcado; **413 si supera 100 MB**; 500 si falla |
 
 ## Límite de tamaño (S-02)
 
 - `limits.fileSize` de multer usa **`MAX_BYTES_VOLCADO`**, la misma constante de 100 MB que comprueba `db_maintenance` al validar el volcado: una sola fuente.
 - El error `LIMIT_FILE_SIZE` de multer se convierte en **413 JSON** (`VOLCADO_DEMASIADO_GRANDE`) con el texto «El fichero supera el límite de 100 MB. Reduce el tamaño o divide el volcado.». Sin ese envoltorio, Express respondería su página de error en HTML.
-- El fichero subido se guarda en el directorio temporal del sistema con el nombre que elige el servidor (`timon-restore-<uuid>.sql`) y se borra al terminar. Ni el nombre ni la ruta salen de la petición (S-36). Si la subida se corta o supera el límite, multer borra el parcial.
+- El fichero subido se guarda en el directorio temporal del sistema con el nombre que elige el servidor (`timon-restore-<pid>-<uuid>.sql`) y se borra al terminar. Ni el nombre ni la ruta salen de la petición (S-36). Si la subida se corta o supera el límite, multer borra el parcial.
 
 ## Límite de copias y restauraciones (S-36, DC-112)
 
@@ -41,6 +41,11 @@ Rutas de administrador. La validación del volcado lanza errores de negocio con 
 | Configuración de la base de datos incompleta (indica qué dato falta) | `message` | 409 | `CONFIGURACION_INCOMPLETA` |
 | Más de 10 copias en 15 minutos desde la misma IP | `error` | 429 | `LIMITE_COPIAS` |
 | Más de 10 restauraciones en 15 minutos desde la misma IP | `message` | 429 | `LIMITE_RESTAURACIONES` |
+| Copia o restauración con otra restauración en curso | `error` / `message` | 409 | `RESTAURACION_EN_CURSO` |
+| La copia no termina en 4 min 30 s | `error` | 504 | `COPIA_TIEMPO_AGOTADO` |
+| La copia previa a restaurar no termina en 4 min 30 s; la base no ha cambiado | `message` | 504 | `COPIA_TIEMPO_AGOTADO` |
+| La restauración no termina en 30 min; la base puede quedar a medias | `message` | 504 | `RESTAURACION_TIEMPO_AGOTADO` |
+| `mysqldump` o `mysql` no están instalados | `error` / `message` | 500 | — |
 | La restauración falla | `message` | 500 | — |
 | La copia contiene rutinas o eventos con el `DEFINER` de otra cuenta y falta `SET USER` | `message` | 409 | `RESTAURACION_SIN_SET_USER` |
 | La copia no se puede generar o no se puede enviar | `error` | 500 | — |
