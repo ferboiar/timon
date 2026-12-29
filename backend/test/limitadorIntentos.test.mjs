@@ -65,10 +65,23 @@ test('cada IP y usuario tiene su propia cuenta', () => {
     assert.equal(limitador.comprobar(luis).bloqueado, false);
 });
 
-test('la clave normaliza IP y usuario y acota el nombre', () => {
-    assert.equal(claveDeIntento(' 10.0.0.1 ', '  Ana  '), '10.0.0.1|ana');
-    assert.equal(claveDeIntento(undefined, undefined), 'desconocida|');
-    assert.equal(claveDeIntento('10.0.0.1', 'a'.repeat(80)), '10.0.0.1|' + 'a'.repeat(50));
+test('la clave une la IP recortada y la identidad, sin transformarla (S-39)', () => {
+    assert.equal(claveDeIntento(' 10.0.0.1 ', 'AbC'), '10.0.0.1|AbC');
+    assert.equal(claveDeIntento(undefined, 'x'), 'desconocida|x');
+});
+
+test('anular un intento lo descuenta y no baja de cero (S-39)', () => {
+    const limitador = crearLimitador({ maxIntentos: 2, ventanaMs: 60_000, programarLimpieza: false });
+
+    limitador.anularFallo('a');
+    limitador.registrarFallo('a');
+    limitador.registrarFallo('a');
+    assert.equal(limitador.comprobar('a').bloqueado, true);
+    limitador.anularFallo('a');
+    assert.deepEqual([limitador.comprobar('a').bloqueado, limitador.comprobar('a').intentos], [false, 1]);
+    limitador.anularFallo('a');
+    limitador.anularFallo('a');
+    assert.equal(limitador.comprobar('a').intentos, 0);
 });
 
 test('rechaza configuraciones inválidas', () => {

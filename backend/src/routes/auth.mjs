@@ -10,7 +10,7 @@
 
 import { config } from '#backend/config/env.mjs';
 import rateLimit from 'express-rate-limit';
-import { revocarSesiones, verifyCredentials } from '#backend/db/db_utilsUsers.mjs';
+import { identidadDeUsuario, revocarSesiones, verifyCredentials } from '#backend/db/db_utilsUsers.mjs';
 import { responderError, sanearParaLog } from '#backend/utils/errorDeNegocio.mjs';
 import { MENSAJE_LIMITE_IP, opcionesLimitadorIp } from '#backend/middleware/limitadorIp.mjs';
 import { claveDeIntento, crearLimitador } from '#backend/utils/limitadorIntentos.mjs';
@@ -48,7 +48,7 @@ router.post('/login', limitadorIp, async (req, res) => {
         }
 
         const nombre = username.trim();
-        const clave = claveDeIntento(req.ip, nombre);
+        const clave = claveDeIntento(req.ip, await identidadDeUsuario(nombre));
         const estado = limitadorLogin.comprobar(clave);
 
         if (estado.bloqueado) {
@@ -57,10 +57,18 @@ router.post('/login', limitadorIp, async (req, res) => {
             return res.status(429).json({ success: false, message: MENSAJE_LIMITE });
         }
 
-        const user = await verifyCredentials(nombre, password);
+        // S-39: el intento se anota antes de comprobar la clave, sin ninguna espera desde la comprobación del límite. Si se
+        // anotara después, las peticiones simultáneas pasarían todas
+        limitadorLogin.registrarFallo(clave);
+        let user;
+        try {
+            user = await verifyCredentials(nombre, password);
+        } catch (error) {
+            limitadorLogin.anularFallo(clave);
+            throw error;
+        }
 
         if (!user) {
-            limitadorLogin.registrarFallo(clave);
             console.log(`auth - login fallido: usuario ${sanearParaLog(nombre).slice(0, 50)} desde ${req.ip}`);
             return res.status(401).json({
                 success: false,
