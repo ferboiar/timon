@@ -34,10 +34,8 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
   que no había ninguno.
-- E2E: dos pruebas de límites de importe rozan el límite de 60 s y se agotan con el NAS cargado (`O-52`,
-  [#388](https://github.com/ferboiar/timon/issues/388)).
-- E2E: si la suite avisa de que usa la dirección de reserva, la prueba de `U-41` de `recibosBorrado` falla con un `401`
-  que no es de Timón (`O-53`, [#396](https://github.com/ferboiar/timon/issues/396)).
+- E2E: las pruebas se ralentizan a medida que avanza una misma ejecución (`O-55`, [#403](https://github.com/ferboiar/timon/issues/403)); la suite completa se
+  ejecuta en tres tandas (`DC-108`).
 - E2E: si falla «Anticipos: el 500 no muta la fecha de inicio…», es la prueba inestable `O-51`
   ([#383](https://github.com/ferboiar/timon/issues/383)); repetirla antes de buscar una regresión. La causa, una carrera de foco, es probable
   pero no está demostrada.
@@ -109,6 +107,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-105 | Un alta de recibo que no sea automática necesita al menos una fecha de cargo: `400`. |
 | DC-106 | Hoja de ruta de los inactivos: `F-97` es un límite temporal; al abrir la unidad de Recibos, `activo` pasa a ser del recibo, sin dos cargos el mismo día, y `DC-20` obliga al servidor. |
 | DC-107 | Cada unidad de #279 empieza con un mapa de invariantes; con ella abierta, un P3 que incumpla una regla mapeada se anota en su issue. El relevo enlaza una sola issue padre cada vez. |
+| DC-108 | La E2E completa son tres tandas (`--shard=1/3`, `2/3` y `3/3`) en verde sobre el mismo commit y con el árbol limpio, mientras `O-55` esté abierto. Precisa DC-79 y DC-92. |
 
 
 

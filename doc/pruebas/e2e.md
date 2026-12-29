@@ -89,8 +89,16 @@ E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-conne
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- tests/auth.spec.mjs
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias
 npm run e2e:lista                 # catálogo: los 25 specs y sus fuentes (falla si falta alguno)
-npx playwright test --list        # los 123 tests declarados en 25 ficheros, sin ejecutarlos
+npx playwright test --list        # los 139 tests declarados en 25 ficheros, sin ejecutarlos
 ```
+
+Mientras `O-55` esté abierto, la **suite completa** se ejecuta en tres tandas, una detrás de otra y sobre el mismo commit (`DC-108`). En una sola pasada, las pruebas del final tardan alrededor del doble:
+
+```bash
+for k in 1 2 3; do E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --shard=$k/3; done
+```
+
+Las tres deben terminar con código 0. No escriben `.last-green.json`, porque son ejecuciones filtradas.
 
 Sin variables de entorno, `npm run e2e` apunta a `conta_hogar` (`E2E_BASES_PERMITIDAS || 'conta_hogar'` en `e2e/scripts/entorno.mjs`): solo es válido bajo **DC-59**, exige tener sembrado el plantel fijo y excluye la pestaña Base de Datos.
 
