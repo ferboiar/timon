@@ -282,6 +282,31 @@ test.describe('Límites simétricos y no-clamp: Cuentas (U-33) y Ahorros (U-35, 
         expect(Number(guardada?.saldo_actual)).toBe(-9999999999.99);
     });
 
+    test('Cuentas: vaciar el IBAN, la descripción y el saldo en la pantalla los borra (F-77)', async ({ paginaSesion: page }) => {
+        const cuentaNombre = await nombre('e2e_cuenta', LIMITES.cuentas);
+        registro.cuenta(cuentaNombre);
+        const cuerpo = { nombre: cuentaNombre, tipo: 'corriente', iban: `E2E${Date.now()}`, saldo_actual: 25, descripcion: 'con descripción', activa: 0 };
+        expect((await peticionApi(page, estado.api, { metodo: 'POST', ruta: '/api/cuentas', cuerpo })).status).toBe(201);
+        await abrirCuentas(page);
+
+        await filaCuenta(page, cuentaNombre).locator('button:has(.pi-pencil)').click();
+        const dlg = page.getByRole('dialog', { name: 'Detalle de la cuenta' });
+        await expect(dlg.locator('#iban')).toHaveValue(cuerpo.iban);
+        await expect(dlg.locator('#descripcion')).toHaveValue(cuerpo.descripcion);
+        for (const campo of ['#iban', '#descripcion', '#saldo_actual']) await limpiarCampo(dlg.locator(campo));
+
+        const guardado = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/cuentas$/.test(r.url()));
+        await dlg.getByRole('button', { name: 'Guardar' }).click();
+        const respuesta = await guardado;
+        expect(respuesta.status()).toBe(201);
+        // La pantalla envía los tres campos vacíos: si omitiera alguno, el servidor conservaría lo guardado (DC-109)
+        expect(respuesta.request().postDataJSON()).toMatchObject({ iban: null, descripcion: '', saldo_actual: null, activa: 0 });
+        await expect(dlg).toBeHidden();
+
+        const guardada = (await listadoApi(page, estado.api, '/api/cuentas')).find((c) => c.nombre === cuentaNombre);
+        expect(guardada).toMatchObject({ iban: null, descripcion: '', saldo_actual: null, activa: 0 });
+    });
+
     test('Ahorros: valida ±99.999.999,99 sin clamp en #ahorrado, #importe_periodico (min=0) e #importe de movimiento (U-35, D-U30)', async ({ paginaSesion: page }) => {
         await abrirAhorros(page);
         const ahorroNombre = await nombre('e2e_f44_aho', LIMITES.ahorros);

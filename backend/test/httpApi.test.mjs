@@ -3,7 +3,7 @@
 // `--test-concurrency` (por defecto `os.availableParallelism() - 1`) es mayor que 1; con 1 van en
 // serie, y dos bancos con la misma base chocarían en el primer caso. Arnés: `scripts/bancoHttp.mjs`.
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import { after, before, beforeEach, describe, test } from 'node:test';
 
 import { USUARIOS, abrirBancoHttp } from '../../scripts/bancoHttp.mjs';
 
@@ -2636,19 +2636,79 @@ test('POST /api/cuentas valida los campos al editar sin modificar la fila en los
         });
         assert.equal(sinCambios.estado, 201, JSON.stringify(sinCambios));
 
-        // Campos omitidos en edición: comportamiento actual conservado (saldo 0.00, activa 1; registrado como hallazgo)
+        // Campos omitidos en edición: se conserva lo guardado (F-77, DC-109)
         const omitidos = await peticion('POST', '/api/cuentas', {
             token: banco.tokens.admin,
             cuerpo: { id, nombre, tipo: 'ahorro', iban: null }
         });
         assert.equal(omitidos.estado, 201, JSON.stringify(omitidos));
         fila = await leer();
-        assert.equal(Number(fila.saldo_actual), 0);
-        assert.equal(fila.activa, 1);
+        assert.equal(Number(fila.saldo_actual), 30.5);
+        assert.equal(fila.activa, 0);
         assert.equal(fila.descripcion, '');
     } finally {
         await banco.db.query('DELETE FROM cuentas WHERE nombre LIKE ?', [prefijo + '%']);
     }
+});
+
+describe('F-77: editar una cuenta sin enviar un campo opcional lo conserva (DC-109)', () => {
+    const prefijo = 'http_f77_' + String(Date.now()).slice(-6) + '_';
+    const GUARDADA = { iban: 'ES' + prefijo.slice(-7), saldo_actual: 9999999999.99, descripcion: 'original', activa: 0 };
+    const leer = async (id) => {
+        const [[fila]] = await banco.db.query('SELECT iban, saldo_actual, descripcion, activa FROM cuentas WHERE id = ?', [id]);
+        return { ...fila, saldo_actual: fila.saldo_actual === null ? null : Number(fila.saldo_actual) };
+    };
+    const guardar = (cuerpo) => peticion('POST', '/api/cuentas', { token: banco.tokens.admin, cuerpo: { nombre: prefijo + 'cta', tipo: 'corriente', ...cuerpo } });
+    let id;
+
+    beforeEach(async () => {
+        await banco.db.query('DELETE FROM cuentas WHERE nombre LIKE ?', [prefijo + '%']);
+        [{ insertId: id }] = await banco.db.query('INSERT INTO cuentas SET ?', { nombre: prefijo + 'cta', tipo: 'corriente', propietario_id: 1, ...GUARDADA });
+    });
+    after(() => banco.db.query('DELETE FROM cuentas WHERE nombre LIKE ?', [prefijo + '%']));
+
+    for (const campo of Object.keys(GUARDADA)) {
+        test('omitir ' + campo + ' lo conserva', async () => {
+            const { [campo]: _, ...resto } = GUARDADA;
+            assert.equal((await guardar({ id, ...resto })).estado, 201);
+            assert.deepEqual(await leer(id), GUARDADA);
+        });
+    }
+
+    test('enviar solo nombre y tipo conserva los cuatro, también si estaban vacíos', async () => {
+        assert.equal((await guardar({ id })).estado, 201);
+        assert.deepEqual(await leer(id), GUARDADA);
+
+        const vacia = { iban: null, saldo_actual: null, descripcion: null, activa: 1 };
+        await banco.db.query('UPDATE cuentas SET ? WHERE id = ?', [vacia, id]);
+        assert.equal((await guardar({ id })).estado, 201);
+        assert.deepEqual(await leer(id), vacia);
+    });
+
+    test('un valor enviado se guarda, incluidos el 0 y los vacíos con los que se borra', async () => {
+        for (const [enviado, esperado] of [
+            [{ saldo_actual: 0 }, { saldo_actual: 0 }],
+            [{ saldo_actual: '-12.34' }, { saldo_actual: -12.34 }],
+            [{ saldo_actual: null }, { saldo_actual: null }],
+            [{ activa: 1 }, { activa: 1 }],
+            [{ activa: 0 }, { activa: 0 }],
+            [{ iban: ' ES77 F77 ' }, { iban: 'ES77 F77' }],
+            [{ iban: '' }, { iban: null }],
+            [{ iban: null }, { iban: null }],
+            [{ descripcion: '' }, { descripcion: '' }],
+            [{ descripcion: null }, {}] // en la descripción, null conserva y '' borra
+        ]) {
+            await banco.db.query('UPDATE cuentas SET ? WHERE id = ?', [GUARDADA, id]);
+            assert.equal((await guardar({ id, ...enviado })).estado, 201, JSON.stringify(enviado));
+            assert.deepEqual(await leer(id), { ...GUARDADA, ...esperado }, JSON.stringify(enviado));
+        }
+    });
+
+    test('en un alta, lo omitido toma el valor por defecto', async () => {
+        assert.equal((await guardar({ nombre: prefijo + 'alta' })).estado, 201);
+        const [[alta]] = await banco.db.query('SELECT id FROM cuentas WHERE nombre = ?', [prefijo + 'alta']);
+        assert.deepEqual(await leer(alta.id), { iban: null, saldo_actual: 0, descripcion: null, activa: 1 });
+    });
 });
 
 test('POST /api/cuentas responde 404 ante un id inexistente, valida antes de la existencia y exige id entero (F-73)', async () => {
