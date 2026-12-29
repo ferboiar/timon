@@ -3983,6 +3983,78 @@ describe('F-82: el plan se concilia al editar o cancelar un pago', () => {
     });
 });
 
+describe('F-99, F-100, F-101 y F-102: guardar anticipos y pagos (DC-109, DC-110)', () => {
+    const prefijo = 'http_f101_' + String(Date.now()).slice(-6) + '_';
+    const token = () => banco.tokens.admin;
+    const q = async (sql, datos) => (await banco.db.query(sql, datos))[0];
+    const GUARDADO = { importe_original: 300, pago_sugerido: 100, fecha_inicio: '2027-01-15', fecha_fin_prevista: '2027-03-15', descripcion: 'original', estado: 'pausado', periodicidad: 'mensual' };
+    let cuenta;
+    let numero = 0;
+
+    const limpiar = async () => {
+        await q('DELETE p FROM anticipos_pagos p JOIN anticipos a ON a.id = p.anticipo_id WHERE a.concepto LIKE ?', [prefijo + '%']);
+        await q('DELETE FROM anticipos WHERE concepto LIKE ?', [prefijo + '%']);
+        await q('DELETE FROM cuentas WHERE nombre LIKE ?', [prefijo + '%']);
+    };
+
+    before(async () => {
+        ({ insertId: cuenta } = await q('INSERT INTO cuentas SET ?', { nombre: prefijo + 'cta', tipo: 'corriente', propietario_id: 1 }));
+    });
+    after(limpiar);
+
+    /** Siembra un anticipo con pagos de 100 € el día 15 de meses seguidos desde enero, uno por estado indicado. */
+    async function sembrar(estados = ['pendiente', 'pendiente', 'pendiente'], datos = {}) {
+        numero += 1;
+        const { insertId: id } = await q('INSERT INTO anticipos SET ?', { ...GUARDADO, estado: 'activo', concepto: prefijo + numero, cuenta_origen_id: cuenta, propietario_id: 1, ...datos });
+        for (const [i, estado] of estados.entries()) await q('INSERT INTO anticipos_pagos SET ?', { anticipo_id: id, importe: 100, fecha: `2027-0${i + 1}-15`, tipo: 'regular', descripcion: 'nota', estado, cuenta_destino_id: cuenta });
+        return { id, concepto: prefijo + numero, pagos: await leerPagos(id) };
+    }
+
+    const leerPagos = (id) => q("SELECT id, DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, importe, estado, tipo, descripcion FROM anticipos_pagos WHERE anticipo_id = ? ORDER BY fecha, id", [id]);
+    async function leer(id) {
+        const [fila] = await q("SELECT importe_original, pago_sugerido, DATE_FORMAT(fecha_inicio, '%Y-%m-%d') AS fecha_inicio, DATE_FORMAT(fecha_fin_prevista, '%Y-%m-%d') AS fecha_fin_prevista, descripcion, estado, periodicidad FROM anticipos WHERE id = ?", [id]);
+        return { ...fila, importe_original: Number(fila.importe_original), pago_sugerido: fila.pago_sugerido === null ? null : Number(fila.pago_sugerido) };
+    }
+    const foto = async (id) => JSON.stringify([await leer(id), await leerPagos(id)]);
+
+    const guardar = (a, cuerpo = {}) => peticion('POST', '/api/anticipos', { token: token(), cuerpo: { id: a.id, concepto: a.concepto, importe_original: 300, fecha_inicio: '2027-01-15', cuenta_origen_id: cuenta, ...cuerpo } });
+    const alta = (id, cuerpo = {}) => peticion('POST', '/api/anticipos/pagos', { token: token(), cuerpo: { anticipo_id: id, importe: 100, fecha: '2027-08-15', tipo: 'regular', cuenta_destino_id: cuenta, ...cuerpo } });
+    const editar = (a, pago, cuerpo = {}) => alta(a.id, { id: pago.id, importe: Number(pago.importe), fecha: pago.fecha, estado: pago.estado, ...cuerpo });
+
+    describe('ids (F-100)', () => {
+        for (const [forma, malformado] of [['0N', (id) => '0' + id], ['N.0', (id) => id + '.0'], ['Nabc', (id) => id + 'abc']]) {
+            test(`${forma} responde 400 sin escribir, al editar un anticipo o un pago y como anticipo_id de un alta`, async () => {
+                const a = await sembrar();
+                const antes = await foto(a.id);
+                for (const [operacion, campo] of [
+                    [() => guardar({ ...a, id: malformado(a.id) }, { importe_original: 500 }), 'id'],
+                    [() => editar(a, { ...a.pagos[2], id: malformado(a.pagos[2].id) }, { importe: 40 }), 'id'],
+                    [() => alta(malformado(a.id)), 'anticipo_id']
+                ]) {
+                    const { resultado, lineas } = await conCapturaDeConsola(operacion);
+                    assert.deepEqual([resultado.estado, resultado.cuerpo?.error], [400, `El parámetro ${campo} debe ser un número entero positivo`]);
+                    assert.ok(lineas.some((l) => l.includes('rechazado: El parámetro ' + campo)), JSON.stringify(lineas));
+                    assert.equal(await foto(a.id), antes);
+                }
+            });
+        }
+
+        test('un alta sin anticipo_id da 400, y el 400 del id precede al 404 y al 403 del registro', async () => {
+            for (const vacio of [undefined, null, '', 0]) assert.equal((await alta(vacio)).estado, 400, String(vacio));
+            assert.equal((await alta(999999999)).estado, 404);
+            assert.equal((await alta('0999999999')).estado, 400);
+            assert.equal((await guardar({ id: '0999999999', concepto: prefijo + 'x' })).estado, 400);
+        });
+
+        test('un id correcto, como número o como texto, sigue valiendo', async () => {
+            const a = await sembrar();
+            assert.equal((await guardar({ ...a, id: String(a.id) })).estado, 201);
+            assert.equal((await editar(a, { ...a.pagos[0], id: String(a.pagos[0].id) })).estado, 201);
+            assert.equal((await alta(String(a.id))).estado, 201);
+        });
+    });
+});
+
 // F-75 (#312), F-71 (#300, solo Recibos), DC-91, DC-97. Medido antes del cambio en esta misma base (2026-12-26): los
 // rechazos respondían 500, o 201 guardando un valor redondeado o convertido, salvo donde se indica.
 describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
