@@ -41,6 +41,7 @@ Orden estricto: **validar → comprobar tamaño → copia previa → restaurar**
 | Copia, y copia previa a restaurar | 4 min 30 s (la pantalla espera 5) | Se corta, se borra el volcado y **504 `COPIA_TIEMPO_AGOTADO`** |
 | Restauración | Aviso en el log a los 10 min; corte a los **30 min** | Se corta y **504 `RESTAURACION_TIEMPO_AGOTADO`**. La base puede quedar a medias |
 
+- **Margen de la copia:** en el NAS, una base `_test` de 67 KB tarda 0,14 s como máximo en reposo y 1,54 s con la CPU y el disco ocupados. El doble serían unos 3 s, frente a 270.
 - **Una restauración cortada** deja unas tablas con los datos de la copia, quizá una vacía o incompleta, y el resto con los anteriores. Se recupera con la copia previa, cuya ruta queda en el log.
 - El corte detiene el cliente. El servidor de MariaDB puede tardar unos segundos en abandonar la sentencia que ejecutaba.
 - **Restauración en curso:** otra restauración, o una copia, responden **409 `RESTAURACION_EN_CURSO`**. El bloqueo está en la memoria de un solo proceso: no protege entre varios servidores ni de quien use `mysql` a mano.

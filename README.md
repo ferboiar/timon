@@ -26,6 +26,7 @@ Los módulos no ofrecen todavía integración contable completa ni conciliación
 
 - Node.js 20.9 o superior de la serie 20 (`engines` de `package.json`)
 - MariaDB 11.8 (DC-04 del registro de mantenimiento)
+- Linux o macOS en el servidor, con las herramientas `mysqldump` y `mysql`, para las copias y restauraciones: reciben las credenciales por `/dev/fd` (DC-113)
 - Git
 - git-crypt (para el manejo seguro de archivos sensibles; la imagen del devcontainer ya lo instala y el clon se desbloquea con la clave del proyecto, DC-45)
 
