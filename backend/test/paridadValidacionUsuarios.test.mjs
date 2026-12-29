@@ -5,8 +5,9 @@ import { describe, test } from 'node:test';
 import * as backend from '../src/utils/validacionUsuarios.mjs';
 import * as frontend from '../../src/utils/validacionUsuarios.js';
 
-const CASOS_NOMBRE = ['', '   ', 'ana', 'a'.repeat(50), 'a'.repeat(51), 3, 'a\u0000b'];
-const CASOS_EMAIL = ['', 'ana@example.test', 'sin-arroba', 'a@b', 'a b@c.d', 'a'.repeat(96) + '@x.es', 3];
+const SUELTOS = ['ok\ud83d', '\ude00ok', 'a\ud83db'];
+const CASOS_NOMBRE = ['', '   ', 'ana', 'a'.repeat(50), 'a'.repeat(51), 3, 'a\u0000b', '😀'.repeat(50), '😀'.repeat(51), 'İ'.repeat(50), 'İ'.repeat(51), '  ' + '😀'.repeat(50) + '  ', ...SUELTOS];
+const CASOS_EMAIL = ['', 'ana@example.test', 'sin-arroba', 'a@b', 'a b@c.d', 'a'.repeat(96) + '@x.es', 3, '😀'.repeat(95) + '@a.es', '😀'.repeat(96) + '@a.es', ...SUELTOS.map((s) => s + '@a.es')];
 const CASOS_ROL = ['', 'admin', 'user', 'limited_user', 'reader', 'superadmin', 3];
 const CASOS_PASSWORD = [
     ['', { obligatoria: true }],
@@ -18,6 +19,11 @@ const CASOS_PASSWORD = [
     ['12345678', { obligatoria: true }],
     ['abcdefgh', { obligatoria: true }],
     ['a'.repeat(68) + '😀1', { obligatoria: true }],
+    ['😀😀😀a1', { obligatoria: true }],
+    ['😀abcde1', { obligatoria: true }],
+    ['😀abcdef1', { obligatoria: true }],
+    ['a1' + '😀'.repeat(38), { obligatoria: true }],
+    ...SUELTOS.map((s) => ['Abcdef12' + s, { obligatoria: false }]),
     [12, { obligatoria: true }]
 ];
 

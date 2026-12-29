@@ -77,6 +77,33 @@ describe('F-42: alta de usuario', () => {
         assert.equal(errorPassword('Abcdef12'), null);
     });
 
+    test('mide nombre y correo en caracteres reales, no en unidades UTF-16, y tras recortar (F-70, DC-91)', () => {
+        for (const caracter of ['a', 'ñ', 'İ', '😀']) {
+            assert.equal(validarAltaUsuario({ ...VALIDO, username: '  ' + caracter.repeat(50) + ' ' }).username, caracter.repeat(50));
+            rechaza(() => validarAltaUsuario({ ...VALIDO, username: caracter.repeat(51) }), 'El nombre de usuario no puede superar los 50 caracteres.');
+            assert.equal(errorEmail(' ' + caracter.repeat(95) + '@a.es '), null);
+            assert.equal(errorEmail(caracter.repeat(96) + '@a.es'), 'El correo no puede superar los 100 caracteres.');
+        }
+    });
+
+    test('la contraseña cuenta caracteres reales y conserva el tope de 72 bytes (F-70, DC-51)', () => {
+        const LONGITUD = 'La contraseña debe tener entre 8 y 72 caracteres.';
+        for (const corta of ['😀😀😀a1', '😀abcde1']) assert.equal(errorPassword(corta), LONGITUD);
+        assert.equal(errorPassword('😀abcdef1'), null);
+        assert.equal(errorPassword('a1' + '😀'.repeat(17)), null); // 70 bytes
+        assert.equal(errorPassword('a1' + '😀'.repeat(38)), 'La contraseña no puede superar los 72 bytes.');
+    });
+
+    test('rechaza texto con medio emoji suelto en nombre, correo y contraseña (F-70, DC-91)', () => {
+        for (const suelto of ['\ud83d', '\ude00']) {
+            rechaza(() => validarAltaUsuario({ ...VALIDO, username: 'ana' + suelto }), 'El nombre de usuario contiene caracteres no válidos.');
+            rechaza(() => validarAltaUsuario({ ...VALIDO, email: suelto + 'ana@a.es' }), 'El correo contiene caracteres no válidos.');
+            rechaza(() => validarAltaUsuario({ ...VALIDO, password: 'Abcdef12' + suelto }), 'La contraseña contiene caracteres no válidos.');
+            rechaza(() => validarEdicionUsuario({ id: 7, ...VALIDO, password: 'Abcdef12' + suelto }), 'La contraseña contiene caracteres no válidos.');
+            rechaza(() => validarCambioPassword({ id: 7, password: 'Abcdef12' + suelto }), 'La contraseña contiene caracteres no válidos.');
+        }
+    });
+
     test('rechaza rol y permisos fuera del catálogo', () => {
         rechaza(() => validarAltaUsuario({ ...VALIDO, rol: 'superadmin' }), 'El rol debe ser admin, user, limited_user o reader.');
         rechaza(() => validarAltaUsuario({ ...VALIDO, perm_ahorros: 'total' }), 'El permiso de ahorros debe ser no, lectura o escritura.');

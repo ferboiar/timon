@@ -17,6 +17,16 @@ export const LONGITUD_MAXIMA_PASSWORD = 72;
 export const LONGITUD_MAXIMA_PASSWORD_BYTES = 72;
 export const PATRON_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Sin medio emoji suelto. Equivale a `isWellFormed()`, que no tienen los navegadores anteriores a 2023 (F-70). */
+function esTextoBienFormado(texto) {
+    return !/\p{Surrogate}/u.test(texto);
+}
+
+/** Longitud en puntos de código Unicode, como la mide la base (F-70, DC-91). */
+function longitudCaracteres(texto) {
+    return Array.from(texto).length;
+}
+
 function tieneCaracteresDeControl(texto) {
     for (const caracter of texto) {
         const codigo = caracter.codePointAt(0);
@@ -35,7 +45,8 @@ export function errorNombreUsuario(valor) {
 
     const texto = valor.trim();
     if (texto === '') return 'El nombre de usuario es obligatorio.';
-    if (texto.length > LONGITUD_MAXIMA_USUARIO) {
+    if (!esTextoBienFormado(texto)) return 'El nombre de usuario contiene caracteres no válidos.';
+    if (longitudCaracteres(texto) > LONGITUD_MAXIMA_USUARIO) {
         return 'El nombre de usuario no puede superar los ' + LONGITUD_MAXIMA_USUARIO + ' caracteres.';
     }
     if (tieneCaracteresDeControl(texto)) return 'El nombre de usuario no puede contener caracteres de control.';
@@ -49,7 +60,8 @@ export function errorEmail(valor) {
 
     const texto = valor.trim();
     if (texto === '') return 'El correo es obligatorio.';
-    if (texto.length > LONGITUD_MAXIMA_EMAIL) {
+    if (!esTextoBienFormado(texto)) return 'El correo contiene caracteres no válidos.';
+    if (longitudCaracteres(texto) > LONGITUD_MAXIMA_EMAIL) {
         return 'El correo no puede superar los ' + LONGITUD_MAXIMA_EMAIL + ' caracteres.';
     }
     if (tieneCaracteresDeControl(texto)) return 'El correo no puede contener caracteres de control.';
@@ -62,7 +74,9 @@ export function errorPassword(valor, { obligatoria = true } = {}) {
     const vacia = valor === undefined || valor === null || valor === '';
     if (vacia) return obligatoria ? 'La contraseña es obligatoria.' : null;
     if (typeof valor !== 'string') return 'La contraseña debe ser texto.';
-    if (valor.length < LONGITUD_MINIMA_PASSWORD || valor.length > LONGITUD_MAXIMA_PASSWORD) {
+    if (!esTextoBienFormado(valor)) return 'La contraseña contiene caracteres no válidos.';
+    const longitud = longitudCaracteres(valor);
+    if (longitud < LONGITUD_MINIMA_PASSWORD || longitud > LONGITUD_MAXIMA_PASSWORD) {
         return 'La contraseña debe tener entre ' + LONGITUD_MINIMA_PASSWORD + ' y ' + LONGITUD_MAXIMA_PASSWORD + ' caracteres.';
     }
     if (new TextEncoder().encode(valor).length > LONGITUD_MAXIMA_PASSWORD_BYTES) {

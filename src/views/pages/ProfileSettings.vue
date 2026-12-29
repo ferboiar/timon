@@ -948,7 +948,8 @@ onMounted(() => {
                 </div>
                 <div v-if="!user.id">
                     <label for="password" class="block font-bold mb-3">Contraseña</label>
-                    <Password id="password" v-model="user.password" :required="true" :feedback="true" class="w-full" toggle-mask promptLabel="Elige contraseña" weakLabel="Débil" mediumLabel="Media" strongLabel="Fuerte" :maxlength="72" />
+                    <!-- Sin maxlength: recortaría sin avisar un texto que no se ve, y no mide los 72 bytes (F-70) -->
+                    <Password id="password" v-model="user.password" :required="true" :feedback="true" class="w-full" toggle-mask promptLabel="Elige contraseña" weakLabel="Débil" mediumLabel="Media" strongLabel="Fuerte" />
                     <small v-if="errorUsuarioPassword" class="text-red-500">{{ errorUsuarioPassword }}</small>
                 </div>
             </div>
@@ -979,7 +980,7 @@ onMounted(() => {
             <div class="grid grid-cols-2 gap-4">
                 <div>
                     <label for="newPassword" class="block font-bold mb-3">Nueva contraseña</label>
-                    <Password id="newPassword" v-model="passwordData.password" :required="true" :feedback="true" class="w-full" toggle-mask promptLabel=" " weakLabel="Débil" mediumLabel="Media" strongLabel="Fuerte" :maxlength="72" />
+                    <Password id="newPassword" v-model="passwordData.password" :required="true" :feedback="true" class="w-full" toggle-mask promptLabel=" " weakLabel="Débil" mediumLabel="Media" strongLabel="Fuerte" />
                     <small v-if="errorPasswordCambio" class="text-red-500">{{ errorPasswordCambio }}</small>
                 </div>
                 <div>

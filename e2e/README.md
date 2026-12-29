@@ -47,7 +47,7 @@ Para ejecutar la **suite completa**, la forma recomendada es usar la **réplica 
 cd e2e
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia (recomendado)
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias   # argumentos para Playwright
-npx playwright test --list         # los 140 tests declarados en 25 ficheros, sin ejecutarlos
+npx playwright test --list         # los 141 tests declarados en 25 ficheros, sin ejecutarlos
 ```
 
 Mientras `O-55` esté abierto, la **suite completa** se ejecuta en tres tandas, una detrás de otra y sobre el mismo commit (`DC-108`). En una sola pasada, las pruebas del final tardan alrededor del doble:
@@ -161,7 +161,7 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 
 ## Specs de la Fase A (F-50, F-42, F-10, F-43)
 
-- tests/usuariosValidacion.spec.mjs: la pantalla deshabilita Guardar con correo o contraseña inválidos; la API responde 400; la edición acepta contraseña omitida y valida la que llegue (F-42, DC-51).
+- tests/usuariosValidacion.spec.mjs: la pantalla deshabilita Guardar con correo o contraseña inválidos, sin recortar una contraseña demasiado larga (F-70); la API responde 400; la edición acepta contraseña omitida y valida la que llegue (F-42, DC-51).
 - tests/borradosEnUso.spec.mjs: una categoría y una cuenta usadas por un recibo responden 409 con mensaje de negocio; los cuerpos de borrado inválidos de cuentas y ahorros responden 400 (F-10, F-43).
 
 Comandos: `npm run e2e:validacionUsuarios` y `npm run e2e:borrados`. Ambos usan el techo global de 60 s (sin `describe.configure({ timeout })` ni `serial` desde F7) y se ejecutan con `--repeat-each=2` en la verificación de la Fase A.

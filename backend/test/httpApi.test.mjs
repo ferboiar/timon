@@ -450,6 +450,70 @@ test('la API rechaza correo, contraseña y rol inválidos con 400', async () => 
     assert.equal((usuarios.cuerpo ?? []).some((usuario) => usuario.username === nombre), false);
 });
 
+describe('F-70: usuarios mide en caracteres reales y rechaza texto mal formado (DC-91, DC-51)', () => {
+    const CORREO = '@f70.invalid';
+    const q = async (sql, valores) => (await banco.db.query(sql, valores))[0];
+    const enviar = (metodo, cuerpo, ruta = '/api/users') => peticion(metodo, ruta, { token: banco.tokens.admin, cuerpo });
+    const base = (n) => ({ username: 'f70 ' + n, email: 'f70' + n + CORREO, password: 'Abcdef12', rol: 'user' });
+    const huella = async () => JSON.stringify(await q('SELECT id, username, email, password, token_version FROM users ORDER BY id'));
+    const borrar = () => q("DELETE FROM users WHERE email LIKE '%@f70.invalid'");
+    let id;
+
+    before(async () => {
+        await borrar();
+        const alta = await enviar('POST', base('base'));
+        assert.equal(alta.estado, 201, JSON.stringify(alta.cuerpo));
+        id = alta.cuerpo.id;
+    });
+    after(borrar);
+
+    test('50 caracteres de nombre y 100 de correo se guardan íntegros, en alta y edición; uno más da 400', async () => {
+        for (const caracter of ['ñ', 'İ', '😀']) {
+            const datos = { ...base('largo'), username: caracter.repeat(50), email: caracter.repeat(100 - CORREO.length) + CORREO };
+            const alta = await enviar('POST', { ...datos, username: ' ' + datos.username + ' ' });
+            assert.equal(alta.estado, 201, caracter + JSON.stringify(alta.cuerpo));
+            const leer = async () => (await q('SELECT username, email FROM users WHERE id = ?', [alta.cuerpo.id]))[0];
+            assert.deepEqual(await leer(), { username: datos.username, email: datos.email });
+            assert.equal((await enviar('PUT', { id: alta.cuerpo.id, ...datos })).estado, 200);
+            assert.deepEqual(await leer(), { username: datos.username, email: datos.email });
+
+            const antes = await huella();
+            for (const [campo, mensaje] of [['username', 'El nombre de usuario no puede superar los 50 caracteres.'], ['email', 'El correo no puede superar los 100 caracteres.']]) {
+                const larga = { ...datos, [campo]: caracter + datos[campo] };
+                for (const respuesta of [await enviar('POST', larga), await enviar('PUT', { id: alta.cuerpo.id, ...larga })]) {
+                    assert.deepEqual([respuesta.estado, respuesta.cuerpo?.message], [400, mensaje], caracter);
+                }
+            }
+            assert.equal(await huella(), antes, 'un rechazo no escribe');
+            await q('DELETE FROM users WHERE id = ?', [alta.cuerpo.id]);
+        }
+    });
+
+    test('una contraseña corta en caracteres reales o mal formada da 400 en el alta, la edición y el cambio, sin escribir', async () => {
+        const antes = await huella();
+        for (const [password, mensaje] of [
+            ['😀😀😀a1', 'La contraseña debe tener entre 8 y 72 caracteres.'],
+            ['😀abcde1', 'La contraseña debe tener entre 8 y 72 caracteres.'],
+            ['Abcdef12\ud83d', 'La contraseña contiene caracteres no válidos.']
+        ]) {
+            for (const respuesta of [await enviar('POST', { ...base('clave'), password }), await enviar('PUT', { id, ...base('base'), password }), await enviar('PUT', { id, password }, '/api/users/password')]) {
+                assert.deepEqual([respuesta.estado, respuesta.cuerpo?.message], [400, mensaje]);
+            }
+        }
+        assert.equal(await huella(), antes);
+    });
+
+    test('un nombre o un correo mal formado da 400 y no se guarda con el carácter de sustitución', async () => {
+        const antes = await huella();
+        for (const [campo, valor, mensaje] of [['username', 'f70\ud83d', 'El nombre de usuario contiene caracteres no válidos.'], ['email', 'f70\ude00' + CORREO, 'El correo contiene caracteres no válidos.']]) {
+            for (const respuesta of [await enviar('POST', { ...base('mal'), [campo]: valor }), await enviar('PUT', { id, ...base('base'), [campo]: valor })]) {
+                assert.deepEqual([respuesta.estado, respuesta.cuerpo?.message], [400, mensaje]);
+            }
+        }
+        assert.equal(await huella(), antes);
+    });
+});
+
 test('la edición acepta contraseña omitida y valida la que llegue', async () => {
     const nombre = 'http_edit_' + Date.now();
     const clave = 'Http_' + Date.now() + '!aB3';
@@ -2301,9 +2365,7 @@ test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3
         'recibos.concepto': valRecibos.LONGITUD_MAXIMA_CONCEPTO_RECIBO,
         'anticipos.concepto': valAnticipos.LONGITUD_MAXIMA_CONCEPTO_ANTICIPO,
         'anticipos.descripcion': valAnticipos.LONGITUD_MAXIMA_DESCRIPCION_ANTICIPO,
-        'anticipos_pagos.descripcion': valAnticipos.LONGITUD_MAXIMA_DESCRIPCION_PAGO
-    };
-    const validadasUtf16F70 = {
+        'anticipos_pagos.descripcion': valAnticipos.LONGITUD_MAXIMA_DESCRIPCION_PAGO,
         'users.username': valUsuarios.LONGITUD_MAXIMA_USUARIO,
         'users.email': valUsuarios.LONGITUD_MAXIMA_EMAIL
     };
@@ -2332,8 +2394,6 @@ test('esquema exhaustivo de todas las columnas VARCHAR en information_schema (C3
         const clave = `${c.TABLE_NAME}.${c.COLUMN_NAME}`;
         if (clave in validadas) {
             assert.equal(Number(c.CHARACTER_MAXIMUM_LENGTH), validadas[clave], `${clave} debe coincidir con la constante`);
-        } else if (clave in validadasUtf16F70) {
-            assert.equal(Number(c.CHARACTER_MAXIMUM_LENGTH), validadasUtf16F70[clave], `${clave} (F-70) debe coincidir con la constante`);
         } else if (!(clave in pendientesF69) && !(clave in exenciones)) {
             sinClasificar.push(clave);
         }

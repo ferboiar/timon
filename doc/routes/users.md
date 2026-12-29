@@ -84,13 +84,15 @@ Las preferencias de estilo son específicas para cada usuario y se almacenan en 
 - Apariencia general (`colorScheme`: `system`, `light` o `dark`)
 - Colores primarios y de superficie
 
-## Validación (F-42, DC-51)
+## Validación (F-42, F-70, DC-51, DC-91)
 
 Antes de hashear la contraseña, la ruta valida:
 
 - Nombre de usuario: 1–50 caracteres, sin caracteres de control; se recortan los espacios de los extremos.
 - Correo: 1–100 caracteres y formato local@dominio.tld; se recortan los espacios.
-- Contraseña: 8–72 caracteres, máximo 72 bytes UTF-8 (límite de bcrypt), al menos una letra y un número.
+- Los caracteres se cuentan en puntos de código Unicode, como la base, y el nombre y el correo se miden ya recortados: un emoji cuenta como uno (F-70, DC-91). El nombre no pasa a minúsculas.
+- Texto bien formado: medio emoji suelto (un sustituto UTF-16) responde 400 con «… contiene caracteres no válidos.», también en la contraseña. Antes se guardaba con el carácter de sustitución, y dos contraseñas así podían valer la una por la otra (F-70).
+- Contraseña: 8–72 caracteres, máximo 72 bytes UTF-8 (límite de bcrypt), al menos una letra y un número. El login no aplica estas reglas: una contraseña anterior sigue sirviendo.
 - Rol: admin, user, limited_user o reader.
 - Permisos perm_*: no, lectura o escritura si se envían.
 
