@@ -2729,7 +2729,8 @@ describe('F-77: editar una cuenta sin enviar un campo opcional lo conserva (DC-1
 
     for (const campo of Object.keys(GUARDADA)) {
         test('omitir ' + campo + ' lo conserva', async () => {
-            const { [campo]: _, ...resto } = GUARDADA;
+            const resto = { ...GUARDADA };
+            delete resto[campo];
             assert.equal((await guardar({ id, ...resto })).estado, 201);
             assert.deepEqual(await leer(id), GUARDADA);
         });

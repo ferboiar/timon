@@ -1,6 +1,8 @@
 #!/bin/sh
-# Hook de pre-commit: rechaza cualquier secreto sin cifrar que se vaya a commitear (DC-45).
+# Hook de pre-commit: rechaza cualquier secreto sin cifrar (DC-45) y cualquier fallo de ESLint o Prettier (DC-114)
+# en lo que se vaya a commitear.
 # Activar con: git config core.hooksPath scripts/hooks
 set -eu
 raiz=$(git rev-parse --show-toplevel)
-exec node "$raiz/scripts/comprobar-cifrado.mjs" --indice
+node "$raiz/scripts/comprobar-cifrado.mjs" --indice
+exec node "$raiz/scripts/comprobar-lint.mjs"
