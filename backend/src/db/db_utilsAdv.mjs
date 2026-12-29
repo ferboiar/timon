@@ -94,9 +94,12 @@ async function getAdvances() {
  *
  * Transacción (F-27, DC-39): el anticipo y su plan se guardan juntos o no se guarda nada. Si la generación del plan
  * falla (por ejemplo, porque superaría los 1200 pagos), el anticipo ni se crea ni se modifica.
+ *
+ * F-99, DC-109: al editar, un campo opcional omitido (undefined) conserva lo guardado, también para decidir si se completa
+ * el plan. En un alta toma su valor por defecto.
  * Devuelve el id del anticipo.
  */
-async function pushAdvance(id, concepto, importe_original, pago_sugerido, fecha_inicio, fecha_fin_prevista = null, descripcion = null, estado = 'activo', cuenta_origen_id, periodicidad, propietario_id, es_privado = null, usuarioId = null) {
+async function pushAdvance(id, concepto, importe_original, pago_sugerido, fecha_inicio, fecha_fin_prevista, descripcion = null, estado, cuenta_origen_id, periodicidad, propietario_id, es_privado = null, usuarioId = null) {
     // S-01/DC-48: null conserva la privacidad en la edición; 0 pública; 1 solo propietario y admin
     const valorPrivado = es_privado === undefined || es_privado === null || es_privado === '' ? null : Number(es_privado) === 1 ? 1 : 0;
     usuarioId = usuarioId ?? null;
@@ -105,18 +108,16 @@ async function pushAdvance(id, concepto, importe_original, pago_sugerido, fecha_
         // F-69, F-76, DC-91: validación al inicio de la función, dentro del try (misma traza que los demás 400)
         // y antes de enTransaccion; la periodicidad se compara con el ENUM vivo
         validarAnticipo({ concepto, descripcion, importe_original, pago_sugerido, fecha_inicio, fecha_fin_prevista, estado, cuenta_origen_id });
-        periodicidad = periodicidad ?? null;
-        if (periodicidad !== null) validarPeriodicidadAnticipo(periodicidad, await getPeriodicidades());
+        if (periodicidad !== undefined && periodicidad !== null) validarPeriodicidadAnticipo(periodicidad, await getPeriodicidades());
 
-        // DC-97: se guarda el número validado, no el texto recibido; los opcionales omitidos se guardan como null
+        // DC-97: se guarda el número validado, no el texto recibido
         importe_original = Number(importe_original);
-        pago_sugerido = pago_sugerido === undefined || pago_sugerido === null ? null : Number(pago_sugerido);
+        if (pago_sugerido !== undefined && pago_sugerido !== null) pago_sugerido = Number(pago_sugerido);
         cuenta_origen_id = Number(cuenta_origen_id);
-        fecha_fin_prevista = fecha_fin_prevista ?? null;
         descripcion = descripcion ?? null;
 
         // DC-38: completado se deduce del importe pendiente y no se guarda
-        estado = estado.toLowerCase();
+        estado = estado?.toLowerCase();
         if (estado === 'completado') estado = 'activo';
 
         // DC-31/F-44: el concepto se guarda en minúsculas; la pantalla lo capitaliza al mostrarlo
@@ -133,6 +134,12 @@ async function pushAdvance(id, concepto, importe_original, pago_sugerido, fecha_
                 if (!(await bloquearAnticipo(connection, id))) {
                     throw errorHttp(404, 'Anticipo con ID ' + id + ' no encontrado');
                 }
+
+                const [[actual]] = await connection.execute('SELECT pago_sugerido, fecha_fin_prevista, estado, periodicidad FROM anticipos WHERE id = ?', [id]);
+                if (pago_sugerido === undefined) pago_sugerido = actual.pago_sugerido;
+                if (fecha_fin_prevista === undefined) fecha_fin_prevista = actual.fecha_fin_prevista;
+                if (estado === undefined) estado = actual.estado;
+                if (periodicidad === undefined) periodicidad = actual.periodicidad;
 
                 // Actualizar anticipo existente
                 await connection.execute(
@@ -154,13 +161,13 @@ async function pushAdvance(id, concepto, importe_original, pago_sugerido, fecha_
             const [result] = await connection.execute('INSERT INTO anticipos (concepto, importe_original, pago_sugerido, fecha_inicio, fecha_fin_prevista, descripcion, estado, cuenta_origen_id, periodicidad, propietario_id, es_privado, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), ?)', [
                 concepto,
                 importe_original,
-                pago_sugerido,
+                pago_sugerido ?? null,
                 fecha_inicio,
-                fecha_fin_prevista,
+                fecha_fin_prevista ?? null,
                 descripcion,
-                estado,
+                estado ?? 'activo',
                 cuenta_origen_id,
-                periodicidad,
+                periodicidad ?? null,
                 propietario_id,
                 valorPrivado,
                 usuarioId
@@ -383,9 +390,10 @@ async function getPagos(anticipoId) {
  *   actuar sobre un anticipo distinto de aquel al que pertenece el pago.
  * - Alta: si el pago es extraordinario se completa el plan (generarPlanDePagos) en la misma transacción.
  * Un pago pagado no puede pasar a cancelado (DC-38).
+ * Sin `estado`, la edición conserva el que tenía (F-99, DC-109) y el alta lo crea pendiente.
  * El plan se concilia si cambia el importe del pago o si este pasa a cancelado o vuelve de él (F-82, DC-98).
  */
-async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = null, estado = 'pendiente', cuenta_destino_id, usuarioId = null) {
+async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = null, estado, cuenta_destino_id, usuarioId = null) {
     usuarioId = usuarioId ?? null;
     try {
         // F-69, F-76, DC-91: validación al inicio de la función, dentro del try y antes de enTransaccion
@@ -394,7 +402,7 @@ async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = nul
         importe = Number(importe);
         cuenta_destino_id = Number(cuenta_destino_id);
         tipo = tipo.toLowerCase();
-        estado = estado.toLowerCase();
+        estado = estado?.toLowerCase();
 
         return await enTransaccion(null, async (connection) => {
             if (id) {
@@ -423,6 +431,7 @@ async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = nul
                 const previousEstado = existingPago[0].estado;
                 const previousImporte = existingPago[0].importe;
                 const previousFecha = existingPago[0].fecha;
+                estado = estado ?? previousEstado;
 
                 // DC-38: un pago pagado no puede cancelarse; para rectificarlo se vuelve a pendiente
                 if (previousEstado === 'pagado' && estado === 'cancelado') {
@@ -461,7 +470,7 @@ async function pushPago(id, anticipo_id, importe, fecha, tipo, descripcion = nul
                 fecha,
                 tipo,
                 descripcion,
-                estado,
+                estado ?? 'pendiente',
                 cuenta_destino_id,
                 usuarioId
             ]);

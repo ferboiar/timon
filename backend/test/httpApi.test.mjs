@@ -4053,6 +4053,68 @@ describe('F-99, F-100, F-101 y F-102: guardar anticipos y pagos (DC-109, DC-110)
             assert.equal((await alta(String(a.id))).estado, 201);
         });
     });
+
+    describe('omitir un campo al editar lo conserva (F-99)', () => {
+        const OPCIONALES = ['pago_sugerido', 'periodicidad', 'fecha_fin_prevista', 'estado', 'descripcion'];
+        const completo = () => Object.fromEntries(OPCIONALES.map((campo) => [campo, GUARDADO[campo]]));
+
+        for (const campo of OPCIONALES) {
+            test(`anticipo: ${campo}`, async () => {
+                const a = await sembrar(undefined, { estado: 'pausado' });
+                const cuerpo = completo();
+                delete cuerpo[campo];
+                assert.equal((await guardar(a, cuerpo)).estado, 201);
+                assert.deepEqual(await leer(a.id), GUARDADO);
+            });
+        }
+
+        test('anticipo: solo los obligatorios conserva todo, también si estaba vacío', async () => {
+            const a = await sembrar(undefined, { estado: 'cancelado' });
+            assert.equal((await guardar(a)).estado, 201);
+            assert.deepEqual(await leer(a.id), { ...GUARDADO, estado: 'cancelado' });
+
+            const vacio = await sembrar([], { pago_sugerido: null, periodicidad: null, fecha_fin_prevista: null, descripcion: null });
+            assert.equal((await guardar(vacio)).estado, 201);
+            assert.deepEqual(await leer(vacio.id), { ...GUARDADO, pago_sugerido: null, periodicidad: null, fecha_fin_prevista: null, descripcion: null, estado: 'activo' });
+        });
+
+        test('anticipo: null borra sugerido, periodicidad y fecha fin, y no vale como estado', async () => {
+            for (const campo of ['pago_sugerido', 'periodicidad', 'fecha_fin_prevista']) {
+                const a = await sembrar();
+                assert.equal((await guardar(a, { [campo]: null })).estado, 201);
+                assert.deepEqual(await leer(a.id), { ...GUARDADO, estado: 'activo', [campo]: null });
+            }
+            assert.equal((await guardar(await sembrar(), { estado: null })).estado, 400);
+        });
+
+        test('en un alta, lo omitido toma el valor por defecto', async () => {
+            const concepto = prefijo + 'alta';
+            assert.equal((await guardar({ concepto })).estado, 201);
+            const [{ id }] = await q('SELECT id FROM anticipos WHERE concepto = ?', [concepto]);
+            assert.deepEqual(await leer(id), { ...GUARDADO, estado: 'activo', pago_sugerido: null, periodicidad: null, fecha_fin_prevista: null, descripcion: null });
+            assert.equal((await alta(id)).estado, 201);
+            assert.equal((await leerPagos(id))[0].estado, 'pendiente');
+        });
+
+        for (const estado of ['pagado', 'cancelado', 'pendiente']) {
+            test(`pago ${estado}: editarlo sin estado lo deja ${estado}`, async () => {
+                const a = await sembrar([estado, 'pendiente', 'pendiente'], { importe_original: estado === 'cancelado' ? 200 : 300 });
+                assert.equal((await editar(a, a.pagos[0], { estado: undefined, descripcion: 'otra' })).estado, 201);
+                assert.deepEqual(await leerPagos(a.id), [{ ...a.pagos[0], descripcion: 'otra' }, a.pagos[1], a.pagos[2]]);
+            });
+        }
+
+        test('al omitir sugerido y periodicidad, el plan se completa con los guardados; repetirlo no duplica nada', async () => {
+            for (const enviados of [{}, { pago_sugerido: 100, periodicidad: 'mensual', estado: 'activo' }]) {
+                const a = await sembrar(['pendiente']);
+                assert.equal((await guardar(a, enviados)).estado, 201);
+                assert.deepEqual((await leerPagos(a.id)).map((p) => [p.fecha, Number(p.importe)]), [['2027-01-15', 100], ['2027-02-15', 100], ['2027-03-15', 100]]);
+                const primera = await foto(a.id);
+                for (let i = 0; i < 2; i += 1) assert.equal((await guardar(a, enviados)).estado, 201);
+                assert.equal(await foto(a.id), primera, 'guardar otra vez no cambia pagos, importes ni fecha fin');
+            }
+        });
+    });
 });
 
 // F-75 (#312), F-71 (#300, solo Recibos), DC-91, DC-97. Medido antes del cambio en esta misma base (2026-12-26): los
