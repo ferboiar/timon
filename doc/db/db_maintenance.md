@@ -51,7 +51,7 @@ Todos llevan el identificador del proceso: `timon-mysql-`, `timon-backup-` y `ti
 
 - **Al detenerse** el servidor (`SIGTERM`, `SIGINT`, `SIGHUP` y `SIGUSR2`, la de `nodemon`), `vigilarParada()` corta las herramientas en marcha y borra los suyos. Si había una restauración, el log dice dónde está la copia previa.
 - **Al arrancar**, `limpiarTemporalesAntiguos()` borra los de más de una hora: los recientes pueden ser de otro servidor.
-- **Las copias previas (`timon-pre-restore-*`) no se borran nunca** ahí; al arrancar, el log avisa de cada una.
+- **Las copias previas (`timon-pre-restore-*`) no se borran nunca** ahí. Reciben ese nombre solo cuando están completas; al arrancar, el log avisa de cada una.
 
 ## Rutinas y eventos (O-06)
 

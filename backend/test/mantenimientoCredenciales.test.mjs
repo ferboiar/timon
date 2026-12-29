@@ -359,6 +359,21 @@ describe('S-40: la copia y la restauración no detienen el servidor ni dejan cre
         });
     }
 
+    test('al parar durante la copia previa no queda una copia previa a medias', async () => {
+        crearStub('mysqldump', 0, '', 20_000);
+        const guion = `
+            const m = await import(${JSON.stringify(new URL('../src/db/db_maintenance.mjs', import.meta.url).href)});
+            m.vigilarParada();
+            await m.restoreDb(${JSON.stringify(volcado)});`;
+        const hijo = spawn(process.execPath, ['--input-type=module', '-e', guion], { stdio: 'ignore' });
+        const fin = new Promise((resolver) => hijo.on('close', resolver));
+        await arrancada();
+        assert.equal(temporales('timon-').length, 1);
+        hijo.kill('SIGTERM');
+        await fin;
+        assert.deepEqual(temporales('timon-'), []);
+    });
+
     test('al arrancar borra los temporales de más de una hora, nunca las copias previas, y avisa de ellas', () => {
         const crear = (nombre, minutos) => {
             const ruta = path.join(dirStub, nombre);

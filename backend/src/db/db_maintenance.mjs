@@ -414,13 +414,18 @@ export const restoreDb = async (dumpFilePath) => {
 
         const rutaCopia = path.join(os.tmpdir(), 'timon-pre-restore-' + new Date().toISOString().replace(/[:.]/g, '-') + '.sql');
 
+        // Con su nombre definitivo solo si está completa: una parada a mitad no debe dejar una copia previa que parezca buena
+        const rutaParcial = rutaTemporal('backup', '.sql');
+
         try {
-            await volcarBase(config, credenciales, rutaCopia, 'La copia previa no ha terminado a tiempo y la restauración se ha cancelado. La base de datos no ha cambiado.');
+            await volcarBase(config, credenciales, rutaParcial, 'La copia previa no ha terminado a tiempo y la restauración se ha cancelado. La base de datos no ha cambiado.');
         } catch (error) {
             // Un volcado parcial no sirve como copia previa
-            await fsp.unlink(rutaCopia).catch(() => {});
+            await fsp.unlink(rutaParcial).catch(() => {});
             throw error;
         }
+
+        await fsp.rename(rutaParcial, rutaCopia);
 
         copiaPrevia = propia.copiaPrevia = rutaCopia;
         console.log('db_maintenance - copia previa: ' + copiaPrevia);
