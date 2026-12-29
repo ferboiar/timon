@@ -24,13 +24,13 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   `conta_hogar_pre_0012_20261229T034613Z.sql` (66 082 B, SHA-256 `0834008b…2256`) y ensayo de
   restauración y doble aplicación en una base `_test`; el procedimiento queda con 8 761 B, a nombre de
   `timon_admin`, y los datos no cambian.
-- Siguiente trabajo y bloqueos: en los issues del Project. O-36 queda en observación.
+- Siguiente trabajo y bloqueos: hoja de ruta activa en la issue [#401](https://github.com/ferboiar/timon/issues/401) (`DC-77`). O-36 queda en observación.
 - Límites de Recibos vistos en `F-75`, sin ID ni issue:
   - Medido: una petición de más de 100 KB responde `500` antes de llegar a la ruta. Es el límite de Express, común
     a toda la API.
   - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
     pantalla siempre lo envía. En un pagado fuera de su mes ya no se pierde: `409` (`DC-100`). Anotado en [#320](https://github.com/ferboiar/timon/issues/320), junto a `F-77`.
-- Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). También resueltos `F-96` (`DC-104`) y `F-86` (`DC-105`). Queda `F-97` ([#397](https://github.com/ferboiar/timon/issues/397)). La migración 0012 (`generar_recibos_anio`) ya está aplicada en `conta_hogar` (`DC-73`). Las dependencias se intercalan.
+- Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). También resueltos `F-96` (`DC-104`) y `F-86` (`DC-105`). Quedan `F-97`, `F-98` y `F-92` para la unidad de Recibos (`DC-106`). La migración 0012 (`generar_recibos_anio`) ya está aplicada en `conta_hogar` (`DC-73`). Las dependencias se intercalan.
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
   que no había ninguno.
@@ -107,6 +107,8 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-103 | El recibo del año nuevo toma el importe del último cargo pagado mayor que 0 o, si no hay, el del recibo. Modifica DC-15. |
 | DC-104 | Al editar, un cargo nuevo sin `activo` nace inactivo si el recibo estaba inactivo entero, y activo en los demás casos. Completa DC-102; un `activo: 1` explícito queda fuera (`F-97`). |
 | DC-105 | Un alta de recibo que no sea automática necesita al menos una fecha de cargo: `400`. |
+| DC-106 | Hoja de ruta de los inactivos: `F-97` es un límite temporal; al abrir la unidad de Recibos, `activo` pasa a ser del recibo, sin dos cargos el mismo día, y `DC-20` obliga al servidor. |
+| DC-107 | Cada unidad de #279 empieza con un mapa de invariantes; con ella abierta, un P3 que incumpla una regla mapeada se anota en su issue. El relevo enlaza una sola issue padre cada vez. |
 
 
 
