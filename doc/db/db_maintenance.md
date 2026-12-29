@@ -5,7 +5,7 @@ Archivo: `backend/src/db/db_maintenance.mjs`.
 ## Cómo se ejecutan los comandos (S-02)
 
 - Se usa **`spawn` con un array de argumentos**, sin shell: ni las rutas ni las credenciales se interpolan en una cadena.
-- Las credenciales van en un **fichero de opciones temporal** (`--defaults-extra-file`), creado con modo **`600`** en el directorio temporal y **borrado siempre** en el `finally`, también si el proceso falla. Así la contraseña no aparece en `ps` ni en el log.
+- Las credenciales van en un **fichero de opciones temporal** (`--defaults-extra-file`), creado con modo **`600`** en el directorio temporal y borrado en el `finally`, también si el proceso falla. No se borra si el servidor se detiene a mitad (`S-40`, pendiente). Así la contraseña no aparece en `ps` ni en el log.
 - **Excepción:** los ficheros de opciones de MySQL recortan los espacios del final del valor, así que si la contraseña termina en espacio se pasa por la variable `MYSQL_PWD` del proceso del cliente (tampoco aparece en `ps`), con un aviso en el log sin el valor.
 - La contraseña del log ya estaba cubierta por `sanearParaLog`: la fuga verificable era `ps`.
 - Hay una prueba automática (`backend/test/mantenimientoCredenciales.test.mjs`) que sustituye `mysqldump` y `mysql` por un ejecutable de prueba y comprueba que los argumentos no llevan la contraseña, que el fichero de opciones es `600` y que se borra, también al fallar.
