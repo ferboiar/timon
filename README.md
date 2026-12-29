@@ -53,6 +53,12 @@ cd timon
 npm install
 ```
 
+Fuera del contenedor de desarrollo, activa también los ganchos de git, que rechazan secretos en claro y fallos de ESLint o Prettier (DC-45, DC-114). En el contenedor es automático:
+
+```bash
+git config core.hooksPath scripts/hooks
+```
+
 4. **Configurar la base de datos**:
 
 - Crear una base de datos para el proyecto:

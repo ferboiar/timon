@@ -99,6 +99,7 @@ Todo lo que sigue está verificado contra `main` en `34f443d` (PR #163). Cada af
 | `.cline/skills/cierre-iteracion/SKILL.md` | **§0 niveles y modo autónomo**, §1 previa, §2 índice, §3 commit, §4 PR, §5 fusión | al invocarse |
 | `.cline/skills/limpieza-ramas/SKILL.md` | §1 comprobar, §2 local, §3 remota, §4 ramas que sobreviven | al invocarse |
 | `npm run iter:previa\|pruebas\|cierre\|ids` | pasos mecánicos (PR #161) | cuando se ejecutan |
+| `scripts/hooks/pre-commit` | secretos en claro (DC-45) y ESLint con Prettier de lo preparado (DC-114) | en cada `git commit`, si el gancho está activo |
 | `.clineignore` | histórico congelado, dependencias, `tmp/`, plantilla; **no** resultados de la E2E | siempre (lectura) |
 
 Presupuesto: **10 877 B** de reglas (límite 12 000, ampliado a 13 500 en DC-89) e **incondicionales 6 934 B** (límite 7 000, ampliado a 9 000 en DC-89).
