@@ -15,7 +15,7 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { listadoApi, peticionApi } from './helpers/api.mjs';
+import { listadoApi, peticionApi, reenviarALocal } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { abrirAnticipos, abrirFila, aviso, cerrarDialogos, fila } from './helpers/ui.mjs';
 
@@ -301,7 +301,7 @@ test.describe('Anticipos: resumen del plan al editar o cancelar un pago (F-82, U
         await sinAviso(avisosPlan(page));
 
         const sinPlan = async (ruta) => {
-            const respuesta = await ruta.fetch();
+            const respuesta = await reenviarALocal(ruta);
             const { plan, ...resto } = await respuesta.json();
 
             expect(plan.creados).toHaveLength(1);

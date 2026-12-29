@@ -5,6 +5,7 @@
  * Sin red ni navegador: la sonda se inyecta y `elegirBaseUrl` recibe las URLs por parámetro.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { afterEach, test } from 'node:test';
 
 import { baseUrlRespaldo, elegirBaseUrl } from '../../e2e/scripts/entorno.mjs';
@@ -73,4 +74,25 @@ test('baseUrlRespaldo lee E2E_BASE_URL_BACKUP y devuelve null si falta o está v
 
     delete process.env.E2E_BASE_URL_BACKUP;
     assert.equal(baseUrlRespaldo(), null);
+});
+
+/** Líneas de una prueba E2E que mandarían una petición desde el contenedor a la dirección que ve el navegador (O-53). */
+function salidasDelContenedor(texto) {
+    return texto.split('\n').filter((linea) => /\w\.fetch\(/.test(linea) || /process\.env\.E2E_BASE_URL/.test(linea));
+}
+
+test('la guarda de O-53 detecta el reenvío y la dirección deducida, y deja pasar lo local', () => {
+    const malas = ['const r = await ruta.fetch();', 'const r = await route.fetch({ headers });', "const u = new URL(process.env.E2E_BASE_URL || 'x');"];
+    const buenas = ['const r = await reenviarALocal(ruta);', 'const r = await fetch(`${urlDeApi()}/api/users`);', 'await page.request.get(urlDeApi());'];
+
+    assert.deepEqual(salidasDelContenedor([...malas, ...buenas].join('\n')), malas);
+});
+
+test('ningún spec E2E envía peticiones desde el contenedor a la dirección del navegador (O-53)', () => {
+    const carpeta = new URL('../../e2e/tests/', import.meta.url);
+    const specs = fs.readdirSync(carpeta).filter((f) => f.endsWith('.spec.mjs'));
+    const salidas = specs.flatMap((f) => salidasDelContenedor(fs.readFileSync(new URL(f, carpeta), 'utf8')).map((linea) => `${f}: ${linea.trim()}`));
+
+    assert.ok(specs.length > 20, 'no se leyeron los specs');
+    assert.deepEqual(salidas, []);
 });
