@@ -149,6 +149,8 @@ Antes de U-14 (corregido el 2026-11-09) esas llamadas pasaban `{ message: '<text
 
 La pestaña **Base de Datos** muestra además `invalidFileTypeMessage` en español al elegir un archivo que no es `.sql`: «El archivo «{0}» no es una copia de seguridad. Selecciona un archivo con extensión .sql.». Es un aviso en línea del `FileUpload` (modo `basic`), no un *toast*.
 
+Si falla «Respaldar», `backupDatabase()` lee el cuerpo del error antes de mostrarlo: la copia se pide como `blob` y el JSON del error llega también como `Blob`. Sin leerlo, la pantalla mostraba «Request failed with status code NNN» (S-36).
+
 ## Pestaña Base de Datos (S-02, S-03, DC-06)
 
 - **Disposición**: un contenedor `grid-cols-1` (una sola columna en pantallas pequeñas) y dos columnas a partir de `md`, hechas con **Tailwind** (el proyecto no usa PrimeFlex). Dentro de cada bloque, una rejilla de `10rem` (etiqueta) + `20rem` (caja): las etiquetas van alineadas a la derecha y pegadas a su caja, y ninguna caja pasa de 20rem. Izquierda: Host, Puerto, Usuario, Contraseña y Base de Datos. Derecha: CA TLS (`Textarea` con `autoResize` y altura máxima), Usuario de mantenimiento y Contraseña de mantenimiento.
@@ -156,7 +158,7 @@ La pestaña **Base de Datos** muestra además `invalidFileTypeMessage` en españ
 - **Contraseñas**: se muestran siempre vacías (el servidor no las devuelve) y, si se dejan así, se conserva la actual. El botón «Mostrar contraseña actual» se retiró junto con `GET /api/db-config/password`.
 - **Validación**: Host, Puerto, Usuario y Base de Datos son obligatorios (sin contar espacios) y el puerto debe estar entre 1 y 65535. Mientras falte algo, «Guardar» y «Probar» están deshabilitados y se muestran los campos que faltan.
 - **Lógica compartida**: `src/utils/configuracionBd.js` (`hayCambiosBd`, `configuracionParaEnviar`, `camposObligatoriosVacios`, `errorPuertoBd`), para poder probarla sin montar la pantalla.
-- La cubre `e2e/tests/configuracionBd.spec.mjs` (carga, guardado sin contraseña, respaldo, 413, restauración, CA, mantenimiento, obligatorios, tooltip y disposición).
+- La cubre `e2e/tests/configuracionBd.spec.mjs` (carga, guardado sin contraseña, respaldo, 413, restauración, motivo del 429 al agotar las copias, CA, mantenimiento, obligatorios, tooltip y disposición).
 
 ## Validación de usuarios (F-42, DC-51)
 

@@ -110,6 +110,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-108 | La E2E completa son tres tandas (`--shard=1/3`, `2/3` y `3/3`) en verde sobre el mismo commit y con el árbol limpio salvo cambios locales ajenos a la aplicación, mientras `O-55` esté abierto. Una tanda en rojo se repite entera una sola vez y el PR cuenta las dos pasadas. Precisa DC-79 y DC-92. |
 | DC-109 | Al editar por la API, omitir un campo opcional conserva lo guardado; para borrarlo se envía vacío, según el tipo de campo. Aplicada en Cuentas; los demás dominios, en su unidad (`F-99`). |
 | DC-111 | #401 es el seguimiento vivo: su tabla se actualiza con cada cambio, y no se abre ninguna unidad de #279 hasta cerrarla. Modifica DC-77 y DC-106. |
+| DC-112 | 10 copias y 10 restauraciones de la base cada 15 minutos por IP, contadas después de comprobar que es administrador. Quienes comparten IP comparten cupo. |
 
 
 

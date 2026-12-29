@@ -12,7 +12,8 @@
  * - `backend/src/routes/mantenimientoDB.mjs`: el 413 del límite de 100 MB llega como JSON
  *   con el texto de `MENSAJE_VOLCADO_DEMASIADO_GRANDE`.
  * - `backend/src/db/db_maintenance.mjs`: la restauración crea `timon-pre-restore-<ISO>.sql`
- *   y la borra al terminar; el volcado de descarga usa `timon-backup-<uuid>.sql`.
+ *   y la borra al terminar; el volcado de descarga usa `timon-backup-<uuid>.sql` y el fichero
+ *   subido, `timon-restore-<uuid>.sql` (S-36).
  *
  * Seguridad de los datos (S-27, S-29): la suite debe correr contra una base `*_test`. La
  * restauración sobrescribe la base configurada y el respaldo es una copia de sus datos reales, así
@@ -32,7 +33,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { abrirAjustes, exigirBaseDePrueba, haySesion, irAPestana, urlDeApi } from './helpers/timon.mjs';
+import { abrirAjustes, exigirBaseDePrueba, haySesion, irAPestana, tokenDePagina, urlDeApi } from './helpers/timon.mjs';
 import { aviso, confirmar } from './helpers/ui.mjs';
 
 const MENSAJE_413 = 'El fichero supera el límite de 100 MB. Reduce el tamaño o divide el volcado.';
@@ -44,7 +45,7 @@ const MANT_PASSWORD = process.env.E2E_MANT_PASSWORD || '';
 
 /** Temporales que deja la aplicación en el directorio temporal. */
 function temporalesDeBase() {
-    return fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith('timon-pre-restore-') || f.startsWith('timon-backup-'));
+    return fs.readdirSync(os.tmpdir()).filter((f) => /^timon-(pre-restore|backup|restore)-/.test(f));
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -407,5 +408,39 @@ test.describe('Base de Datos: CA TLS y usuario de mantenimiento', () => {
 
         expect(segunda.status()).toBe(400);
         expect((await segunda.json()).codigo).toBe('MANTENIMIENTO_SIN_CONTRASENA');
+    });
+});
+
+// Va al final: gasta el cupo de copias del servidor en marcha (10 cada 15 minutos por IP, DC-112).
+test.describe('Base de Datos: límite de copias (S-36)', () => {
+    test.afterEach(async ({ paginaSesion: page }, testInfo) => {
+        if (testInfo.status !== testInfo.expectedStatus) {
+            await adjuntarDiagnostico(testInfo, page, 'fallo en el límite de copias');
+        }
+    });
+
+    test('l) al agotar las copias, la pantalla dice el motivo del 429 (S-36)', async ({ paginaSesion: page }) => {
+        await abrirAjustes(page, 'Base de Datos');
+
+        // Desde el navegador, que es la IP que cuenta para el botón. El 429 es el del servidor, sin interceptar.
+        const estados = await page.evaluate(
+            async ({ token, puerto }) => {
+                const vistos = [];
+                while (vistos.length < 11 && vistos.at(-1) !== 429) {
+                    const respuesta = await fetch(`http://${location.hostname}:${puerto}/api/db/backup`, { headers: { Authorization: 'Bearer ' + token } });
+                    await respuesta.arrayBuffer();
+                    vistos.push(respuesta.status);
+                }
+                return vistos;
+            },
+            { token: await tokenDePagina(page), puerto: new URL(urlDeApi()).port }
+        );
+
+        expect(estados.at(-1), JSON.stringify(estados)).toBe(429);
+
+        const [respuesta] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/db/backup') && r.request().method() === 'GET'), page.getByRole('button', { name: 'Respaldar' }).click()]);
+
+        expect(respuesta.status()).toBe(429);
+        await expect(aviso(page, 'Se ha llegado al límite de 10 copias de seguridad cada 15 minutos.')).toBeVisible();
     });
 });

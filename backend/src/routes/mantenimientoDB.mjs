@@ -14,10 +14,12 @@
 
 import { backupDb, MAX_BYTES_VOLCADO, MENSAJE_VOLCADO_DEMASIADO_GRANDE, restoreDb } from '#backend/db/db_maintenance.mjs';
 import { verifyAdmin } from '#backend/middleware/auth.mjs';
+import { opcionesLimitadorIp } from '#backend/middleware/limitadorIp.mjs';
 import { AUDIENCIA_ADMIN } from '#backend/utils/catalogoErrores.mjs';
 import { detalleParaLog, ErrorDeNegocio, responderError } from '#backend/utils/errorDeNegocio.mjs';
 import crypto from 'crypto';
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import fs from 'fs';
 import multer from 'multer';
 import os from 'os';
@@ -25,9 +27,40 @@ import path from 'path';
 
 const router = Router();
 
+// S-36: el nombre lo elige el servidor y la ruta se guarda en res.locals: nunca se toma de la petición.
+const almacen = multer.diskStorage({
+    destination: os.tmpdir(),
+    filename: (req, _file, cb) => {
+        const nombre = 'timon-restore-' + crypto.randomUUID() + '.sql';
+        req.res.locals.rutaVolcado = path.join(os.tmpdir(), nombre);
+        cb(null, nombre);
+    }
+});
+
 // Ficheros de trabajo en el directorio temporal del sistema. El límite de tamaño es el
 // mismo que comprueba db_maintenance al validar el volcado: una sola constante (S-02).
-const upload = multer({ dest: os.tmpdir(), limits: { fileSize: MAX_BYTES_VOLCADO } });
+const upload = multer({ storage: almacen, limits: { fileSize: MAX_BYTES_VOLCADO } });
+
+/** Copias, y aparte restauraciones, que admite cada IP por ventana (S-36, DC-112). */
+const MAX_OPERACIONES = 10;
+const VENTANA_MINUTOS = 15;
+
+/** Opciones del límite: las del login, pero también cuentan las peticiones correctas. */
+function opcionesLimite(operacion, plural, clave, codigo) {
+    return {
+        ...opcionesLimitadorIp({ ipMaxIntentos: MAX_OPERACIONES, ventanaMs: VENTANA_MINUTOS * 60 * 1000 }),
+        skipSuccessfulRequests: false,
+        handler: (req, res) => {
+            console.log(`mantenimientoDB - ${operacion} limitada: usuario ${req.user.id} desde ${req.ip}`);
+            const mensaje = `Se ha llegado al límite de ${MAX_OPERACIONES} ${plural} cada ${VENTANA_MINUTOS} minutos. Espera unos minutos e inténtalo de nuevo.`;
+            responderError(res, new ErrorDeNegocio(mensaje, 429, codigo), mensaje, { clave, audiencia: AUDIENCIA_ADMIN });
+        }
+    };
+}
+
+// Se crean en el módulo de la ruta porque es donde CodeQL los reconoce
+const limiteCopias = rateLimit(opcionesLimite('copia de seguridad', 'copias de seguridad', 'error', 'LIMITE_COPIAS'));
+const limiteRestauraciones = rateLimit(opcionesLimite('restauración', 'restauraciones', 'message', 'LIMITE_RESTAURACIONES'));
 
 /** Nombre de fichero saneado para el log (DC-09): sin caracteres de control y acotado. */
 function nombreParaLog(nombre) {
@@ -52,8 +85,6 @@ function subirVolcado(req, res, next) {
         if (!error) return next();
 
         if (error.code === 'LIMIT_FILE_SIZE') {
-            if (req.file && req.file.path) fs.unlink(req.file.path, () => {});
-
             return responderError(
                 res,
                 new ErrorDeNegocio(MENSAJE_VOLCADO_DEMASIADO_GRANDE, 413, 'VOLCADO_DEMASIADO_GRANDE'),
@@ -89,10 +120,12 @@ function subirVolcado(req, res, next) {
  *             schema:
  *               type: string
  *               format: binary
+ *       429:
+ *         description: Más de 10 copias en 15 minutos desde la misma IP.
  *       500:
  *         description: Error al generar la copia de seguridad.
  */
-router.get('/backup', verifyAdmin, async (req, res) => {
+router.get('/backup', verifyAdmin, limiteCopias, async (req, res) => {
     // S-02: nombre único en el directorio temporal (dos administradores no se pisan)
     const backupFilePath = path.join(os.tmpdir(), 'timon-backup-' + crypto.randomUUID() + '.sql');
     try {
@@ -147,17 +180,19 @@ router.get('/backup', verifyAdmin, async (req, res) => {
  *         description: Base de datos restaurada con éxito.
  *       400:
  *         description: Fichero no proporcionado o fichero de volcado no válido.
+ *       429:
+ *         description: Más de 10 restauraciones en 15 minutos desde la misma IP.
  *       500:
  *         description: Error durante el proceso de restauración.
  */
-router.post('/restore', verifyAdmin, subirVolcado, async (req, res) => {
+router.post('/restore', verifyAdmin, limiteRestauraciones, subirVolcado, async (req, res) => {
     const dumpFile = req.file;
 
     if (!dumpFile) {
         return res.status(400).json({ message: 'Selecciona el archivo de copia de seguridad (.sql) que quieres restaurar.' });
     }
 
-    const dumpFilePath = dumpFile.path;
+    const dumpFilePath = res.locals.rutaVolcado;
 
     try {
         // DC-09: nombre saneado y tamaño; nunca el contenido del fichero

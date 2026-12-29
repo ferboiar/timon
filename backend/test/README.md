@@ -82,7 +82,7 @@ La suite de integración no aplica migraciones a mano: fase0.test.mjs elimina y 
 
 ## Pruebas de conexión y mantenimiento de la base de datos (PR #85)
 
-Las cinco pruebas nuevas son unitarias y no necesitan MariaDB: `mantenimientoCredenciales.test.mjs` (S-02: argumentos sin contraseña, fichero de opciones en 600 y borrado también al fallar, con `mysqldump` y `mysql` simulados en el PATH), `configuracionConexion.test.mjs` (claves, ida y vuelta, TLS, precedencia, pool y aislamiento), `configuracionBd.test.mjs` (reglas 1 a 6 y utilidades de pantalla), `rutasConexionBd.test.mjs` (404 de `/password`, los 400 de validación y contraseña efectiva) y `preparaBasePruebas.test.mjs` (el script de preparación de las E2E se niega a tocar una base sin `_test`).
+Las cinco pruebas nuevas son unitarias y no necesitan MariaDB: `mantenimientoCredenciales.test.mjs` (S-02: argumentos sin contraseña, fichero de opciones en 600 y borrado también al fallar, con `mysqldump` y `mysql` simulados en el PATH), `configuracionConexion.test.mjs` (claves, ida y vuelta, TLS, precedencia, pool y aislamiento), `configuracionBd.test.mjs` (reglas 1 a 6 y utilidades de pantalla), `rutasConexionBd.test.mjs` (404 de `/password`, los 400 de validación y contraseña efectiva; S-36: límite de copias y restauraciones, con una dirección local por prueba, y ficheros temporales; va aquí porque la copia vuelca la base del fichero de conexión, que esta prueba sustituye con `DB_CONFIG_PATH`) y `preparaBasePruebas.test.mjs` (el script de preparación de las E2E se niega a tocar una base sin `_test`).
 
 ## Volcado con rutinas y eventos (O-06)
 
