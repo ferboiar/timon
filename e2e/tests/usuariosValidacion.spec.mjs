@@ -9,7 +9,7 @@
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { LIMITES, clienteDePagina, contrasenaDeUsuario, crearRegistro, emailDeUsuario, nombre as nombreE2E } from './helpers/datos.mjs';
-import { abrirAjustes, cerrarDialogoUsuario, dialogoUsuario, filaUsuario, irAPestana, urlDe } from './helpers/timon.mjs';
+import { abrirAjustes, abrirDialogoPasswordPropia, cerrarDialogoUsuario, credencialesDeRol, dialogoUsuario, filaUsuario, irAPestana, urlDe } from './helpers/timon.mjs';
 import { origenApi, peticionApi } from './helpers/api.mjs';
 import { abrirFila } from './helpers/ui.mjs';
 
@@ -48,6 +48,46 @@ test.describe('Validación de usuarios (F-42, DC-51)', () => {
         await expect(dialogo).toContainText('El correo no tiene un formato válido.');
 
         await cerrarDialogoUsuario(page);
+    });
+
+    test('una contraseña pegada demasiado larga no se recorta: se avisa y no se puede guardar (F-70)', async ({ paginaSesion: page }) => {
+        const LONGITUD = 'La contraseña debe tener entre 8 y 72 caracteres.';
+        const BYTES = 'La contraseña no puede superar los 72 bytes.';
+        const pegar = async (campo, texto) => {
+            await campo.fill('');
+            await campo.focus();
+            await page.keyboard.insertText(texto); // como al pegar: respeta maxlength, a diferencia de fill
+            await expect(campo).toHaveValue(texto);
+        };
+
+        await abrirAjustes(page, 'Usuarios');
+        await page.getByRole('button', { name: 'Nuevo' }).click();
+        const alta = dialogoUsuario(page);
+        await alta.locator('#username').fill(estado.nombre);
+        await alta.locator('#email').fill(emailDeUsuario(estado.nombre));
+        const clave = alta.locator('input[type="password"]').first();
+        const guardar = alta.getByRole('button', { name: 'Guardar' });
+
+        for (const [texto, mensaje] of [
+            ['a1' + 'b'.repeat(78), LONGITUD],
+            ['😀😀😀a1', LONGITUD],
+            ['a1' + '😀'.repeat(20), BYTES]
+        ]) {
+            await pegar(clave, texto);
+            await expect(alta).toContainText(mensaje);
+            await expect(guardar).toBeDisabled();
+        }
+        await pegar(clave, 'a1' + 'b'.repeat(70));
+        await expect(guardar).toBeEnabled();
+        await cerrarDialogoUsuario(page);
+
+        const cambio = await abrirDialogoPasswordPropia(page, credencialesDeRol('READER').usuario);
+        const larga = 'a1' + 'b'.repeat(78);
+        for (const i of [0, 1]) await pegar(cambio.locator('input[type="password"]').nth(i), larga);
+        await expect(cambio).toContainText(LONGITUD);
+        await expect(cambio.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+        await cambio.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(cambio).toBeHidden();
     });
 
     test('la edición de un usuario sin contraseña cambia el correo y la fila lo muestra', async ({ paginaSesion: page }) => {
