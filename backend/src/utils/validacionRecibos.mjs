@@ -22,6 +22,7 @@ export const LONGITUD_MAXIMA_CONCEPTO_RECIBO = 30;
 export const IMPORTE_MAXIMO_RECIBO = 99999999.99;
 export const BYTES_MAXIMOS_COMENTARIO_CARGO = 65535;
 export const ESTADOS_CARGO = ['pendiente', 'cargado', 'rechazado']; // Los del ENUM de `fechas_cargo.estado` (DC-01)
+const FALTA_FECHA = 'Indica al menos una fecha de cargo.';
 const ID_MAXIMO = 2147483647; // INT de MariaDB: un id mayor no puede existir
 
 /** Normaliza el concepto del recibo como se persiste en BD (DC-31): recorte y minúsculas. */
@@ -105,9 +106,7 @@ function validarCargos(cargo, esEdicion) {
         validarActivo(c.activo);
     });
 
-    if (!esEdicion && cargo.length > 0 && fechasInformadas(cargo).length === 0) {
-        throw new ErrorDeNegocio('Indica al menos una fecha de cargo.', 400);
-    }
+    if (!esEdicion && fechasInformadas(cargo).length === 0) throw new ErrorDeNegocio(FALTA_FECHA, 400);
 }
 
 /** Valida los campos de un recibo y sus cargos en alta y edición; lanza ErrorDeNegocio 400. */
@@ -137,6 +136,8 @@ export function validarRecibo({ id, concepto, periodicidad, importe, categoria, 
         validarCargos(cargo, Boolean(id));
     } else if (id) {
         throw new ErrorDeNegocio('Para editar un recibo en modo manual hay que indicar cargo.', 400);
+    } else {
+        throw new ErrorDeNegocio(FALTA_FECHA, 400); // DC-105: solo el modo automático genera las fechas
     }
 }
 

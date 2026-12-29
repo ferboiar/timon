@@ -199,6 +199,13 @@ describe('F-75, F-71: importes, fechas, cuenta y cargos', () => {
         acepta({ id: 1, cargo: [{ id: null, fecha: null }] }, 'la edición no exige fechas');
     });
 
+    test('un alta que no es automática necesita al menos una fecha de cargo (F-86, DC-105)', () => {
+        for (const modoFechas of [undefined, null, '', 'manual']) for (const lista of [undefined, null, '', [], [{ activo: 0 }]]) rechaza({ modoFechas, fecha_inicial: '2026-05-05', cargo: lista }, 'Indica al menos una fecha de cargo.');
+        acepta({ modoFechas: undefined });
+        for (const lista of [undefined, null, '']) rechaza({ id: 1, modoFechas: undefined, cargo: lista }, 'Para editar un recibo en modo manual hay que indicar cargo.');
+        acepta({ id: 1, modoFechas: undefined, cargo: [] }, 'la edición no exige fechas');
+    });
+
     test('un segundo cargo no válido se rechaza aunque el primero lo sea', () => {
         rechaza({ cargo: [CARGO, { ...CARGO, importe: 'x' }] }, IMPORTE_CARGO);
     });
