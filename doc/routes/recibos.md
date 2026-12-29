@@ -52,9 +52,9 @@ Esta ruta permite crear un nuevo recibo o actualizar uno existente si se proporc
 | `importe` | Number o texto decimal | Cantidad del recibo: mayor que 0, hasta `99999999.99` y con dos decimales como máximo. Se guarda el número validado (DC-97, F-75) | Sí |
 | `categoria` | String | Categoría a la que pertenece el recibo | Sí |
 | `cuenta_id` | Number | ID de la cuenta bancaria asociada al recibo: entero positivo de una cuenta que exista | Sí |
-| `cargo` | Array | Lista de fechas de cargo con sus estados. En modo automático se ignora, salvo el `activo` del primer elemento | En modo manual |
+| `cargo` | Array | Lista de fechas de cargo con sus estados. En modo automático se ignora, salvo el `activo` del primer elemento | Sí, salvo en modo automático |
 | `fecha_inicial` | String | Fecha desde la que se generan las fechas de cargo en modo automático (YYYY-MM-DD). Obligatoria con `modoFechas` = `auto` | No |
-| `modoFechas` | String | `manual` o `auto`. Con `auto` el servidor genera las fechas; ausente equivale a `manual`, sin exigir `cargo` en el alta. Cualquier otro valor responde 400. **Hallazgo abierto (`F-86`, [#368](https://github.com/ferboiar/timon/issues/368)):** un alta con `fecha_inicial`, sin este campo y sin `cargo`, crea el recibo sin ninguna fecha. Al editar sin este campo ni `cargo`, 400 «Para editar un recibo en modo manual hay que indicar cargo.» | No |
+| `modoFechas` | String | `manual` o `auto`. Con `auto` el servidor genera las fechas; ausente, `null` o `''` equivale a `manual`. Cualquier otro valor responde 400. Sin este campo, un alta con `fecha_inicial` y sin `cargo` responde 400 «Indica al menos una fecha de cargo.» y no genera las fechas (`F-86`, DC-105). Al editar sin este campo ni `cargo`, 400 «Para editar un recibo en modo manual hay que indicar cargo.» | No |
 | `permitirFueraDeAnio` | Boolean | `true` para no rechazar fechas fuera del año del recibo (DC-14). Solo se respeta si quien guarda es administrador; de otro usuario se ignora y se deja una traza (DC-29) | No |
 | `permitirPagados` | Boolean | `true` para cambiar un cargo pagado fuera del mes en que vence (DC-21, DC-100). Solo se respeta si quien guarda es administrador; de otro usuario se ignora | No |
 | `es_privado` | Number | `0` compartido, `1` privado (DC-48, DC-75). **Omitido**: se conserva el valor guardado (`COALESCE`). Un valor distinto del actual solo lo escribe el propietario del recibo o un administrador: si no, 403 con `codigo: PRIVACIDAD_NO_PERMITIDA`. En Recibos el valor se aplica a todos los años del mismo recibo (cadena `recibo_origen_id`) | No |
@@ -89,12 +89,20 @@ Depende del **primer elemento** de `cargo`, aunque no lleve `id` ni fecha y no s
 | Primer elemento | Efecto |
 |---|---|
 | `activo` con valor | Se aplica a **todos** los cargos del recibo, también a los que no se envían |
-| Sin fecha, y `activo` omitido o `null` | Cada cargo conserva el suyo. Los demás elementos solo cambian su propio cargo |
-| Con fecha, y `activo` omitido o `null` | Cada cargo conserva el suyo; uno nuevo nace activo |
+| `activo` omitido o `null` | Cada cargo guardado conserva el suyo. Los demás elementos solo cambian su propio cargo |
 
-La pantalla depende de la segunda fila: si no se toca el interruptor, envía delante `{ id: null, fecha: null, activo: null }` (`U-44`). Lo fija una prueba en `backend/test/httpApi.test.mjs`.
+Un cargo **nuevo** toma el `activo` que lleve. Si no lleva ninguno (omitido o `null`), depende de cómo estaba el recibo antes de guardar (`F-96`, DC-104):
 
-Hasta `F-91`, la tercera fila valía 1 y reactivaba todos los cargos del recibo. En cualquier posición, un cargo con fecha y sin `activo` también se reactivaba.
+| Recibo | Cargo nuevo sin `activo` |
+|---|---|
+| Con todos sus cargos inactivos | Nace inactivo: el recibo sigue inactivo |
+| Activo, con cargos activos e inactivos, o sin cargos | Nace activo |
+
+**Límite (`F-97`, [#397](https://github.com/ferboiar/timon/issues/397)):** un `activo: 1` explícito en un cargo nuevo o guardado que no va el primero deja el recibo con cargos activos e inactivos, y no se aplica la regla de reactivación de DC-102. Para reactivarlo hay que enviar `activo: 1` en el primer elemento.
+
+La pantalla depende de que el primero pueda ir sin `activo`: si no se toca el interruptor, envía delante `{ id: null, fecha: null, activo: null }` (`U-44`). Lo fija una prueba en `backend/test/httpApi.test.mjs`.
+
+Hasta `F-91`, un primer elemento con fecha y sin `activo` valía 1 y reactivaba todos los cargos del recibo. En cualquier posición, un cargo con fecha y sin `activo` también se reactivaba.
 
 #### Modo de fechas (`modoFechas`)
 
@@ -116,7 +124,7 @@ En cualquier otra edición (sin `activo` en el primer elemento o con algún carg
 
 #### Año del recibo (DC-14, DC-29)
 
-Todas las fechas de un recibo deben caer en su año natural (el de su `fecha_inicial`; en un alta manual sin ella, el de la primera fecha de `cargo`). «Primera» es la primera informada en el orden de la lista, no la más antigua, y es la que se guarda como `fecha_inicial`. Un alta con `cargo` pero sin ninguna fecha responde 400 «Indica al menos una fecha de cargo.» (F-75). Si alguna cae fuera —una fecha de `cargo`, una `fecha_inicial` de otro año al editar, o fechas pendientes que el modo `auto` desplazaría al año siguiente—, `pushRecibo` lanza un error y la ruta responde 400 con el mensaje «Todas las fechas de un recibo deben ser del año AAAA…» en el campo `error`, sin modificar el recibo. Para otro año se usa otro recibo.
+Todas las fechas de un recibo deben caer en su año natural (el de su `fecha_inicial`; en un alta manual sin ella, el de la primera fecha de `cargo`). «Primera» es la primera informada en el orden de la lista, no la más antigua, y es la que se guarda como `fecha_inicial`. Un alta que no sea automática y no traiga ninguna fecha responde 400 «Indica al menos una fecha de cargo.» (F-75, F-86). Si alguna cae fuera —una fecha de `cargo`, una `fecha_inicial` de otro año al editar, o fechas pendientes que el modo `auto` desplazaría al año siguiente—, `pushRecibo` lanza un error y la ruta responde 400 con el mensaje «Todas las fechas de un recibo deben ser del año AAAA…» en el campo `error`, sin modificar el recibo. Para otro año se usa otro recibo.
 
 Excepción: con `permitirFueraDeAnio: true` en el cuerpo, la ruta omite la comprobación solo si el usuario del token es administrador (`rol` = `admin`). La pantalla lo envía cuando está activo el interruptor de sesión «Permitir declarar fechas fuera del año en curso» (Ajustes › Administrar recibos).
 
@@ -284,6 +292,8 @@ La pantalla no envía ninguno. Medido antes y después en `conta_hogar_http_test
 | `cargo[].activo` | `'0'`, `'1'`, `''`, `'true'`, `'false'` y cualquier otro valor que no sea 0, 1, booleano o `null`. `'0'` se guardaba como 1 en modo manual, pero como 0 al editar en automático: también ahí deja de admitirse. En el alta automática se ignoraba hasta `U-37` |
 | `modoFechas` | Valores distintos de `auto` y `manual` (se trataban como ausentes) |
 | `cargo` | Una lista dentro de la lista; `''` al editar sin `modoFechas` |
+
+Desde `F-86` también se rechaza un alta con `fecha_inicial`, sin `modoFechas` y con `cargo` omitido, `null` o `[]`: respondía `201` y guardaba el recibo sin ninguna fecha. Ni la pantalla ni las pruebas la enviaban.
 
 Al revés, `importe` del recibo admite ahora texto decimal (`'10.00'`), como en los demás dominios, y `comentario: null` al editar ya no responde `500`.
 
