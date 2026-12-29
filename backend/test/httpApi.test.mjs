@@ -2711,6 +2711,33 @@ describe('F-77: editar una cuenta sin enviar un campo opcional lo conserva (DC-1
     });
 });
 
+test('POST /api/cuentas: 65 535 bytes de descripción se guardan íntegros y uno más da 400 sin escribir, en alta y edición (F-71)', async () => {
+    const prefijo = 'http_f71_' + String(Date.now()).slice(-6) + '_';
+    const guardar = (cuerpo) => peticion('POST', '/api/cuentas', { token: banco.tokens.admin, cuerpo: { tipo: 'corriente', ...cuerpo } });
+    const filas = async () => (await banco.db.query('SELECT id, nombre, descripcion FROM cuentas WHERE nombre LIKE ? ORDER BY id', [prefijo + '%']))[0];
+
+    try {
+        for (const [i, caracter] of ['a', 'ñ', '€', '😀'].entries()) {
+            const cabe = caracter.repeat(Math.floor(65535 / Buffer.byteLength(caracter)));
+            const nombre = prefijo + i;
+            assert.equal((await guardar({ nombre, descripcion: cabe })).estado, 201, caracter);
+            const { id } = (await filas()).find((f) => f.nombre === nombre);
+            assert.equal((await guardar({ id, nombre, descripcion: 'corta' })).estado, 201);
+            assert.equal((await guardar({ id, nombre, descripcion: cabe })).estado, 201);
+            const antes = await filas();
+            assert.ok(antes.find((f) => f.id === id).descripcion === cabe, caracter + ' se guarda íntegro');
+
+            for (const cuerpo of [{ nombre: nombre + 'x' }, { id, nombre }, { id: 999999, nombre }]) {
+                const respuesta = await guardar({ ...cuerpo, descripcion: cabe + caracter });
+                assert.deepEqual([respuesta.estado, respuesta.cuerpo?.error], [400, 'La descripción de la cuenta es demasiado larga.'], caracter);
+            }
+            assert.ok(JSON.stringify(await filas()) === JSON.stringify(antes), 'un rechazo no escribe nada');
+        }
+    } finally {
+        await banco.db.query('DELETE FROM cuentas WHERE nombre LIKE ?', [prefijo + '%']);
+    }
+});
+
 test('POST /api/cuentas responde 404 ante un id inexistente, valida antes de la existencia y exige id entero (F-73)', async () => {
     const sufijo = String(Date.now()).slice(-6);
     const prefijo = 'http_f73_' + sufijo + '_';
