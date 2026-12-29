@@ -30,7 +30,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
     a toda la API.
   - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
     pantalla siempre lo envía. En un pagado fuera de su mes ya no se pierde: `409` (`DC-100`). Anotado en `F-99` ([#405](https://github.com/ferboiar/timon/issues/405)).
-- Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). También resueltos `F-96` (`DC-104`) y `F-86` (`DC-105`). Quedan `F-97`, `F-98` y `F-92` para la unidad de Recibos (`DC-106`). La migración 0012 (`generar_recibos_anio`) ya está aplicada en `conta_hogar` (`DC-73`). Las dependencias se intercalan.
+- Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). También resueltos `F-96` (`DC-104`) y `F-86` (`DC-105`). Quedan `F-97`, `F-98` y `F-92`, dentro de #401 (`DC-106`, `DC-111`). La migración 0012 (`generar_recibos_anio`) ya está aplicada en `conta_hogar` (`DC-73`). Las dependencias se intercalan.
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
   que no había ninguno.
@@ -65,7 +65,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-60 | Copia y restauración fieles; objetos sin `DEFINER` explícito. |
 | DC-61 | Backlog en issues del Project; el relevo no lo copia. |
 | DC-62 | Sesión revocable con `users.token_version`. |
-| DC-63 | Límite de intentos de login por IP+usuario y por IP. |
+| DC-63 | Límite de intentos de login por IP+usuario y por IP. «Usuario» es lo que la base considera el mismo nombre, exista o no; las peticiones simultáneas también cuentan (`S-39`). |
 | DC-64 | Reglas en `.cline/rules/`, skills de proceso, autorización por prompt y sin cadena de SHA. El modo autónomo añade dos aprobaciones (DC-69). |
 | DC-65 | Umbrales: 13 500 B de reglas, 9 000 B incondicionales (ampliados desde 12 000 / 7 000 B por DC-89) y 12 000 B por cuerpo de skill. |
 | DC-66 | Cierre completo: sin flecos en otro PR; lo no cerrado se registra con ID e issue. El relevo ya no copia PR ni SHA (DC-69). |
@@ -105,10 +105,11 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-103 | El recibo del año nuevo toma el importe del último cargo pagado mayor que 0 o, si no hay, el del recibo. Modifica DC-15. |
 | DC-104 | Al editar, un cargo nuevo sin `activo` nace inactivo si el recibo estaba inactivo entero, y activo en los demás casos. Completa DC-102; un `activo: 1` explícito queda fuera (`F-97`). |
 | DC-105 | Un alta de recibo que no sea automática necesita al menos una fecha de cargo: `400`. |
-| DC-106 | Hoja de ruta de los inactivos: `F-97` es un límite temporal; al abrir la unidad de Recibos, `activo` pasa a ser del recibo, sin dos cargos el mismo día, y `DC-20` obliga al servidor. |
+| DC-106 | Hoja de ruta de los inactivos: `F-97` es un límite temporal; dentro de #401 (`DC-111`), `activo` pasa a ser del recibo, sin dos cargos el mismo día, y `DC-20` obliga al servidor. |
 | DC-107 | Cada unidad de #279 empieza con un mapa de invariantes; con ella abierta, un P3 que incumpla una regla mapeada se anota en su issue. El relevo enlaza una sola issue padre cada vez. |
 | DC-108 | La E2E completa son tres tandas (`--shard=1/3`, `2/3` y `3/3`) en verde sobre el mismo commit y con el árbol limpio salvo cambios locales ajenos a la aplicación, mientras `O-55` esté abierto. Una tanda en rojo se repite entera una sola vez y el PR cuenta las dos pasadas. Precisa DC-79 y DC-92. |
 | DC-109 | Al editar por la API, omitir un campo opcional conserva lo guardado; para borrarlo se envía vacío, según el tipo de campo. Aplicada en Cuentas; los demás dominios, en su unidad (`F-99`). |
+| DC-111 | #401 es el seguimiento vivo: su tabla se actualiza con cada cambio, y no se abre ninguna unidad de #279 hasta cerrarla. Modifica DC-77 y DC-106. |
 
 
 

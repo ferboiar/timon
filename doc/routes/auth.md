@@ -27,10 +27,12 @@ Este módulo implementa las rutas de la API REST para gestionar la autenticació
 
 El endpoint de login sigue el siguiente proceso:
 1. Recibe credenciales de usuario (username y password)
-2. Valida que se proporcionen ambos campos
-3. Verifica las credenciales contra la base de datos usando bcrypt para comparar contraseñas
-4. En caso de éxito, genera un token JWT firmado con la información del usuario
-5. Devuelve el token junto con datos básicos del usuario (sin la contraseña)
+2. Aplica el tope por IP, antes de consultar la base
+3. Valida que se proporcionen ambos campos
+4. Aplica el límite por IP y usuario, y anota el intento antes de comprobar la contraseña
+5. Verifica las credenciales contra la base de datos usando bcrypt para comparar contraseñas
+6. En caso de éxito, borra los intentos anotados y genera un token JWT firmado con la información del usuario
+7. Devuelve el token junto con datos básicos del usuario (sin la contraseña)
 
 ### Estructura del Token JWT
 
@@ -67,6 +69,8 @@ La API utiliza las siguientes variables de configuración desde el módulo `env.
 - Registro de intentos de acceso para monitoreo de seguridad
 - Revocación por versión de token: logout y cambio de contraseña invalidan los JWT anteriores (S-04a)
 - Dos capas de límite (S-04b, DC-63): limitador propio por IP+usuario (5 fallos/15 min, solo fallos, reinicio con login correcto) y tope por IP instanciado en `routes/auth.mjs` con `rateLimit(opcionesLimitadorIp(config.login))`; `middleware/limitadorIp.mjs` solo expone las opciones puras. El tope usa 30 fallos/15 min, `skipSuccessfulRequests`, IPv6 por subred /56, cabeceras `RateLimit-*` draft-7 y `Retry-After`; ambos responden 429 con el mismo cuerpo. El tope por IP cubre la rotación de usuarios y la alerta de CodeQL, que no reconoce el limitador a través de una fábrica de otro fichero.
+- Qué cuenta como el mismo usuario en el límite por IP+usuario (S-39, DC-63): lo que la base considera el mismo nombre. `identidadDeUsuario` pide a MariaDB el valor con el que compara (`WEIGHT_STRING`, con la colación de `users.username`), así que las variantes con mayúsculas, acentos (también descompuestos) o caracteres invisibles cuentan juntas. No busca el usuario: un nombre que no existe se comporta igual y no se revela nada
+- Las peticiones simultáneas también cuentan (S-39): el intento se anota antes de comprobar la contraseña y se descuenta si hay un fallo técnico. Seis accesos correctos y simultáneos del mismo usuario desde la misma IP pueden dar un 429 al sexto; al terminar, la cuenta queda a cero
 - `req.ip` es la dirección del socket: no hay `trust proxy` en `server.mjs` ni proxy en Vite. Si se coloca un proxy inverso delante, todas las peticiones compartirán su IP hasta configurar `trust proxy`, y tanto el tope por IP como el límite por IP+usuario se resentirán.
 - Manejo de errores que no revela información sensible
 
