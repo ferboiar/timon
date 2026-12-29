@@ -24,7 +24,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   `conta_hogar_pre_0012_20261229T034613Z.sql` (66 082 B, SHA-256 `0834008b…2256`) y ensayo de
   restauración y doble aplicación en una base `_test`; el procedimiento queda con 8 761 B, a nombre de
   `timon_admin`, y los datos no cambian.
-- Siguiente trabajo y bloqueos: hoja de ruta activa en la issue [#279](https://github.com/ferboiar/timon/issues/279) (`DC-77`). O-36 queda en observación.
+- Siguiente trabajo y bloqueos: hoja de ruta activa en la issue [#401](https://github.com/ferboiar/timon/issues/401) (`DC-77`). O-36 queda en observación.
 - Límites de Recibos vistos en `F-75`, sin ID ni issue:
   - Medido: una petición de más de 100 KB responde `500` antes de llegar a la ruta. Es el límite de Express, común
     a toda la API.
