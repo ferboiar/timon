@@ -296,6 +296,13 @@ const backupDatabase = async () => {
         a.remove();
         toast.add({ severity: 'success', summary: 'Éxito', detail: 'Copia de seguridad de la base de datos descargada.', life: 3000 });
     } catch (error) {
+        // Al pedir un fichero, el cuerpo del error también llega como Blob: hay que leerlo para mostrar el motivo (S-36)
+        const cuerpo = error?.response?.data;
+        if (cuerpo instanceof Blob)
+            error.response.data = await cuerpo
+                .text()
+                .then(JSON.parse)
+                .catch(() => null);
         toast.add({ severity: 'error', summary: 'Error', detail: mensajeDeErrorApi(error, 'No se pudo descargar la copia de seguridad.'), life: 5000 });
         console.error('Error al descargar la copia de seguridad:', error);
     }
