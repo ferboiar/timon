@@ -30,7 +30,7 @@ Este módulo contiene todas las funciones de acceso a la base de datos relaciona
 | `es_privado` | TINYINT | 1 = solo lo ven su propietario y el admin; 0 = visible según permisos. La ruta de listado filtra con `filtrarVisibles` (S-01, DC-48). `pushRecibo` solo lo escribe cuando la ruta le pasa un valor: con `null` conserva el guardado (`COALESCE`), y al cambiarlo lo aplica a todos los años de la cadena `recibo_origen_id` del mismo propietario (DC-75) |
 | `fecha_inicial` | DATE | Fecha desde la que se generan las fechas en modo automático; en modo manual se guarda la primera fecha de cargo. En un recibo creado por la migración 0003 o por el evento anual es la primera fecha de la secuencia en su año (DC-16, DC-23) |
 | `recibo_origen_id` | INT | Recibo del año anterior del que procede; único, así que cada recibo tiene como mucho un sucesor (DC-14). `deleteRecibo` impide borrar un recibo con sucesor y lo usa para marcar `replicar = 0` en su origen |
-| `replicar` | TINYINT | 1 por defecto; con 0 no se crea el recibo del año siguiente (DC-17). `deleteRecibo` lo pone a 0 en el origen del recibo que borra (DC-18) y `limpiarSinPagar`, en el recibo que conserva. `pushRecibo` lo devuelve a 1 al reactivar uno del año en curso o posterior que estaba inactivo entero (DC-101) |
+| `replicar` | TINYINT | 1 por defecto; con 0 no se crea el recibo del año siguiente (DC-17). `deleteRecibo` lo pone a 0 en el origen del recibo que borra (DC-18) y `limpiarSinPagar`, en el recibo que conserva. Al reactivar uno que estaba inactivo entero y no tiene posterior, `pushRecibo` lo pone a 1 si es del año en curso o posterior y a 0 si es anterior (DC-102). Un recibo inactivo entero no se copia, valga lo que valga |
 
 ### Tabla `fechas_cargo`
 
@@ -135,7 +135,7 @@ Cada fecha de cargo puede tener su importe en `fechas_cargo.importe` (por ejempl
 
 ### Fechas que faltan y «Generar nuevas fechas» (DC-22)
 
-`fechasFaltantes` calcula qué meses de la secuencia, anclada en `fecha_inicial`, no tienen ningún cargo del recibo en el año en curso. Nunca propone fechas anteriores a `fecha_inicial` ni de un ejercicio cerrado (un recibo cuya última fecha es de un año anterior). Cada fecha lleva `generable`: verdadero si es posterior al último cargo del recibo, o si es un hueco intermedio cuya fecha aún no ha llegado. `completarFechasAnio` (botón «Generar nuevas fechas») añade solo las generables; los huecos de fechas ya pasadas solo se pueden añadir a mano con el «+». Los cargos nuevos nacen pendientes y con el mismo `activo` que el último cargo del recibo.
+`fechasFaltantes` calcula qué meses de la secuencia, anclada en `fecha_inicial`, no tienen ningún cargo del recibo en el año en curso. Nunca propone fechas anteriores a `fecha_inicial` ni de un ejercicio cerrado (un recibo cuya última fecha es de un año anterior). Cada fecha lleva `generable`: verdadero si es posterior al último cargo del recibo, o si es un hueco intermedio cuya fecha aún no ha llegado. `completarFechasAnio` (botón «Generar nuevas fechas») añade solo las generables; los huecos de fechas ya pasadas solo se pueden añadir a mano con el «+». Los cargos nuevos nacen pendientes y activos. Un recibo con todos sus cargos inactivos no los admite: `409` (DC-102, F-93).
 
 ### Ejercicio cerrado y cargos pagados (DC-18, DC-20, DC-21)
 

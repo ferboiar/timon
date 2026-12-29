@@ -482,8 +482,8 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                     return importeDelCargo(nuevo.estado, guardado, nuevo, importe);
                 };
 
-                // DC-101: antes de escribir, ¿está inactivo entero y dejó de replicarse?
-                const [[previo]] = await connection.execute('SELECT r.replicar, MAX(fc.activo) AS activo FROM recibos r JOIN fechas_cargo fc ON fc.recibo_id = r.id WHERE r.id = ? GROUP BY r.id', [id]);
+                // DC-102: antes de escribir, ¿está inactivo entero y es el último de su serie?
+                const [[previo]] = await connection.execute('SELECT EXISTS (SELECT 1 FROM recibos s WHERE s.recibo_origen_id = r.id) AS con_posterior, MAX(fc.activo) AS activo FROM recibos r JOIN fechas_cargo fc ON fc.recibo_id = r.id WHERE r.id = ? GROUP BY r.id', [id]);
 
                 let cambiaPrivacidad = false;
                 if (valorPrivado !== null) {
@@ -657,10 +657,10 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                 if (activoDelRecibo !== undefined && activoDelRecibo !== null) {
                     await connection.execute('UPDATE fechas_cargo SET activo = ?, modificado_por = ? WHERE recibo_id = ?', [activoDelRecibo, usuarioId, id]);
 
-                    // DC-101: reactivar un recibo inactivo entero le devuelve la copia anual, salvo que sea de un año anterior: nacerían cargos atrasados
-                    if (activoDelRecibo && previo?.activo === 0 && previo.replicar === 0) {
+                    // DC-102: un recibo inactivo entero no se copiaba. Al reactivarlo vuelve a copiarse, salvo que sea de un año anterior: nacerían cargos atrasados
+                    if (activoDelRecibo && previo?.activo === 0 && !previo.con_posterior) {
                         resultadoFechas.replica = anioRecibo >= Number(mesActual.slice(0, 4));
-                        if (resultadoFechas.replica) await connection.execute('UPDATE recibos SET replicar = 1 WHERE id = ?', [id]);
+                        await connection.execute('UPDATE recibos SET replicar = ? WHERE id = ?', [resultadoFechas.replica ? 1 : 0, id]);
                         console.log(`recibos - reactivación: recibo ${id} de ${anioRecibo}, ${resultadoFechas.replica ? 'vuelve a replicarse' : 'sigue sin replicarse'}`);
                     }
                 }
@@ -921,12 +921,13 @@ function fechasFaltantes(fechaInicial, periodicidad, fechasExistentes, anioActua
 
 /**
  * Añade a un recibo las fechas generables que le faltan (botón «Generar nuevas fechas»): las posteriores a su último cargo y los
- * huecos intermedios cuya fecha aún no ha llegado. Nunca toca ejercicios cerrados ni fechas existentes.
+ * huecos intermedios cuya fecha aún no ha llegado. Nunca toca ejercicios cerrados ni fechas existentes. Un recibo con todos
+ * sus cargos inactivos no admite fechas; si tiene alguno activo, las nuevas nacen activas (DC-102).
  * @param {number|string} reciboId - ID del recibo
  * @param {number} [anioActual] - Año en curso en la zona horaria de los ajustes (parámetro para poder probar el cierre de ejercicio)
  * @param {Date} [hoy] - Fecha de hoy (parámetro para poder probarlo)
  * @returns {number} - Número de fechas añadidas
- * @throws {Error} - Con status 404 si el recibo no existe, o 409 si no tiene fechas o su ejercicio está cerrado
+ * @throws {Error} - Con status 404 si el recibo no existe, o 409 si no tiene fechas, su ejercicio está cerrado o está inactivo
  */
 async function completarFechasAnio(reciboId, anioActual, hoy, usuarioId = null) {
     let connection;
@@ -951,10 +952,13 @@ async function completarFechasAnio(reciboId, anioActual, hoy, usuarioId = null) 
         if (Number(ultima.fecha.slice(0, 4)) < anioActual) {
             throw new ErrorDeRecibo('El ejercicio de este recibo está cerrado.', 409);
         }
+        if (!cargos.some((c) => c.activo)) {
+            throw new ErrorDeRecibo('El recibo está inactivo. Reactívalo para añadir fechas.', 409);
+        }
 
         const faltantes = fechasFaltantes(recibos[0].fecha_inicial ?? cargos[0].fecha, recibos[0].periodicidad, cargos.map((c) => c.fecha), anioActual, hoy).filter((f) => f.generable);
         for (const f of faltantes) {
-            await connection.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, ?, 'pendiente', '', ?)", [reciboId, f.fecha, ultima.activo]);
+            await connection.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, ?, 'pendiente', '', 1)", [reciboId, f.fecha]);
         }
         if (faltantes.length > 0) {
             await connection.execute('UPDATE recibos SET modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [usuarioId, reciboId]);

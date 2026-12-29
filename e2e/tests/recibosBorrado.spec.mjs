@@ -460,10 +460,17 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
 
     test('Inactivos: un recibo con otro posterior indica cuál hay que borrar antes', async ({ paginaSesion: page }) => {
         const concepto = await nombre('e2e_gen_rec', LIMITES.recibos);
-        await crear(page, concepto, 'bimestral', [[`${ANTES}-02-10`], [`${ANTES}-04-10`]]);
+        // Se genera el siguiente mientras está activo, porque uno inactivo no se copia (DC-102), y después se desactiva
+        const id = await crear(page, concepto, 'bimestral', [
+            [`${ANTES}-02-10`, 'pendiente', 1],
+            [`${ANTES}-04-10`, 'pendiente', 1]
+        ]);
         await abrirAjustes(page, 'Base de Datos');
         await exigirBaseDePrueba(page);
         expect((await peticionApi(page, api, { metodo: 'POST', ruta: '/api/ajustes/recibos/generar-anio', cuerpo: { simular: false } })).status).toBe(200);
+        const r = (await listadoApi(page, api, '/api/recibos')).find((x) => x.id === id);
+        const cuerpo = { id, concepto, periodicidad: 'bimestral', importe: 10, categoria: r.categoria, cuenta_id: r.cuenta_id, modoFechas: 'manual', cargo: [{ id: null, fecha: null, activo: 0 }] };
+        expect((await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo })).status).toBe(201);
 
         await abrirRecibos(page);
         const fila = enTarjeta(page, 'Inactivos', concepto).filter({ has: page.getByRole('cell', { name: String(ANTES), exact: true }) });
