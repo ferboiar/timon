@@ -331,7 +331,7 @@ async function aplicarPrivacidadEnCadena(connection, ids, reciboId, propietarioI
  * @param {number} importe - El importe del recibo.
  * @param {string} categoria - La categoría del recibo.
  * @param {Array} cargo - Un array de objetos que contiene fecha, estado y comentario.
- *                        Si no se proporciona o está vacío, se generarán fechas automáticamente basadas en fecha_inicial.
+ *                        En un alta necesita al menos una fecha, salvo en modo automático, que las genera desde fecha_inicial (DC-105).
  * @param {number} propietarioId - El ID del usuario propietario del recibo.
  * @param {number} cuenta_id - El ID de la cuenta asociada al recibo.
  * @param {string} fecha_inicial - La fecha inicial para generar automáticamente las fechas de cargo. Formato YYYY-MM-DD.

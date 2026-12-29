@@ -4121,6 +4121,26 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         assert.equal(await foto(), antes);
     });
 
+    test('alta sin `modoFechas` ni cargos: 400 sin escribir nada, igual que con cargos sin fecha (F-86, DC-105)', async () => {
+        const s = await sembrar();
+        const antes = await foto();
+        const MANUAL = 'En modo manual, el campo cargo es obligatorio y debe ser un array no vacío.';
+        const NINGUNO = 'Se debe proporcionar al menos uno de estos campos: cargo o fecha_inicial.';
+        for (const lista of [undefined, null, []]) {
+            const etiqueta = String(JSON.stringify(lista));
+            for (const modoFechas of [undefined, null, '']) {
+                await rechaza(recibo({ modoFechas, fecha_inicial: '2026-05-05', cargo: lista }), FALTA_FECHA, JSON.stringify(modoFechas) + ' ' + etiqueta);
+                await rechaza(recibo({ modoFechas, cargo: lista }), lista ? FALTA_FECHA : NINGUNO, 'sin fecha_inicial ' + etiqueta);
+            }
+            await rechaza(recibo({ fecha_inicial: '2026-05-05', cargo: lista }), MANUAL, 'manual ' + etiqueta);
+        }
+        assert.equal(await foto(), antes);
+        // Lo demás no cambia: con una fecha no hace falta el modo, y al editar una lista vacía sigue sin tocar los cargos
+        assert.deepEqual((await alta({ modoFechas: undefined })).cargos.map((c) => c.fecha), ['2026-04-10']);
+        assert.equal((await guardar(recibo({ id: s.r, concepto: 'http_f75_orig', modoFechas: undefined, cargo: [] }))).estado, 201);
+        assert.deepEqual((await leerCargos(s.r)).map((c) => [c.fecha, c.importe]), [['2026-03-10', '33.00']]);
+    });
+
     test('alta manual sin fechas: 400; con ellas, fecha_inicial es la primera informada de la lista y se mantiene DC-14', async () => {
         const antes = await foto();
         for (const fechas of [[null], [null, null], [undefined], [''], ['1970-01-01']]) for (const extra of [{}, { modoFechas: undefined }, { fecha_inicial: '2026-05-05' }]) {
