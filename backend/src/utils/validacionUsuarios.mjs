@@ -1,5 +1,5 @@
 /**
- * Validación de usuarios (F-42, DC-51).
+ * Validación de usuarios (F-42, F-70, DC-51, DC-91).
  *
  * Funciones puras, sin base de datos ni Express, para que la ruta valide antes de hashear
  * la contraseña y para que la prueba de paridad pueda compararlas con las de la pantalla.
@@ -8,8 +8,11 @@
  * Política de contraseña (DC-51): entre 8 y 72 caracteres, máximo 72 bytes UTF-8
  * (límite de bcrypt), al menos una letra y un número. En la edición de usuario la
  * contraseña es opcional; si llega vacía se ignora y si llega con valor se valida igual.
+ *
+ * Longitudes en puntos de código Unicode sobre el valor que se guarda: nombre y correo, recortados (F-70, DC-91).
  */
 import { ErrorDeNegocio } from './errorDeNegocio.mjs';
+import { esTextoBienFormado, longitudCaracteres } from './validacionTexto.mjs';
 
 export const ROLES_USUARIO = ['admin', 'user', 'limited_user', 'reader'];
 export const PERMISOS_USUARIO = ['no', 'lectura', 'escritura'];
@@ -50,7 +53,8 @@ export function errorNombreUsuario(valor) {
 
     const texto = valor.trim();
     if (texto === '') return 'El nombre de usuario es obligatorio.';
-    if (texto.length > LONGITUD_MAXIMA_USUARIO) {
+    if (!esTextoBienFormado(texto)) return 'El nombre de usuario contiene caracteres no válidos.';
+    if (longitudCaracteres(texto) > LONGITUD_MAXIMA_USUARIO) {
         return 'El nombre de usuario no puede superar los ' + LONGITUD_MAXIMA_USUARIO + ' caracteres.';
     }
     if (tieneCaracteresDeControl(texto)) return 'El nombre de usuario no puede contener caracteres de control.';
@@ -65,7 +69,8 @@ export function errorEmail(valor) {
 
     const texto = valor.trim();
     if (texto === '') return 'El correo es obligatorio.';
-    if (texto.length > LONGITUD_MAXIMA_EMAIL) {
+    if (!esTextoBienFormado(texto)) return 'El correo contiene caracteres no válidos.';
+    if (longitudCaracteres(texto) > LONGITUD_MAXIMA_EMAIL) {
         return 'El correo no puede superar los ' + LONGITUD_MAXIMA_EMAIL + ' caracteres.';
     }
     if (tieneCaracteresDeControl(texto)) return 'El correo no puede contener caracteres de control.';
@@ -82,7 +87,9 @@ export function errorPassword(valor, { obligatoria = true } = {}) {
     const vacia = valor === undefined || valor === null || valor === '';
     if (vacia) return obligatoria ? 'La contraseña es obligatoria.' : null;
     if (typeof valor !== 'string') return 'La contraseña debe ser texto.';
-    if (valor.length < LONGITUD_MINIMA_PASSWORD || valor.length > LONGITUD_MAXIMA_PASSWORD) {
+    if (!esTextoBienFormado(valor)) return 'La contraseña contiene caracteres no válidos.';
+    const longitud = longitudCaracteres(valor);
+    if (longitud < LONGITUD_MINIMA_PASSWORD || longitud > LONGITUD_MAXIMA_PASSWORD) {
         return 'La contraseña debe tener entre ' + LONGITUD_MINIMA_PASSWORD + ' y ' + LONGITUD_MAXIMA_PASSWORD + ' caracteres.';
     }
     if (new TextEncoder().encode(valor).length > LONGITUD_MAXIMA_PASSWORD_BYTES) {
