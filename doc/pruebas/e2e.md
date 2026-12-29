@@ -89,7 +89,7 @@ E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-conne
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- tests/auth.spec.mjs
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias
 npm run e2e:lista                 # catálogo: los 25 specs y sus fuentes (falla si falta alguno)
-npx playwright test --list        # los 139 tests declarados en 25 ficheros, sin ejecutarlos
+npx playwright test --list        # los 140 tests declarados en 25 ficheros, sin ejecutarlos
 ```
 
 Mientras `O-55` esté abierto, la **suite completa** se ejecuta en tres tandas, una detrás de otra y sobre el mismo commit (`DC-108`). En una sola pasada, las pruebas del final tardan alrededor del doble:
