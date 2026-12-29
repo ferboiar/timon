@@ -11,13 +11,22 @@ Rutas montadas en `/api/db` (`backend/src/routes/mantenimientoDB.mjs`). Exigen a
 
 - `limits.fileSize` de multer usa **`MAX_BYTES_VOLCADO`**, la misma constante de 100 MB que comprueba `db_maintenance` al validar el volcado: una sola fuente.
 - El error `LIMIT_FILE_SIZE` de multer se convierte en **413 JSON** (`VOLCADO_DEMASIADO_GRANDE`) con el texto «El fichero supera el límite de 100 MB. Reduce el tamaño o divide el volcado.». Sin ese envoltorio, Express respondería su página de error en HTML.
-- El fichero subido se guarda en el directorio temporal del sistema y se borra al terminar.
+- El fichero subido se guarda en el directorio temporal del sistema con el nombre que elige el servidor (`timon-restore-<uuid>.sql`) y se borra al terminar. Ni el nombre ni la ruta salen de la petición (S-36). Si la subida se corta o supera el límite, multer borra el parcial.
+
+## Límite de copias y restauraciones (S-36, DC-112)
+
+- **10 copias y 10 restauraciones cada 15 minutos por IP**, con cupos separados. Cuentan todas las peticiones de un administrador, también las correctas.
+- Se cuenta después de comprobar que es administrador: quien recibe 401 o 403 no gasta cupo. En la restauración, antes de recibir el fichero.
+- Al superarlo responde **429** con `Retry-After`. Los administradores que llegan con la misma IP comparten el cupo.
+- El contador está en memoria y se pone a cero al reiniciar el servidor.
+- Reutiliza las opciones de `middleware/limitadorIp.mjs` (DC-63).
 
 ## Trazas (DC-09)
 
 - `mantenimientoDB - restore: fichero <nombre> (<tamaño> bytes)` antes de restaurar, con el nombre saneado (`nombreParaLog`: sin caracteres de control y acotado a 120).
 - `mantenimientoDB - restore: completada` o `mantenimientoDB - restore: fallida` después.
 - `mantenimientoDB - copia de seguridad: volcado generado` al generar la copia.
+- `mantenimientoDB - copia de seguridad limitada: usuario <id> desde <ip>` o `mantenimientoDB - restauración limitada: …` al superar el límite.
 
 ## Manejo de errores (F-48)
 
@@ -30,6 +39,8 @@ Rutas de administrador. La validación del volcado lanza errores de negocio con 
 | El volcado está incompleto | `message` | 400 | `VOLCADO_INCOMPLETO` |
 | El fichero supera los 100 MB | `message` | **413** | `VOLCADO_DEMASIADO_GRANDE` |
 | Configuración de la base de datos incompleta (indica qué dato falta) | `message` | 409 | `CONFIGURACION_INCOMPLETA` |
+| Más de 10 copias en 15 minutos desde la misma IP | `error` | 429 | `LIMITE_COPIAS` |
+| Más de 10 restauraciones en 15 minutos desde la misma IP | `message` | 429 | `LIMITE_RESTAURACIONES` |
 | La restauración falla | `message` | 500 | — |
 | La copia contiene rutinas o eventos con el `DEFINER` de otra cuenta y falta `SET USER` | `message` | 409 | `RESTAURACION_SIN_SET_USER` |
 | La copia no se puede generar o no se puede enviar | `error` | 500 | — |
