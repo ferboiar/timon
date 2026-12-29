@@ -36,6 +36,9 @@ de respaldo responde, fija la de respaldo para el resto de la ejecución (los wo
 `process.env`) y lo avisa con `[base-url]` sin imprimir las URLs. Si ninguna de las dos responde,
 avisa y se sigue con `E2E_BASE_URL` como hasta ahora. Sin la variable, el comportamiento no cambia.
 
+Esas direcciones son para el navegador: desde el contenedor pueden llevar a otro servicio (O-53). Un spec que llame a la
+API desde Node usa `urlDeApi()`, y uno que intercepte una petición, `reenviarALocal(ruta)` en lugar de `ruta.fetch()`.
+
 ## Ejecución
 
 Para ejecutar la **suite completa**, la forma recomendada es usar la **réplica `_test`** (ver [Ciclo de la réplica (O-25)](#ciclo-de-la-réplica-o-25) para `replica.mjs crear`, `migrar 0011`, `sembrar-usuarios` y `eliminar`):
@@ -44,8 +47,16 @@ Para ejecutar la **suite completa**, la forma recomendada es usar la **réplica 
 cd e2e
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia (recomendado)
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias   # argumentos para Playwright
-npx playwright test --list         # los 123 tests declarados en 25 ficheros, sin ejecutarlos
+npx playwright test --list         # los 139 tests declarados en 25 ficheros, sin ejecutarlos
 ```
+
+Mientras `O-55` esté abierto, la **suite completa** se ejecuta en tres tandas, una detrás de otra y sobre el mismo commit (`DC-108`). En una sola pasada, las pruebas del final tardan alrededor del doble:
+
+```bash
+for k in 1 2 3; do E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --shard=$k/3; done
+```
+
+Las tres deben terminar con código 0. No escriben `.last-green.json`, porque son ejecuciones filtradas.
 
 > [!WARNING]
 > Sin variables de entorno, `cd e2e && npm run e2e` apunta a **`conta_hogar`** (porque `basesPermitidas()` en `scripts/entorno.mjs` usa por defecto `E2E_BASES_PERMITIDAS || 'conta_hogar'` y `comprobarBasePermitida()` en `scripts/servidores.mjs` solo compara contra esa lista). Ese modo solo es válido bajo **DC-59**, exige tener sembrado el plantel fijo de usuarios y **excluye** la pestaña Base de Datos.

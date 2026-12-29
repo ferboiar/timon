@@ -807,7 +807,13 @@ test.describe('Límites de importe en Anticipos y Recibos (U-35, F-75, F-76)', (
         await expect(dialogo).toBeHidden();
     };
 
-    test('Anticipos: importe y pago sugerido de 0 al máximo, y pago desde 0,01 €', async ({ paginaSesion: page }) => {
+    const crear = async (page, ruta, cuerpo) => {
+        const { status, texto } = await peticionApi(page, estado.api, { metodo: 'POST', ruta, cuerpo });
+        expect(status, texto).toBe(201);
+    };
+
+    /** Diálogo de alta de un anticipo con concepto y cuenta; faltan los importes. */
+    const abrirAltaAnticipo = async (page) => {
         const concepto = await nombre('e2e_f16_ant', LIMITES.anticipos);
         registro.anticipo(concepto);
 
@@ -818,13 +824,23 @@ test.describe('Límites de importe en Anticipos y Recibos (U-35, F-75, F-76)', (
         await dlg.locator('#cuenta_origen_id').click();
         await page.getByRole('option').first().click();
 
-        const original = dlg.locator('#importe_original');
-        const sugerido = dlg.locator('#pago_sugerido');
+        return { dlg, original: dlg.locator('#importe_original'), sugerido: dlg.locator('#pago_sugerido') };
+    };
+
+    test('Anticipos: importe de 0 al máximo', async ({ paginaSesion: page }) => {
+        const { dlg, original } = await abrirAltaAnticipo(page);
+
         await rechaza(dlg, original, POR_ENCIMA, /entre 0,00\s€ y 99\.999\.999,99\s€/);
         await rechaza(dlg, original, '-0,01', 'El importe no puede ser negativo.');
         await exige(dlg, original, 'El importe es obligatorio');
         await acepta(dlg, original, '0');
         await acepta(dlg, original, MAXIMO);
+        expect(envios).toEqual([]);
+    });
+
+    test('Anticipos: pago sugerido de 0 al máximo, o vacío', async ({ paginaSesion: page }) => {
+        const { dlg, original, sugerido } = await abrirAltaAnticipo(page);
+
         await rechaza(dlg, sugerido, POR_ENCIMA, /entre 0,00\s€ y 99\.999\.999,99\s€/);
         await rechaza(dlg, sugerido, '-5', 'El importe no puede ser negativo.');
         await acepta(dlg, sugerido, '');
@@ -832,6 +848,14 @@ test.describe('Límites de importe en Anticipos y Recibos (U-35, F-75, F-76)', (
         expect(envios).toEqual([]);
         await guardar(page, dlg, '/api/anticipos');
         expect([envios[0].importe_original, envios[0].pago_sugerido]).toEqual([100, null]);
+    });
+
+    test('Anticipos: pago desde 0,01 € hasta el máximo', async ({ paginaSesion: page }) => {
+        const concepto = await nombre('e2e_f16_ant', LIMITES.anticipos);
+        registro.anticipo(concepto);
+        const [cuenta] = await listadoApi(page, estado.api, '/api/cuentas');
+        await crear(page, '/api/anticipos', { concepto, importe_original: 100, fecha_inicio: `${new Date().getFullYear()}-01-15`, estado: 'activo', cuenta_origen_id: cuenta.id });
+        await abrirAnticipos(page);
 
         // Sin pago sugerido, el alta de un pago se abre sin importe: Guardar está bloqueado y se dice por qué
         await filaUi(page, concepto).locator('button:has(.pi-plus)').click();
@@ -850,8 +874,22 @@ test.describe('Límites de importe en Anticipos y Recibos (U-35, F-75, F-76)', (
         expect(envios.map((e) => e.importe)).toEqual([0.01]);
     });
 
-    test('Recibos: importe hasta el máximo, con 0 y vacío en «Faltan datos», e importe del cargo de 0 al máximo', async ({ paginaSesion: page }) => {
-        const FUERA = /entre 0,01\s€ y 99\.999\.999,99\s€/;
+    const FUERA = /entre 0,01\s€ y 99\.999\.999,99\s€/;
+
+    /** Bimestral de `importe` € con un cargo pendiente el 15 de junio de este año, ya visible en Recibos. */
+    const abrirConBimestral = async (page, importe) => {
+        const concepto = await nombre('e2e_bimestral', LIMITES.recibos);
+        registro.recibo(concepto);
+        const [[cuenta], [categoria]] = [await listadoApi(page, estado.api, '/api/cuentas'), await listadoApi(page, estado.api, '/api/categorias')];
+        const cargo = [{ fecha: `${new Date().getFullYear()}-06-15`, estado: 'pendiente', comentario: '', activo: 1 }];
+        await crear(page, '/api/recibos', { concepto, periodicidad: 'bimestral', importe, categoria: categoria.nombre, cuenta_id: cuenta.id, modoFechas: 'manual', cargo });
+        await abrirRecibos(page);
+
+        return concepto;
+    };
+
+    /** Diálogo de alta de un bimestral con concepto, cuenta y periodicidad; faltan el importe, la categoría y la fecha. */
+    const abrirAltaBimestral = async (page) => {
         const concepto = await nombre('e2e_bimestral', LIMITES.recibos);
         registro.recibo(concepto);
 
@@ -863,7 +901,12 @@ test.describe('Límites de importe en Anticipos y Recibos (U-35, F-75, F-76)', (
         await page.getByRole('option').first().click();
         await dlg.locator('#periodicidad').click();
         await page.getByRole('option', { name: 'Bimestral' }).click();
-        const importe = dlg.locator('#importe');
+
+        return { dlg, importe: dlg.locator('#importe') };
+    };
+
+    test('Recibos: el alta rechaza un importe fuera de rango y pide el 0 y el vacío en «Faltan datos»', async ({ paginaSesion: page }) => {
+        const { dlg, importe } = await abrirAltaBimestral(page);
 
         await rechaza(dlg, importe, POR_ENCIMA, FUERA);
         await rechaza(dlg, importe, '-0,01', FUERA);
@@ -877,6 +920,10 @@ test.describe('Límites de importe en Anticipos y Recibos (U-35, F-75, F-76)', (
             await expect(aviso).toHaveCount(0);
         }
         expect(envios).toEqual([]);
+    });
+
+    test('Recibos: el alta admite el importe de 0,01 € al máximo', async ({ paginaSesion: page }) => {
+        const { dlg, importe } = await abrirAltaBimestral(page);
 
         await dlg.locator('#categoria').click();
         await page.getByRole('option').first().click();
@@ -886,8 +933,11 @@ test.describe('Límites de importe en Anticipos y Recibos (U-35, F-75, F-76)', (
         await acepta(dlg, importe, '0,01');
         await guardar(page, dlg, '/api/recibos');
         expect(envios.map((e) => e.importe)).toEqual([0.01]);
+    });
 
-        // Diálogo del recibo agrupado
+    test('Recibos: importe del recibo agrupado hasta el máximo', async ({ paginaSesion: page }) => {
+        const concepto = await abrirConBimestral(page, 0.01);
+        const dlg = page.getByRole('dialog', { name: 'Detalle del recibo' });
         const filaRecibo = filaUi(page, concepto);
         await filaRecibo.locator('button:has(.pi-pencil)').first().click();
         await rechaza(dlg, dlg.locator('#importe'), POR_ENCIMA, FUERA);
@@ -895,8 +945,11 @@ test.describe('Límites de importe en Anticipos y Recibos (U-35, F-75, F-76)', (
         envios = [];
         await guardar(page, dlg, '/api/recibos');
         expect(envios.map((e) => e.importe)).toEqual([50]);
+    });
 
-        // Diálogo de una fecha de cargo
+    test('Recibos: importe de un cargo de 0 al máximo', async ({ paginaSesion: page }) => {
+        const concepto = await abrirConBimestral(page, 50);
+        const dlg = page.getByRole('dialog', { name: 'Detalle del recibo' });
         await filaUi(page, concepto).locator('button[aria-expanded]').click();
         const expansion = page.locator('tr.p-datatable-row-expansion').filter({ has: page.locator('.pi-pencil') });
         await expansion.locator('button:has(.pi-pencil)').first().click();

@@ -30,7 +30,7 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { listadoApi, peticionApi } from './helpers/api.mjs';
+import { listadoApi, peticionApi, reenviarALocal } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { abrirAjustes, exigirBaseDePrueba, urlDe } from './helpers/timon.mjs';
 import { abrirRecibos, dialogoConfirmar, filas, filtrar, permitirPagados, recargarRecibos, tarjeta } from './helpers/ui.mjs';
@@ -653,7 +653,7 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
             if (ruta.request().method() !== 'DELETE') return ruta.fallback();
             const id = Number(new URL(ruta.request().url()).pathname.split('/').pop());
             orden.push(['pide', id]);
-            const response = await ruta.fetch();
+            const response = await reenviarALocal(ruta);
             if (id === nuevo.id) await new Promise((resolver) => setTimeout(resolver, 1000));
             orden.push(['responde', id]);
             await ruta.fulfill({ response });

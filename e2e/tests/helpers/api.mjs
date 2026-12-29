@@ -39,6 +39,16 @@ export async function listadoApi(page, api, ruta) {
     return datos;
 }
 
+/**
+ * Reenvía una petición interceptada a la API local y devuelve su respuesta. `ruta.fetch()` sale del contenedor, no del
+ * navegador, y desde ahí la dirección que ve el navegador puede llevar a otro servicio (O-53).
+ */
+export function reenviarALocal(ruta) {
+    const { pathname, search } = new URL(ruta.request().url());
+
+    return ruta.fetch({ url: `${apiLocal()}${pathname}${search}` });
+}
+
 /** Cliente HTTP directo a partir de un `storageState` de Playwright. */
 export function clienteDeEstado(storageState, { api = apiLocal() } = {}) {
     const token = (storageState?.origins ?? []).flatMap((o) => o.localStorage ?? []).find((item) => item.name === 'token')?.value;
