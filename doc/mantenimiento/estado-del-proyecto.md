@@ -29,7 +29,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   - Medido: una petición de más de 100 KB responde `500` antes de llegar a la ruta. Es el límite de Express, común
     a toda la API.
   - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
-    pantalla siempre lo envía. En un pagado fuera de su mes ya no se pierde: `409` (`DC-100`). Anotado en [#320](https://github.com/ferboiar/timon/issues/320), junto a `F-77`.
+    pantalla siempre lo envía. En un pagado fuera de su mes ya no se pierde: `409` (`DC-100`). Anotado en `F-99` ([#405](https://github.com/ferboiar/timon/issues/405)).
 - Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). También resueltos `F-96` (`DC-104`) y `F-86` (`DC-105`). Quedan `F-97`, `F-98` y `F-92` para la unidad de Recibos (`DC-106`). La migración 0012 (`generar_recibos_anio`) ya está aplicada en `conta_hogar` (`DC-73`). Las dependencias se intercalan.
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
@@ -107,7 +107,8 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-105 | Un alta de recibo que no sea automática necesita al menos una fecha de cargo: `400`. |
 | DC-106 | Hoja de ruta de los inactivos: `F-97` es un límite temporal; al abrir la unidad de Recibos, `activo` pasa a ser del recibo, sin dos cargos el mismo día, y `DC-20` obliga al servidor. |
 | DC-107 | Cada unidad de #279 empieza con un mapa de invariantes; con ella abierta, un P3 que incumpla una regla mapeada se anota en su issue. El relevo enlaza una sola issue padre cada vez. |
-| DC-108 | La E2E completa son tres tandas (`--shard=1/3`, `2/3` y `3/3`) en verde sobre el mismo commit y con el árbol limpio, mientras `O-55` esté abierto. Precisa DC-79 y DC-92. |
+| DC-108 | La E2E completa son tres tandas (`--shard=1/3`, `2/3` y `3/3`) en verde sobre el mismo commit y con el árbol limpio salvo cambios locales ajenos a la aplicación, mientras `O-55` esté abierto. Precisa DC-79 y DC-92. |
+| DC-109 | Al editar por la API, omitir un campo opcional conserva lo guardado; para borrarlo se envía vacío. Aplicada en Cuentas; los demás dominios, en su unidad (`F-99`). |
 
 
 

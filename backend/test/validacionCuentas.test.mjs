@@ -260,7 +260,7 @@ describe('F-74: tipo, saldo_actual, activa y descripcion de cuenta', () => {
         }
     });
 
-    test('descripcion: opcional, texto estricto y bien formado; el tope de bytes es de F-71', () => {
+    test('descripcion: opcional, texto estricto, bien formado y de hasta 65 535 bytes UTF-8 (F-71)', () => {
         for (const descripcion of [undefined, null, '', 'texto', '😀'.repeat(255), 'a'.repeat(65535), 'a\u0000b', '\uFFFD', 'İ']) {
             assert.doesNotThrow(() => validarCuenta({ ...base, descripcion }));
         }
@@ -270,8 +270,12 @@ describe('F-74: tipo, saldo_actual, activa y descripcion de cuenta', () => {
         for (const descripcion of ['ok\ud83d', '\ud83d', 'a\ud83db']) {
             rechaza({ ...base, descripcion }, 'La descripción de la cuenta contiene caracteres no válidos.');
         }
-        // El validador no impone el tope de 65 535 bytes de la columna TEXT: queda para F-71
-        assert.doesNotThrow(() => validarCuenta({ ...base, descripcion: 'a'.repeat(65536) }));
+        // Se mide en bytes, no en caracteres: la columna es TEXT
+        for (const [caracter, bytes] of [['a', 1], ['ñ', 2], ['€', 3], ['😀', 4]]) {
+            const caben = Math.floor(65535 / bytes);
+            assert.doesNotThrow(() => validarCuenta({ ...base, descripcion: caracter.repeat(caben) }), caracter);
+            rechaza({ ...base, descripcion: caracter.repeat(caben + 1) }, 'La descripción de la cuenta es demasiado larga.');
+        }
     });
 
     test('orden: nombre e iban antes que tipo, y tipo antes que saldo, activa y descripcion', () => {
@@ -327,7 +331,8 @@ describe('C8: diferencial de F-74 frente al comportamiento previo (medido sobre 
         ['desc_bool', 'descripcion', false],
         ['desc_lone', 'descripcion', 'ok\ud83d'],
         ['desc_fffd', 'descripcion', '\uFFFD'],
-        ['desc_65535', 'descripcion', 'a'.repeat(65535)]
+        ['desc_65535', 'descripcion', 'a'.repeat(65535)],
+        ['desc_65536', 'descripcion', 'a'.repeat(65536)]
     ];
 
     // Comportamiento medido antes de F-74 (sin validación: lo que aceptaba MariaDB o devolvía 500)
@@ -384,7 +389,8 @@ describe('C8: diferencial de F-74 frente al comportamiento previo (medido sobre 
             'saldo_actual:error_500_bd->rechaza_400', // fuera de rango o no convertibles
             'activa:acepta->rechaza_400', // null, booleanos, 2, -1, 0.5
             'activa:error_500_bd->rechaza_400', // 'abc'
-            'descripcion:acepta->rechaza_400' // no texto y sustitutos sueltos
+            'descripcion:acepta->rechaza_400', // no texto y sustitutos sueltos
+            'descripcion:error_500_bd->rechaza_400' // más de 65 535 bytes (F-71)
         ]);
 
         const noDeclaradas = corpus
@@ -401,6 +407,7 @@ describe('C8: diferencial de F-74 frente al comportamiento previo (medido sobre 
         assert.equal(estadoNuevo('activa', 0), 'acepta');
         assert.equal(estadoNuevo('activa', '1'), 'acepta');
         assert.equal(estadoNuevo('descripcion', 'a'.repeat(65535)), 'acepta');
+        assert.equal(estadoNuevo('descripcion', 'a'.repeat(65536)), 'rechaza_400');
     });
 });
 

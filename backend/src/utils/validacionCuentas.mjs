@@ -1,5 +1,5 @@
 /**
- * Validación y normalización de cuentas (F-06, F-69, F-73, F-74, DC-31, DC-91).
+ * Validación y normalización de cuentas (F-06, F-69, F-71, F-73, F-74, DC-31, DC-91).
  *
  * Los límites son los de las columnas (`0001_baseline.sql`):
  * - `cuentas.nombre` (`VARCHAR(50)`): obligatorio, texto bien formado y medido en puntos de código
@@ -12,8 +12,8 @@
  *   estándar dentro de `±9999999999.99` y con dos decimales como máximo (`validarDecimal` de
  *   `validacionFechaDecimal.mjs`, O-40, F-83, DC-97).
  * - `cuentas.activa` (`TINYINT(1)`): `0` o `1` (o `'0'`/`'1'`); `null` no es válido.
- * - `cuentas.descripcion` (`TEXT`): opcional, texto estricto y bien formado; el tope de 65 535 bytes
- *   UTF-8 de la columna queda pendiente en F-71.
+ * - `cuentas.descripcion` (`TEXT`): opcional, texto estricto, bien formado y medido en bytes UTF-8 sin
+ *   transformar (F-71).
  */
 import { ErrorDeNegocio } from './errorDeNegocio.mjs';
 import { validarDecimal } from './validacionFechaDecimal.mjs';
@@ -22,6 +22,7 @@ import { esTextoBienFormado, longitudCaracteres, normalizarTextoIdentificativo }
 export const LONGITUD_MAXIMA_NOMBRE_CUENTA = 50;
 export const LONGITUD_MAXIMA_IBAN_CUENTA = 34;
 export const IMPORTE_MAXIMO_CUENTA = 9999999999.99;
+export const BYTES_MAXIMOS_DESCRIPCION_CUENTA = 65535;
 export const TIPOS_CUENTA = ['corriente', 'ahorro', 'inversión', 'conjunta', 'efectivo', 'tja crédito', 'otros'];
 /** Mismo texto que la pantalla (`src/utils/importeFormato.js`, DC-93, DC-97). */
 const MENSAJE_DECIMALES = 'El importe admite como máximo 2 decimales.';
@@ -62,6 +63,9 @@ function validarDescripcionCuenta(descripcion) {
     }
     if (!esTextoBienFormado(descripcion)) {
         throw new ErrorDeNegocio('La descripción de la cuenta contiene caracteres no válidos.', 400);
+    }
+    if (Buffer.byteLength(descripcion) > BYTES_MAXIMOS_DESCRIPCION_CUENTA) {
+        throw new ErrorDeNegocio('La descripción de la cuenta es demasiado larga.', 400);
     }
 }
 

@@ -65,14 +65,19 @@ function errorCuentaNoEncontrada(id) {
     return new ErrorDeNegocio('Cuenta con ID ' + id + ' no encontrada', 404);
 }
 
-async function pushAccount(id, nombre, tipo, iban = null, saldo_actual = 0, descripcion = null, activa = 1, propietario_id, usuarioId = null) {
+/**
+ * Crea o edita una cuenta. Al editar, un campo opcional omitido (`undefined`) conserva lo guardado (F-77, DC-109); `null` o
+ * vacío borra el IBAN, `null` vacía el saldo y '' borra la descripción (`null` la conserva). En un alta: saldo 0 y activa 1.
+ */
+async function pushAccount(id, nombre, tipo, iban, saldo_actual, descripcion = null, activa, propietario_id, usuarioId = null) {
     validarCuenta({ nombre, iban, tipo, saldo_actual, activa, descripcion });
     let connection;
     try {
         connection = await getConnection();
-        iban = normalizarIban(iban);
+        const conservaIban = Boolean(id) && iban === undefined;
+        iban = conservaIban ? null : normalizarIban(iban);
         nombre = normalizarNombre(nombre);
-        const ibanLog = iban ?? 'sin IBAN';
+        const ibanLog = conservaIban ? 'sin cambios' : (iban ?? 'sin IBAN');
         const autorLog = usuarioId ?? 'sistema';
 
         if (id) {
@@ -81,13 +86,15 @@ async function pushAccount(id, nombre, tipo, iban = null, saldo_actual = 0, desc
             if (existe.length === 0) throw errorCuentaNoEncontrada(id);
             // Actualizar cuenta existente
             console.log(`pushAccount - Actualizando la cuenta ${id}: ${nombre} (${tipo}), IBAN: ${ibanLog}, autor ${autorLog}`);
-            const [resultado] = await connection.execute('UPDATE cuentas SET nombre = ?, tipo = ?, iban = ?, saldo_actual = ?, descripcion = COALESCE(?, descripcion), activa = ?, modificado_por = ? WHERE id = ?', [
+            const [resultado] = await connection.execute('UPDATE cuentas SET nombre = ?, tipo = ?, iban = IF(?, iban, ?), saldo_actual = IF(?, saldo_actual, ?), descripcion = COALESCE(?, descripcion), activa = COALESCE(?, activa), modificado_por = ? WHERE id = ?', [
                 nombre,
                 tipo,
+                conservaIban,
                 iban,
-                saldo_actual,
+                saldo_actual === undefined,
+                saldo_actual ?? null,
                 descripcion,
-                activa,
+                activa ?? null,
                 usuarioId,
                 id
             ]);
@@ -98,7 +105,7 @@ async function pushAccount(id, nombre, tipo, iban = null, saldo_actual = 0, desc
             // Insertar nueva cuenta
             if (!propietario_id) throw new ErrorDeNegocio('Falta el propietario para crear la cuenta');
             console.log(`pushAccount - Nueva cuenta: ${nombre} (${tipo}), IBAN: ${ibanLog}, autor ${autorLog}`);
-            await connection.execute('INSERT INTO cuentas (nombre, tipo, iban, saldo_actual, descripcion, activa, propietario_id, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [nombre, tipo, iban, saldo_actual, descripcion, activa, propietario_id, usuarioId]);
+            await connection.execute('INSERT INTO cuentas (nombre, tipo, iban, saldo_actual, descripcion, activa, propietario_id, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [nombre, tipo, iban, saldo_actual === undefined ? 0 : saldo_actual, descripcion, activa ?? 1, propietario_id, usuarioId]);
         }
     } catch (error) {
         if (error.code === 'ER_DUP_ENTRY') {
