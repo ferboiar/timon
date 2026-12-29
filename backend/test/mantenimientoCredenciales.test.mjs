@@ -2,17 +2,17 @@
 // opciones temporal se crea con modo 600 y se borra siempre (también si falla).
 //
 // No se ejecuta ningún volcado real: `mysqldump` y `mysql` se sustituyen por un ejecutable
-// de prueba (el primero de PATH) que solo anota los argumentos y el fichero de opciones.
+// de prueba (el único de PATH) que solo anota los argumentos y el fichero de opciones.
+//
+// Aislada (S-40): conexión inventada (DB_CONFIG_PATH), carpeta temporal propia (TMPDIR) y un PATH sin las
+// herramientas reales. Aunque falte una simulada, no se llega a la base real ni a los temporales de otros.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { backupDb, restoreDb } from '../src/db/db_maintenance.mjs';
-import { getDbConfig, getDbPassword } from '../src/db/db_utilsConn.mjs';
 
 const NL = String.fromCharCode(10);
-const RUTA_CONFIG = new URL('../src/db/.db_connection', import.meta.url);
 const VOLCADO = [
     '-- MariaDB dump 10.19',
     "DROP TABLE IF EXISTS `x`;",
@@ -20,11 +20,13 @@ const VOLCADO = [
     ''
 ].join(NL);
 
-let dirStub = '';
-let anotacion = '';
-let pathAnterior = '';
-let contrasena = '';
-let hayConfiguracion = false;
+const contrasena = 'inventada-S40';
+const BASE = 's40_inventada_test';
+const anterior = { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR };
+const dirStub = fs.mkdtempSync(path.join(os.tmpdir(), 'timon-stub-'));
+const anotacion = path.join(dirStub, 'anotacion.json');
+let backupDb;
+let restoreDb;
 
 /** Ejecutable de prueba que anota argumentos, fichero de opciones y su modo. */
 function crearStub(nombre, codigo, mensajeDeError = '') {
@@ -58,36 +60,29 @@ function leerAnotacion() {
 }
 
 before(async () => {
-    if (!fs.existsSync(RUTA_CONFIG)) return;
+    const rutaConfig = path.join(dirStub, 'conexion.env');
+    fs.writeFileSync(rutaConfig, ['DB_HOST=127.0.0.1', 'DB_PORT=1', 'DB_USER=inventado', 'DB_PASSWORD=' + contrasena, 'DB_DATABASE=' + BASE, ''].join(NL), { mode: 0o600 });
 
-    const { config } = await getDbConfig();
+    delete process.env.DB_MAINT_USER;
+    delete process.env.DB_MAINT_PASSWORD;
+    Object.assign(process.env, { DB_CONFIG_PATH: rutaConfig, STIMON_ANOTACION: anotacion, PATH: dirStub, TMPDIR: dirStub });
 
-    contrasena = await getDbPassword();
-    hayConfiguracion = Boolean(config.DB_HOST && contrasena);
-
-    if (!hayConfiguracion) return;
-
-    dirStub = fs.mkdtempSync(path.join(os.tmpdir(), 'timon-stub-'));
-    anotacion = path.join(dirStub, 'anotacion.json');
-    pathAnterior = process.env.PATH;
-
-    process.env.STIMON_ANOTACION = anotacion;
-    process.env.PATH = dirStub + ':' + pathAnterior;
+    // Después de DB_CONFIG_PATH: la ruta se resuelve al cargar el módulo
+    ({ backupDb, restoreDb } = await import('../src/db/db_maintenance.mjs'));
+    const { getDbConfig } = await import('../src/db/db_utilsConn.mjs');
+    assert.equal((await getDbConfig()).config.DB_DATABASE, BASE);
 });
 
 after(() => {
-    if (pathAnterior) process.env.PATH = pathAnterior;
+    process.env.PATH = anterior.PATH;
+    if (anterior.TMPDIR === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = anterior.TMPDIR;
     delete process.env.STIMON_ANOTACION;
-    if (dirStub) fs.rmSync(dirStub, { recursive: true, force: true });
+    fs.rmSync(dirStub, { recursive: true, force: true });
 });
 
 describe('S-02: credenciales del mantenimiento', () => {
-    test('el backup no lleva la contraseña en los argumentos y borra el fichero de opciones', async (contexto) => {
-        if (!hayConfiguracion) {
-            contexto.skip('no hay configuración de base de datos');
-            return;
-        }
-
+    test('el backup no lleva la contraseña en los argumentos y borra el fichero de opciones', async () => {
         crearStub('mysqldump', 0);
 
         const destino = path.join(dirStub, 'volcado.sql');
@@ -106,12 +101,7 @@ describe('S-02: credenciales del mantenimiento', () => {
         assert.equal(fs.existsSync(datos.fichero), false, 'el fichero de opciones debe borrarse al terminar');
     });
 
-    test('si el proceso falla, el fichero de opciones también se borra', async (contexto) => {
-        if (!hayConfiguracion) {
-            contexto.skip('no hay configuración de base de datos');
-            return;
-        }
-
+    test('si el proceso falla, el fichero de opciones también se borra', async () => {
         crearStub('mysqldump', 2);
 
         await assert.rejects(() => backupDb(path.join(dirStub, 'fallido.sql')));
@@ -122,12 +112,7 @@ describe('S-02: credenciales del mantenimiento', () => {
         assert.equal(fs.existsSync(path.join(dirStub, 'fallido.sql')), false, 'no debe quedar un volcado a medias');
     });
 
-    test('la restauración usa el mismo mecanismo y limpia la copia previa', async (contexto) => {
-        if (!hayConfiguracion) {
-            contexto.skip('no hay configuración de base de datos');
-            return;
-        }
-
+    test('la restauración usa el mismo mecanismo y limpia la copia previa', async () => {
         crearStub('mysqldump', 0);
         crearStub('mysql', 0);
 
@@ -149,12 +134,7 @@ describe('S-02: credenciales del mantenimiento', () => {
         );
     });
 
-    test('un ERROR 1227 al restaurar se explica como falta de SET USER', async (contexto) => {
-        if (!hayConfiguracion) {
-            contexto.skip('no hay configuración de base de datos');
-            return;
-        }
-
+    test('un ERROR 1227 al restaurar se explica como falta de SET USER', async () => {
         crearStub('mysqldump', 0);
         crearStub('mysql', 1, 'ERROR 1227 (42000) at line 1: Access denied; you need (at least one of) the SUPER, SET USER privilege(s) for this operation');
 
