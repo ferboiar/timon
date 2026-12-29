@@ -19,18 +19,25 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   `conta_hogar_pre_0011_20261126T200713Z.sql` (60 156 B, SHA-256 `244c6e70…c0bb`) y ensayo de
   restauración y doble aplicación en una base `_test`; el procedimiento queda con 8 326 B y
   `LOCK IN SHARE MODE`, a nombre de `timon_admin`.
+  La 0012 (`generar_recibos_anio` sin recibos inactivos ni importes a 0 €, F-90, F-88 y F-95) se aplicó el
+  2026-12-29 a las 04:47 sobre el esquema actual (exit 0), con copia previa
+  `conta_hogar_pre_0012_20261229T034613Z.sql` (66 082 B, SHA-256 `0834008b…2256`) y ensayo de
+  restauración y doble aplicación en una base `_test`; el procedimiento queda con 8 761 B, a nombre de
+  `timon_admin`, y los datos no cambian.
 - Siguiente trabajo y bloqueos: en los issues del Project. O-36 queda en observación.
 - Límites de Recibos vistos en `F-75`, sin ID ni issue:
   - Medido: una petición de más de 100 KB responde `500` antes de llegar a la ruta. Es el límite de Express, común
     a toda la API.
   - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
     pantalla siempre lo envía. En un pagado fuera de su mes ya no se pierde: `409` (`DC-100`). Anotado en [#320](https://github.com/ferboiar/timon/issues/320), junto a `F-77`.
-- Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). Queda `F-96` ([#394](https://github.com/ferboiar/timon/issues/394)). La migración 0012 (`generar_recibos_anio`) la aplica el propietario en `conta_hogar` antes de fusionar su PR (`DC-73`). Las dependencias se intercalan.
+- Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). Queda `F-96` ([#394](https://github.com/ferboiar/timon/issues/394)). La migración 0012 (`generar_recibos_anio`) ya está aplicada en `conta_hogar` (`DC-73`). Las dependencias se intercalan.
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
   que no había ninguno.
 - E2E: dos pruebas de límites de importe rozan el límite de 60 s y se agotan con el NAS cargado (`O-52`,
   [#388](https://github.com/ferboiar/timon/issues/388)).
+- E2E: si la suite avisa de que usa la dirección de reserva, la prueba de `U-41` de `recibosBorrado` falla con un `401`
+  que no es de Timón (`O-53`, [#396](https://github.com/ferboiar/timon/issues/396)).
 - E2E: si falla «Anticipos: el 500 no muta la fecha de inicio…», es la prueba inestable `O-51`
   ([#383](https://github.com/ferboiar/timon/issues/383)); repetirla antes de buscar una regresión. La causa, una carrera de foco, es probable
   pero no está demostrada.
