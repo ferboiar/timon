@@ -277,7 +277,7 @@ describe('S-36: límite de copias y restauraciones, y ficheros temporales (DC-11
             assert.equal(respuesta.estado, 400);
             assert.equal(respuesta.cuerpo.codigo, 'VOLCADO_NO_VALIDO');
             assert.equal(rutas.length, 1, JSON.stringify(rutas));
-            assert.match(rutas[0].slice(os.tmpdir().length), /^\/timon-restore-[0-9a-f-]{36}\.sql$/);
+            assert.match(rutas[0].slice(os.tmpdir().length), new RegExp(`^/timon-restore-${process.pid}-[0-9a-f-]{36}\\.sql$`));
         }
         await new Promise((resolver) => setTimeout(resolver, 50));
         assert.deepEqual(subidas(), antes);

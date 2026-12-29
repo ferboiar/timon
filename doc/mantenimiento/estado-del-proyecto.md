@@ -111,6 +111,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-109 | Al editar por la API, omitir un campo opcional conserva lo guardado; para borrarlo se envía vacío, según el tipo de campo. Aplicada en Cuentas; los demás dominios, en su unidad (`F-99`). |
 | DC-111 | #401 es el seguimiento vivo: su tabla se actualiza con cada cambio, y no se abre ninguna unidad de #279 hasta cerrarla. Modifica DC-77 y DC-106. |
 | DC-112 | 10 copias y 10 restauraciones de la base cada 15 minutos por IP, contadas después de comprobar que es administrador. Quienes comparten IP comparten cupo. |
+| DC-113 | Copia y restauración: credenciales por descriptor, sin fichero duradero (modifica S-02); copia, 4 min 30 s; restauración, aviso a los 10 min y corte a los 30; `409` si hay una en curso, en memoria de un solo proceso; limpieza al parar y al arrancar, salvo las copias previas. |
 
 
 

@@ -12,8 +12,8 @@
  * - `backend/src/routes/mantenimientoDB.mjs`: el 413 del límite de 100 MB llega como JSON
  *   con el texto de `MENSAJE_VOLCADO_DEMASIADO_GRANDE`.
  * - `backend/src/db/db_maintenance.mjs`: la restauración crea `timon-pre-restore-<ISO>.sql`
- *   y la borra al terminar; el volcado de descarga usa `timon-backup-<uuid>.sql` y el fichero
- *   subido, `timon-restore-<uuid>.sql` (S-36).
+ *   y la borra al terminar; el volcado de descarga usa `timon-backup-<pid>-<uuid>.sql` y el fichero
+ *   subido, `timon-restore-<pid>-<uuid>.sql` (S-36).
  *
  * Seguridad de los datos (S-27, S-29): la suite debe correr contra una base `*_test`. La
  * restauración sobrescribe la base configurada y el respaldo es una copia de sus datos reales, así
