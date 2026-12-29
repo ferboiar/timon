@@ -4939,6 +4939,62 @@ describe('F-89: limpiar los cargos sin pagar de un recibo inactivo', () => {
         assert.equal((await reactivar(s.r)).cuerpo.replica, true);
         assert.deepEqual(await generar(s.r), [anio + 1]);
     });
+
+    describe('F-96: añadir un cargo sin `activo` (DC-104)', () => {
+        const VACIO = { id: null, fecha: null, activo: null }; // Lo que la pantalla pone delante si no se toca el interruptor (U-44)
+        const nuevo = (a, extra) => ({ fecha: a + '-09-10', estado: 'pendiente', comentario: '', ...extra });
+        const guardado = (c, extra) => ({ id: c.id, fecha: c.fecha, estado: c.estado, comentario: 'orig', ...extra });
+        const guardar = (r, cargo) => peticion('POST', '/api/recibos', { token: banco.tokens.usuario, cuerpo: { id: r, concepto: 'http_f89', periodicidad: 'trimestral', importe: 50, categoria: 'http_f89_cat', cuenta_id: cta, modoFechas: 'manual', cargo } });
+        /** Un pagado en marzo y un pendiente en junio, con el `activo` de cada uno. */
+        const dos = (a, [marzo, junio]) => [[a + '-03-10', 'cargado', marzo], [a + '-06-10', 'pendiente', junio]];
+        const activos = async (r) => (await q('SELECT activo FROM fechas_cargo WHERE recibo_id = ? ORDER BY id', [r])).map((c) => c.activo).join('');
+
+        test('nace inactivo si el recibo lo está entero y activo en los demás; el que se envía se respeta', async () => {
+            for (const [nombre, a, previos, sinActivo] of [['inactivo', anio, [0, 0], 0], ['inactivo antiguo', anio - 2, [0, 0], 0], ['activo', anio, [1, 1], 1], ['mixto', anio, [0, 1], 1], ['mixto antiguo', anio - 2, [1, 0], 1]]) {
+                for (const [envia, esperado, estado = 'pendiente'] of [[{}, sinActivo], [{}, sinActivo, 'cargado'], [{}, sinActivo, 'rechazado'], [{ activo: null }, sinActivo], [{ activo: 0 }, 0], [{ activo: false }, 0], [{ activo: 1 }, 1], [{ activo: true }, 1, 'cargado']]) {
+                    const s = await sembrar(dos(a, previos));
+                    const r = await guardar(s.r, [VACIO, nuevo(a, { estado, ...envia })]);
+                    assert.deepEqual([r.estado, r.cuerpo.replica, await activos(s.r), (await leerRecibo(s.r)).replicar], [201, undefined, previos.join('') + esperado, 1], [nombre, JSON.stringify(envia), estado].join(' '));
+                }
+            }
+            // Un recibo sin cargos no está inactivo
+            const s = await sembrar(dos(anio, [0, 0]));
+            await q('DELETE FROM fechas_cargo WHERE recibo_id = ?', [s.r]);
+            assert.equal((await guardar(s.r, [VACIO, nuevo(anio)])).estado, 201);
+            assert.equal(await activos(s.r), '1');
+        });
+
+        test('con otras ediciones a la vez cuenta cómo estaba el recibo, y cada guardado conserva el suyo (U-37, U-44)', async () => {
+            for (const [nombre, previos, cargo, esperado, replica] of [
+                ['va solo, sin el vacío delante', [0, 0], () => [nuevo(anio)], '000'],
+                ['reactivar con el interruptor y añadir', [0, 0], () => [{ ...VACIO, activo: 1 }, nuevo(anio)], '111', true],
+                ['activar uno guardado que no va el primero', [0, 0], (c) => [VACIO, guardado(c[1], { activo: 1 }), nuevo(anio)], '010'],
+                ['desactivar uno a uno', [1, 1], (c) => [VACIO, ...c.map((x) => guardado(x, { activo: 0 })), nuevo(anio)], '001'],
+                ['U-37: otra periodicidad con el interruptor inactivo', [0, 0], (c) => [VACIO, ...c.map((x) => guardado(x, { activo: 0 })), nuevo(anio, { activo: 0 })], '000'],
+                ['U-44: inactivo, todos sin activo', [0, 0], (c) => [VACIO, ...c.map((x) => guardado(x)), nuevo(anio)], '000'],
+                ['U-44: mixto, todos sin activo', [0, 1], (c) => [VACIO, ...c.map((x) => guardado(x)), nuevo(anio)], '011']
+            ]) {
+                const s = await sembrar(dos(anio, previos));
+                const r = await guardar(s.r, cargo(s.c));
+                assert.deepEqual([r.estado, r.cuerpo.replica, await activos(s.r)], [201, replica, esperado], nombre);
+            }
+        });
+
+        test('uno antiguo sigue sin copiarse después de añadirle un cargo, y reactivarlo aplica DC-102', async () => {
+            const a = anio - 2;
+            const copias = async (r) => {
+                await q('UPDATE recibos SET replicar = 0 WHERE id <> ?', [r]);
+                await q('CALL generar_recibos_anio(0, 1, ?)', [anio + '-12-15 12:00:00']);
+                return (await q('SELECT YEAR(fecha_inicial) AS anio FROM recibos WHERE recibo_origen_id = ?', [r])).map((x) => x.anio);
+            };
+            for (const reactivar of [false, true]) {
+                const s = await sembrar(dos(a, [0, 0]));
+                assert.equal((await guardar(s.r, [VACIO, nuevo(a)])).estado, 201);
+                if (reactivar) assert.equal((await guardar(s.r, [{ ...VACIO, activo: 1 }])).cuerpo.replica, false);
+                assert.deepEqual([await activos(s.r), (await leerRecibo(s.r)).replicar, await copias(s.r)], reactivar ? ['111', 0, []] : ['000', 1, []], 'reactivar: ' + reactivar);
+            }
+        });
+    });
 });
 
 // S-38: la gestión de usuarios y las preferencias de estilo usan `query`, que compone el SQL en el cliente. Estos casos

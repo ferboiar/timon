@@ -435,7 +435,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
             if (c.estado && !validEstados.includes(c.estado)) {
                 throw new ErrorDeNegocio(`El estado del cargo debe ser uno de los siguientes: ${validEstados.join(', ')}.`);
             }
-            // Convertir a 1 o 0. Si no llega, un cargo nuevo nace activo y uno guardado conserva el suyo (F-91)
+            // Convertir a 1 o 0. Si no llega, uno guardado conserva el suyo (F-91) y el de uno nuevo se decide al insertarlo
             if (c.activo !== undefined && c.activo !== null) c.activo = c.activo ? 1 : 0;
         }
     }
@@ -646,8 +646,8 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                                 throw error; // Re-lanzar para manejo en nivel superior
                             }
                         } else {
-                            // Insertar si no existe, incluyendo activo
-                            await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, fecha, estado, c.comentario || '', c.activo ?? 1, importeDelCargo(estado, null, c, importe), usuarioId]);
+                            // Insertar si no existe. Sin `activo` nace como el recibo antes de guardar: inactivo solo si lo estaba entero (DC-104)
+                            await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, fecha, estado, c.comentario || '', c.activo ?? (previo?.activo === 0 ? 0 : 1), importeDelCargo(estado, null, c, importe), usuarioId]);
                         }
                     }
                 }
