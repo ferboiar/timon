@@ -1,6 +1,8 @@
 // S-04c (DC-62/DC-39): la guarda de último administrador es transaccional.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { abrirBaseConservada } from '../../scripts/basePruebas.mjs';
 
@@ -81,4 +83,23 @@ test('un borrado en lote que dejaría cero administradores se revierte', async (
         filas.map((f) => f.id),
         [23, 30, 31]
     );
+});
+
+test('createTestUser crea el administrador y, si ya existe, restablece su contraseña; termina en los dos casos (F-103)', async () => {
+    const ejecutar = () =>
+        spawnSync(process.execPath, [fileURLToPath(new URL('../src/scripts/createTestUser.mjs', import.meta.url))], {
+            env: { ...process.env, ...basePruebas.entorno },
+            timeout: 8000
+        });
+    const leer = async () => (await db.query("SELECT password, rol FROM users WHERE username = 'admin'"))[0];
+
+    assert.equal(ejecutar().status, 0);
+    assert.equal((await leer())[0].rol, 'admin');
+
+    await db.query("UPDATE users SET password = 'x' WHERE username = 'admin'");
+    assert.equal(ejecutar().status, 0);
+
+    const filas = await leer();
+    assert.equal(filas.length, 1);
+    assert.match(filas[0].password, /^\$2/);
 });

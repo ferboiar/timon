@@ -72,8 +72,8 @@ async function createTestUser() {
         if (connection) {
             connection.release();
         }
+        process.exit(0); // También si ya existe: el pool abierto impediría terminar.
     }
-    process.exit(0);
 }
 
 // Ejecutar la función
