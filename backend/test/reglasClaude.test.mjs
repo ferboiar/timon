@@ -118,18 +118,18 @@ test('permissions de .claude/settings.json permite las 8 lecturas de Engram y ni
     }
 });
 
+const ejecutarHook = (entrada, crudo = false) =>
+    spawnSync(process.execPath, [RUTA_HOOK], {
+        input: crudo ? entrada : JSON.stringify({ tool_input: { command: entrada } }),
+        encoding: 'utf8'
+    });
+
 test('el hook .claude/hooks/guardas.mjs está registrado en settings.json y bloquea los comandos prohibidos', () => {
     const settings = JSON.parse(fs.readFileSync(RUTA_SETTINGS, 'utf8'));
 
     // Se invoca con node: no necesita el bit de ejecución, que git no registra con core.fileMode=false (S-15).
     assert.match(settings.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command ?? '', /^node\s.*\/\.claude\/hooks\/guardas\.mjs"?$/);
     assert.ok(fs.existsSync(RUTA_HOOK), 'falta .claude/hooks/guardas.mjs');
-
-    const ejecutarHook = (entrada, crudo = false) =>
-        spawnSync(process.execPath, [RUTA_HOOK], {
-            input: crudo ? entrada : JSON.stringify({ tool_input: { command: entrada } }),
-            encoding: 'utf8'
-        });
 
     assert.equal(ejecutarHook('git add -A').status, 2);
     assert.equal(ejecutarHook('git add .').status, 2);
@@ -138,3 +138,84 @@ test('el hook .claude/hooks/guardas.mjs está registrado en settings.json y bloq
     assert.equal(ejecutarHook('cat backend/src/db/.db_connection').status, 2);
     assert.equal(ejecutarHook('no-es-json', true).status, 2);
 });
+
+// Formas de saltarse los ganchos o de cambiar su carpeta, comprobadas con git 2.55 (O-57, DC-115).
+const SALTAN_LOS_GANCHOS = [
+    'git commit --no-verify -m a',
+    'git commit -n -m a',
+    'git commit -nm a',
+    'git commit -anm a',
+    'git commit -m a -n',
+    'git commit --no-veri -m a',
+    'git push --no-verify origin main',
+    'git push --no-veri origin main',
+    'git push -n --no-verify origin main',
+    'git -C /x commit -n -m a',
+    'git -C /x push --no-verify',
+    'git --no-pager commit -n -m a',
+    'git -c core.hooksPath=/dev/null commit -m a',
+    'npm test && git commit --no-verify -F f',
+    'git commit -m "a" \\\n  --no-verify',
+    '(git commit -n)',
+    'git config core.hooksPath /dev/null',
+    'git config core.hooksPath ""',
+    'git config --global core.hookspath otra',
+    'git config set core.hooksPath otra',
+    'git config --unset core.hooksPath',
+    'git config unset core.hooksPath'
+];
+
+const NO_SALTAN_LOS_GANCHOS = [
+    'git commit -m a',
+    'git commit -am n',
+    'git commit -mn',
+    'git commit -uno -m a',
+    'git commit -F /tmp/mensaje-n.txt',
+    'git push -n origin main',
+    'git push -u origin correccion/x',
+    'git commit --no-edit --amend',
+    'git commit -m "no usar --no-verify ni -n"',
+    "git commit -m 'prohibir git commit -n'",
+    "git commit -m \"$(cat <<'EOF'\nprohibir git commit --no-verify\nd'or -n\nEOF\n)\"",
+    "cat > pr.md <<'EOF'\nusa git commit --no-verify nunca\nEOF",
+    'git commit -m a && head -n 3 f',
+    'git commit -F f; git log -n 1',
+    'git commit -m a\ntail -n 2 f',
+    'gh pr create --body "git push --no-verify"',
+    'grep -rn "git commit --no-verify" doc',
+    'git log -n 3',
+    'git config core.hooksPath scripts/hooks',
+    'git config --get core.hooksPath',
+    'git config --get core.hooksPath 2>/dev/null',
+    'git config core.hooksPath; ls'
+];
+
+// Las mismas prohibiciones de antes, con opciones globales de git delante o forzando con «+».
+const PROHIBIDAS_CON_OTRA_FORMA = [
+    'git -C /x add -A',
+    'git -C /x add .',
+    'git -C /x reset --hard',
+    'git -C /x clean -fd',
+    'git -C /x push --force',
+    'git push origin +main',
+    'git push origin +HEAD:main'
+];
+
+const PERMITIDAS_CON_OTRA_FORMA = [
+    'git -C /x status',
+    'git -C /x add -- a.md',
+    'git -C /x push origin rama',
+    'git push origin rama\ndate +%s',
+    'git push origin rama && date +%s'
+];
+
+for (const [nombre, prohibidas, permitidas] of [
+    ['saltarse o desactivar los ganchos de git', SALTAN_LOS_GANCHOS, NO_SALTAN_LOS_GANCHOS],
+    ['las formas equivalentes de lo ya prohibido', PROHIBIDAS_CON_OTRA_FORMA, PERMITIDAS_CON_OTRA_FORMA]
+]) {
+    test(`el hook bloquea ${nombre} y no lo que se le parece (O-57)`, () => {
+        const fallos = [...prohibidas.filter((o) => ejecutarHook(o).status !== 2).map((o) => 'no bloquea: ' + o), ...permitidas.filter((o) => ejecutarHook(o).status !== 0).map((o) => 'bloquea de más: ' + o)];
+
+        assert.deepEqual(fallos, []);
+    });
+}
