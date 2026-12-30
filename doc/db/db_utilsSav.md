@@ -52,7 +52,7 @@ Este módulo contiene todas las funciones de acceso a la base de datos relaciona
 | Función | Descripción |
 |---------|-------------|
 | `getSavings()` | Obtiene todos los ahorros ordenados alfabéticamente por concepto |
-| `pushSaving(id, concepto, ...)` | Valida todos los campos con `validacionAhorros.mjs` antes de conectar y comprueba `periodicidad` contra el `ENUM` vivo (sin distinguir mayúsculas). Al crear exige el propietario y guarda el valor inicial de `ahorrado`; al actualizar, solo permite cambiar `ahorrado` si no hay movimientos. Guarda el concepto sin espacios sobrantes y en minúsculas (DC-31, F-44, F-66) y rechaza con `400` los textos mal formados en `concepto` o `descripcion` (O-44, DC-91) |
+| `pushSaving(id, concepto, ...)` | Valida todos los campos con `validacionAhorros.mjs` antes de conectar y comprueba `periodicidad` contra el `ENUM` vivo (sin distinguir mayúsculas). Al crear exige el propietario y guarda el valor inicial de `ahorrado`; al actualizar, solo permite cambiar `ahorrado` si no hay movimientos y conserva los campos omitidos (`undefined`), leídos con la fila bloqueada (F-99, DC-109). Guarda el concepto sin espacios sobrantes y en minúsculas (DC-31, F-44, F-66) y rechaza con `400` los textos mal formados en `concepto` o `descripcion` (O-44, DC-91) |
 | `deleteSavings(savings)` | Elimina uno o más ahorros por la lista de identificadores validados (`id IN (…)`) y rechaza con 400 la lista vacía o con identificadores que no sean enteros positivos (S-26); los movimientos caen por la clave foránea en cascada (0001) |
 | `getPeriodicidades()` | Obtiene las periodicidades definidas en el esquema |
 
@@ -146,7 +146,7 @@ Cada operación deja trazas en el log del backend con el formato «módulo - acc
 
 ## Trazabilidad y campos opcionales (F-50, F-52, F-53, DC-74)
 
-pushSaving normaliza a NULL descripcion, fecha_objetivo, periodicidad e importe_periodico cuando el cliente los omite. Las altas y ediciones guardan modificado_por; pushMovimiento y deleteMovimiento actualizan ahorros.modificado_por y ahorros.updated_at en la misma transacción que ahorrado. Desde la migración 0010, ahorros_movimientos.modificado_por guarda el autor del alta y de la edición del movimiento con pushMovimiento. No hay escritura de sistema sobre esa tabla: el único NULL es el de las filas anteriores a la migración o el que deja el borrado del usuario (ON DELETE SET NULL).
+En un alta, pushSaving guarda NULL en descripcion, fecha_objetivo, periodicidad e importe_periodico cuando el cliente los omite; al editar los conserva (F-99). Las altas y ediciones guardan modificado_por; pushMovimiento y deleteMovimiento actualizan ahorros.modificado_por y ahorros.updated_at en la misma transacción que ahorrado. Desde la migración 0010, ahorros_movimientos.modificado_por guarda el autor del alta y de la edición del movimiento con pushMovimiento. No hay escritura de sistema sobre esa tabla: el único NULL es el de las filas anteriores a la migración o el que deja el borrado del usuario (ON DELETE SET NULL).
 
 ## Referencias
 
