@@ -23,8 +23,10 @@ mecánicos son `npm run iter:previa|pruebas|cierre` (DC-69).
   o los logs; los ficheros de git-crypt se usan descifrados en local y se comprueban antes de subir.
   No ejecutes `git-crypt lock`.
 - Nunca `git add -A` ni `git add .`: el índice se prepara con la lista explícita de rutas.
-- Nunca `git reset --hard`, `git clean`, `push --force` ni reescritura de lo publicado sin petición
+- Nunca `git reset --hard`, `git clean`, `push --force` (ni `+rama`) ni reescritura de lo publicado sin petición
   expresa, riesgo explicado y alternativa más segura.
+- Nunca `--no-verify` (ni `git commit -n`) ni desactives los ganchos de git (`core.hooksPath`) sin
+  petición expresa: comprueban el cifrado y el lint.
 - Pruebas destructivas solo contra bases cuyo nombre termina en `_test`, comprobando el destino; nunca
   `conta_hogar`.
 

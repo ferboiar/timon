@@ -114,6 +114,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-112 | 10 copias y 10 restauraciones de la base cada 15 minutos por IP, contadas después de comprobar que es administrador. Quienes comparten IP comparten cupo. |
 | DC-113 | Copia y restauración: credenciales por descriptor, sin fichero duradero (modifica S-02); copia, 4 min 30 s; restauración, aviso a los 10 min y corte a los 30; `409` si hay una en curso, en memoria de un solo proceso; limpieza al parar y al arrancar, salvo las copias previas. |
 | DC-114 | El gancho de commit rechaza los fallos de ESLint y Prettier, además de los secretos en claro. Automático en el contenedor de desarrollo; un clon fuera de él hay que activarlo. CI, aplazado. |
+| DC-115 | Ningún agente se salta ni desactiva los ganchos de git sin petición expresa (regla 00). En Claude Code lo bloquea además la guarda. |
 
 
 
