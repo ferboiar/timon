@@ -446,6 +446,95 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         await dialogo.getByRole('button', { name: 'Cancelar' }).click();
         await expect(dialogo).toBeHidden();
     });
+
+    /** Siembra un ahorro, abre su diálogo de movimiento nuevo y lo rellena con 5 €. */
+    async function abrirMovimientoNuevo(page) {
+        estado.ahorro = await nombre('e2e_dc30_aho', LIMITES.ahorros);
+        registro.ahorro(estado.ahorro);
+        expect((await peticionApi(page, estado.api, { metodo: 'POST', ruta: '/api/ahorros', cuerpo: { concepto: estado.ahorro, ahorrado: 10 } })).status).toBe(201);
+        const { id } = (await listadoApi(page, estado.api, '/api/ahorros')).find((ahorro) => ahorro.concepto === estado.ahorro);
+        await recargarAhorros(page);
+        await fila(page, estado.ahorro).locator('button:has(.pi-plus)').click();
+
+        const dialogo = page.getByRole('dialog', { name: 'Detalle del movimiento' });
+
+        await dialogo.locator('#importe').fill('5');
+        await dialogo.locator('#fecha input').fill('15/06/2026');
+        await dialogo.locator('#fecha input').press('Tab');
+
+        const guardar = dialogo.getByRole('button', { name: 'Guardar' });
+
+        await expect(guardar).toBeEnabled();
+        return { id, dialogo, guardar };
+    }
+
+    /** Intercepta el guardado de movimientos: cuenta las peticiones y deja que `responder` decida cada una. */
+    async function contarMovimientos(page, responder) {
+        const peticiones = [];
+
+        await page.route(/\/api\/ahorros\/movimientos$/, async (route) => {
+            if (route.request().method() !== 'POST') return route.continue();
+            peticiones.push(route.request().postDataJSON());
+            return responder(route, peticiones.length);
+        });
+        return peticiones;
+    }
+
+    const lento = async (route) => {
+        await new Promise((resolver) => setTimeout(resolver, 600));
+        await route.continue();
+    };
+
+    async function quedaUnMovimiento(page, id) {
+        const movimientos = await listadoApi(page, estado.api, `/api/ahorros/${id}/movimientos`);
+
+        expect(movimientos.map((m) => Number(m.importe))).toEqual([5]);
+        expect(Number((await listadoApi(page, estado.api, '/api/ahorros')).find((ahorro) => ahorro.id === id).ahorrado)).toBe(15);
+    }
+
+    test('un doble clic en Guardar da de alta un solo movimiento (F-104)', async ({ paginaSesion: page }) => {
+        const { id, dialogo, guardar } = await abrirMovimientoNuevo(page);
+        const peticiones = await contarMovimientos(page, lento);
+
+        await guardar.dblclick();
+        await expect(guardar, 'mientras guarda no admite otro envío').toBeDisabled();
+        await expect(dialogo).toBeHidden();
+        expect(peticiones).toHaveLength(1);
+        await quedaUnMovimiento(page, id);
+    });
+
+    test('mantener pulsado Enter en Guardar da de alta un solo movimiento, y en el importe no envía nada (F-104)', async ({ paginaSesion: page }) => {
+        const { id, dialogo, guardar } = await abrirMovimientoNuevo(page);
+        const peticiones = await contarMovimientos(page, (route) => route.continue());
+
+        await dialogo.locator('#importe').press('Enter');
+        expect(peticiones).toHaveLength(0);
+
+        await guardar.focus();
+        // Cada «down» sin «up» repite la tecla. Al cerrarse, el foco vuelve a «+» y puede reabrir el diálogo, vacío
+        for (let i = 0; i < 40; i += 1) {
+            await page.keyboard.down('Enter');
+            await page.waitForTimeout(20);
+        }
+        await page.keyboard.up('Enter');
+        await expect(page.getByText('Movimiento guardado!').first()).toBeVisible();
+        expect(peticiones).toHaveLength(1);
+        await quedaUnMovimiento(page, id);
+    });
+
+    test('si el guardado del movimiento falla, Guardar se reactiva y el reintento lo da de alta (F-104)', async ({ paginaSesion: page }) => {
+        const { id, dialogo, guardar } = await abrirMovimientoNuevo(page);
+        const peticiones = await contarMovimientos(page, (route, numero) => (numero === 1 ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Fallo simulado.' }) }) : route.continue()));
+
+        await guardar.click();
+        await expect(page.getByText('Fallo simulado.')).toBeVisible();
+        await expect(dialogo).toBeVisible();
+        await expect(guardar).toBeEnabled();
+        await guardar.click();
+        await expect(dialogo).toBeHidden();
+        expect(peticiones).toHaveLength(2);
+        await quedaUnMovimiento(page, id);
+    });
 });
 
 test.describe('Anticipos: edición con descripcion NULL (F-79)', () => {

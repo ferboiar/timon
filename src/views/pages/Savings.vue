@@ -325,8 +325,12 @@ const editMovimiento = (mov) => {
     savingMovimientoDialog.value = true;
 };
 
+// También va en :disabled: con :disabled="false", :loading no bloquea el botón (F-104)
+const guardandoMovimiento = ref(false);
+
 const saveMovimiento = async () => {
     if (movimientoImporteInputRef.value && !movimientoImporteInputRef.value.confirmar()) return;
+    guardandoMovimiento.value = true;
     try {
         // DC-30: guardar sin haber tocado nada no envía nada: avisa y cierra el diálogo
         if (movimiento.value.id && movimientoOriginal.value && JSON.stringify(movimiento.value) === JSON.stringify(movimientoOriginal.value)) {
@@ -348,6 +352,8 @@ const saveMovimiento = async () => {
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Error', detail: `Error al guardar el movimiento: ${getApiErrorMessage(error)}`, life: 5000 });
         console.error('Error al guardar el movimiento:', error);
+    } finally {
+        guardandoMovimiento.value = false;
     }
 };
 
@@ -557,7 +563,7 @@ onMounted(async () => {
 
         <template #footer>
             <Button label="Cancelar" icon="pi pi-times" text @click="savingMovimientoDialog = false" />
-            <Button label="Guardar" icon="pi pi-check" @click="saveMovimiento" :disabled="!isMovimientoFormValid" />
+            <Button label="Guardar" icon="pi pi-check" @click="saveMovimiento" :disabled="!isMovimientoFormValid || guardandoMovimiento" :loading="guardandoMovimiento" />
         </template>
     </Dialog>
 

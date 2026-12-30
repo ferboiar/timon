@@ -24,7 +24,7 @@ Al montar se ejecutan `fetchSavings`, `fetchPeriodicidades` y `fetchAllMovimient
 | `confirmDeleteSelectedSavings` / `deleteSelectedSavings()` | Confirman y envían IDs en lote |
 | `updateSavings()` | Recarga solo la lista de ahorros, no todos sus movimientos |
 | `openNewMovimiento(id)` / `editMovimiento(mov)` | Preparan el movimiento nuevo o copiado |
-| `saveMovimiento()` | Si se edita un movimiento y no se ha cambiado nada, avisa «No se ha cambiado nada.» y cierra sin enviar nada (DC-30). Si no, normaliza la fecha, guarda el movimiento y lanza recargas de ahorros y movimientos |
+| `saveMovimiento()` | Si se edita un movimiento y no se ha cambiado nada, avisa «No se ha cambiado nada.» y cierra sin enviar nada (DC-30). Si no, normaliza la fecha, guarda el movimiento y lanza recargas de ahorros y movimientos. Mientras guarda, `guardandoMovimiento` desactiva el botón «Guardar», así que un doble clic o mantener pulsado Enter no lo duplican; se reactiva también tras un error (F-104) |
 | `deleteMovimiento(mov)` | Borra sin diálogo de confirmación y lanza recargas |
 
 ## Aportaciones periódicas o sin patrón
