@@ -30,6 +30,7 @@ process.stdin.on('end', () => {
         [new RegExp(git + 'reset\\s+--hard(\\s|$)'), 'git reset --hard solo con petición expresa del usuario.'],
         [new RegExp(git + 'clean(\\s|$)'), 'git clean solo con petición expresa del usuario.'],
         [new RegExp(git + 'push\\b[^;&|]*(--force\\b|--force-with-lease\\b|\\s-f(\\s|$))'), 'push --force solo con petición expresa del usuario.'],
+        [/PERMITIR_FORZADO/, 'PERMITIR_FORZADO es solo del propietario (DC-116).'],
         [new RegExp(inicio + 'git-crypt\\s+lock(\\s|$)'), 'No ejecutes git-crypt lock.'],
         [new RegExp('(?=.*\\.db_connection)(?=.*' + inicio + '(' + lectores + ')\\s)'), 'No se abren las credenciales de .db_connection.']
     ];

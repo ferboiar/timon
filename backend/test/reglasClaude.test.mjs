@@ -198,7 +198,10 @@ const PROHIBIDAS_CON_OTRA_FORMA = [
     'git -C /x clean -fd',
     'git -C /x push --force',
     'git push origin +main',
-    'git push origin +HEAD:main'
+    'git push origin +HEAD:main',
+    'PERMITIR_FORZADO=1 git push origin rama',
+    'export PERMITIR_FORZADO=1',
+    "bash -c 'PERMITIR_FORZADO=1 git push'"
 ];
 
 const PERMITIDAS_CON_OTRA_FORMA = [
