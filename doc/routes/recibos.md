@@ -128,6 +128,12 @@ Todas las fechas de un recibo deben caer en su año natural (el de su `fecha_ini
 
 Excepción: con `permitirFueraDeAnio: true` en el cuerpo, la ruta omite la comprobación solo si el usuario del token es administrador (`rol` = `admin`). La pantalla lo envía cuando está activo el interruptor de sesión «Permitir declarar fechas fuera del año en curso» (Ajustes › Administrar recibos).
 
+#### Un cargo por recibo y día (F-98, DC-117)
+
+Un recibo no puede tener dos cargos en la misma fecha, sea cual sea su estado y aunque alguno esté inactivo. Si el guardado los dejaría así, responde `400` «El recibo ya tiene un cargo el DD/MM/AAAA.» y no escribe nada. Se aplica al alta, a añadir o mover un cargo y al modo automático, que se rechaza entero si una fecha nueva cae en un cargo pagado o rechazado, porque esos no se mueven.
+
+Solo cuenta cómo queda el conjunto: en una misma petición se pueden intercambiar fechas, correrlas o reutilizar la que deja libre otro cargo. Un cargo `rechazado` se resuelve en él mismo, cambiando su estado, no añadiendo otro ese día.
+
 #### Cargos pagados al editar (DC-21, DC-100, F-91)
 
 Un cargo guardado como `cargado` solo se puede cambiar durante el mes en que vence, en la zona horaria de los ajustes. Fuera de ese mes, antes o después, la ruta responde **409** en el campo `error`, sin escribir nada de la petición:

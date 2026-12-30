@@ -616,6 +616,53 @@ describe('Migración 0006: trazabilidad y unicidad (F-50, F-22, DC-50)', () => {
     });
 });
 
+describe('Migración 0013: un cargo por recibo y día (F-98, DC-117)', () => {
+    let sqlMigracion;
+    let recibo;
+    const indice = async () => (await db.query("SELECT NON_UNIQUE, COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'fechas_cargo' AND INDEX_NAME = 'uq_fechas_cargo_recibo_fecha' ORDER BY SEQ_IN_INDEX", [dbName]))[0].map((f) => [Number(f.NON_UNIQUE), f.COLUMN_NAME]);
+    const PUESTO = [[0, 'recibo_id'], [0, 'fecha']];
+    const cargos = async () => JSON.stringify((await db.query('SELECT * FROM fechas_cargo ORDER BY id'))[0]);
+    const insertar = (fecha, estado, activo = 1) => db.query("INSERT INTO fechas_cargo (recibo_id, fecha, estado, activo, comentario) VALUES (?, ?, ?, ?, '')", [recibo, fecha, estado, activo]);
+
+    before(async () => {
+        sqlMigracion = await readFile(new URL('../src/db/migrations/0013_un_cargo_por_dia.sql', import.meta.url), 'utf8');
+        recibo = (await db.query("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES ('zz-m13', 'mensual', 10, (SELECT MIN(id) FROM categorias), (SELECT MIN(id) FROM cuentas), 2, '2027-02-05')"))[0].insertId;
+    });
+
+    after(async () => {
+        await db.query('DELETE FROM fechas_cargo WHERE recibo_id = ?', [recibo]);
+        await db.query('DELETE FROM recibos WHERE id = ?', [recibo]);
+        await ejecutarMigracion(db, sqlMigracion);
+    });
+
+    test('desde el esquema anterior añade el índice sin cambiar ningún cargo, y repetirla no cambia nada', async () => {
+        await insertar('2027-02-05', 'pendiente');
+        await insertar('2027-03-05', 'cargado');
+        await db.query('ALTER TABLE fechas_cargo DROP INDEX uq_fechas_cargo_recibo_fecha');
+        assert.deepEqual(await indice(), []);
+        const antes = await cargos();
+        for (let i = 0; i < 2; i += 1) {
+            await ejecutarMigracion(db, sqlMigracion);
+            assert.deepEqual(await indice(), PUESTO);
+            assert.equal(await cargos(), antes);
+        }
+    });
+
+    test('rechaza un segundo cargo el mismo día en cualquier estado, activo o no', async () => {
+        for (const [estado, activo] of [['pendiente', 1], ['cargado', 1], ['rechazado', 1], ['pendiente', 0]]) {
+            await assert.rejects(() => insertar('2027-03-05', estado, activo), { code: 'ER_DUP_ENTRY' });
+        }
+    });
+
+    test('con cargos repetidos se detiene antes de tocar el esquema y no borra ninguno', async () => {
+        await db.query('ALTER TABLE fechas_cargo DROP INDEX uq_fechas_cargo_recibo_fecha');
+        await insertar('2027-03-05', 'pendiente');
+        const antes = await cargos();
+        await assert.rejects(() => ejecutarMigracion(db, sqlMigracion), /0013: hay recibos con dos cargos en la misma fecha/);
+        assert.deepEqual([await indice(), await cargos()], [[], antes]);
+    });
+});
+
 describe('F-50: trazabilidad de autor en recibos, ahorros y anticipos', () => {
     const crearUsuario = async (nombre) => {
         const [resultado] = await db.execute('INSERT INTO users (username, email, password, rol) VALUES (?, ?, ?, ?)', [nombre, nombre + '@example.test', 'x', 'user']);
