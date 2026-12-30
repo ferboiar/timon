@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /**
- * Comprueba que los ficheros sensibles van cifrados con git-crypt (DC-45).
+ * Comprueba que los ficheros sensibles van cifrados con git-crypt (DC-45, DC-116).
  * ======================================================================
  *
  * Modos:
  * - `--indice`: revisa los blobs preparados (lo que va a entrar en el commit).
- * - `--rango <rev>`: revisa los blobs de los commits del rango (por defecto
- *   `@{u}..HEAD`), que es lo que publica un push.
+ * - `--envio <remoto>`: lee las referencias que git da al gancho `pre-push` y revisa los
+ *   commits que el remoto no tiene. Rechaza los envíos forzados salvo con `PERMITIR_FORZADO=1`.
  * - `--rutas`: comprueba que las rutas de `.gitattributes` aparecen en
  *   `git-crypt status -e` (requiere el repositorio desbloqueado).
  *
  * Sin argumentos hace `--indice` y `--rutas`.
  * Código de salida 0 si todo está cifrado y 1 si algo va en claro o no se puede verificar.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -25,7 +25,18 @@ export const CABECERA_GITCRYPT = Buffer.from('\u0000GITCRYPT\u0000', 'binary');
 export const RAIZ_REPO = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 /** Patrones de nombres que se consideran sensibles aunque falten en `.gitattributes`. */
-const PATRONES_SENSIBLES = [/\.env(\.[^/]+)?$/, /\.db_connection/, /\.key$/, /\.pem$/, /(^|\/)id_rsa$/];
+const PATRONES_SENSIBLES = [/\.env(\.[^/]+)?$/i, /\.db_connection/i, /\.(key|pem|p12|pfx|jks|keystore|dump|bak|sqlite3?|bson)$/i, /(^|\/)(id_(rsa|dsa|ecdsa|ed25519)|\.(pgpass|netrc|npmrc|my\.cnf))$/i];
+
+/** Palabras que delatan un secreto o un volcado, salvo en código y documentación. */
+const PALABRAS_SENSIBLES = /(^|[._-])(passw(or)?ds?|contrase[ñn]as?|secrets?|credentials?|credencial(es)?|dumps?|volcados?|backups?|(db|bd)_estructura)([._-]|$)/iu;
+const CODIGO_O_DOCUMENTACION = /\.(mjs|cjs|js|ts|vue|md|scss|css|svg|sh)$/i;
+
+/** Clave privada con sus datos, también escapada en un JSON. Una mención sin datos no cuenta. */
+const CLAVE_PRIVADA = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?:\s|\\n|\\r)*(?:[A-Za-z-]+: [^\r\n\\]*(?:[\r\n]|\\n|\\r)+)*[A-Za-z0-9+/=]{40}/;
+
+/** Contraseña literal de MariaDB; una variable o un marcador no cuentan. */
+const CLAVE_MARIADB = /IDENTIFIED\s+BY\s+(?:PASSWORD\s+)?(['"`])(?![$<%{?])[^'"`\n]+\1/i;
+const CON_EJEMPLOS = /\.md$|(^|\/)(test|tests|e2e)\/|^backend\/src\/db\/migrations\//i;
 
 /**
  * Rutas que encajan en los patrones pero no son secretas y están versionadas a propósito.
@@ -38,8 +49,15 @@ const RUTAS_NO_SECRETAS = new Set(['.env']);
 export function esSensible(ruta) {
     if (RUTAS_NO_SECRETAS.has(ruta) || ruta.endsWith('.env.example')) return false;
 
-    const base = path.basename(ruta);
-    return PATRONES_SENSIBLES.some((patron) => patron.test(base) || patron.test(ruta));
+    const base = path.basename(ruta).normalize('NFC');
+    return PATRONES_SENSIBLES.some((patron) => patron.test(base) || patron.test(ruta)) || (PALABRAS_SENSIBLES.test(base) && !CODIGO_O_DOCUMENTACION.test(base));
+}
+
+/** Tipo de secreto que hay dentro del contenido, o `null`. Nunca devuelve el valor. */
+export function contenidoSecreto(ruta, texto) {
+    if (CLAVE_PRIVADA.test(texto)) return 'clave privada';
+    if (!CON_EJEMPLOS.test(ruta) && CLAVE_MARIADB.test(texto)) return 'contraseña de MariaDB';
+    return null;
 }
 
 /** ¿El contenido empieza por la cabecera de git-crypt? */
@@ -77,24 +95,56 @@ function blobsDelIndice() {
         .map(([meta, ruta]) => ({ ruta, sha: meta.split(/\s+/)[1] }));
 }
 
-/** Blobs de todos los commits del rango indicado. */
-function blobsDelRango(rango) {
-    const commits = git(['rev-list', rango]).split('\n').filter(Boolean);
-    const blobs = [];
+/** Blobs nuevos o cambiados que lista `git diff` o `git log` con `--raw -z`. */
+function blobsDeRaw(salida) {
+    const partes = salida.split('\0');
+    const blobs = new Map();
+    let commit = '';
 
-    for (const commit of commits) {
-        for (const linea of git(['ls-tree', '-r', commit]).split('\n').filter(Boolean)) {
-            const [meta, ruta] = linea.split('\t');
+    for (let i = 0; i < partes.length; i++) {
+        const parte = partes[i].trim();
 
-            if (!ruta) continue;
+        if (/^[0-9a-f]{40,64}$/.test(parte)) commit = parte.slice(0, 8);
+        if (!parte.startsWith(':')) continue;
 
-            const [modo, tipo, sha] = meta.split(/\s+/);
+        const [, modo, , sha] = parte.split(' ');
+        const ruta = partes[++i];
 
-            if (tipo === 'blob') blobs.push({ ruta, sha, commit: commit.slice(0, 8), modo });
-        }
+        if (modo !== '000000' && modo !== '160000' && !blobs.has(sha + ruta)) blobs.set(sha + ruta, { ruta, sha, commit });
     }
 
-    return blobs;
+    return [...blobs.values()];
+}
+
+/** Rutas y tipo de los blobs que llevan un secreto dentro. */
+function secretosDentro(blobs) {
+    return blobs.map((blob) => ({ ...blob, tipo: contenidoSecreto(blob.ruta, gitBuffer(['cat-file', 'blob', blob.sha]).toString('latin1')) })).filter(({ tipo }) => tipo);
+}
+
+/** Problemas de un envío: `entrada` son las líneas que git escribe en la entrada estándar de `pre-push`. */
+function problemasDelEnvio(remoto, entrada) {
+    const problemas = [];
+
+    for (const linea of entrada.split('\n').filter(Boolean)) {
+        const partes = linea.match(/^.+ ([0-9a-f]{40,64}) (\S+) ([0-9a-f]{40,64})$/);
+
+        if (!partes) throw new Error('git ha enviado una referencia que no se entiende');
+
+        const [, local, referencia, enRemoto] = partes;
+
+        if (/^0+$/.test(local)) continue; // Borrar una referencia no publica nada
+
+        if (!/^0+$/.test(enRemoto) && process.env.PERMITIR_FORZADO !== '1' && spawnSync('git', ['merge-base', '--is-ancestor', enRemoto, local], { cwd: RAIZ_REPO }).status !== 0) {
+            problemas.push(`Es un envío forzado: ${referencia} perdería commits del remoto`);
+        }
+
+        const blobs = blobsDeRaw(git(['log', local, '--not', `--remotes=${remoto}`, '-m', '--root', '--raw', '--no-abbrev', '--no-renames', '-z', '--format=%H%x00']));
+
+        for (const { ruta, commit } of blobsEnClaro(blobs)) problemas.push(`En claro: ${ruta} (commit ${commit})`);
+        for (const { ruta, commit, tipo } of secretosDentro(blobs)) problemas.push(`Contiene una ${tipo}: ${ruta} (commit ${commit})`);
+    }
+
+    return problemas;
 }
 
 /** Revisa una lista de blobs y devuelve los sensibles que están en claro. */
@@ -145,22 +195,20 @@ function main(argumentos) {
         for (const { ruta } of blobsEnClaro(blobsDelIndice())) {
             problemas.push(`En el índice y en claro: ${ruta}`);
         }
-    }
 
-    if (modo === '--rango') {
-        const rango = argumentos[1] || '@{u}..HEAD';
-
-        for (const { ruta, commit } of blobsEnClaro(blobsDelRango(rango))) {
-            problemas.push(`En el rango ${rango} y en claro: ${ruta} (commit ${commit})`);
+        for (const { ruta, tipo } of secretosDentro(blobsDeRaw(git(['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z'])))) {
+            problemas.push(`Contiene una ${tipo}: ${ruta}`);
         }
     }
+
+    if (modo === '--envio') problemas.push(...problemasDelEnvio(argumentos[1], fs.readFileSync(0, 'utf8')));
 
     if (modo === '--rutas' || modo === '--todo') problemas.push(...comprobarRutas());
 
     if (problemas.length > 0) {
-        console.error('Cifrado: hay ficheros sensibles sin cifrar (DC-45):');
+        console.error('Cifrado: no se puede publicar esto (DC-45, DC-116):');
         for (const problema of problemas) console.error(`  - ${problema}`);
-        console.error('No se publica: descifra en local con la clave, deja que git-crypt cifre al preparar y repite.');
+        console.error('Si es un secreto, sácalo del commit o decláralo en .gitattributes para que git-crypt lo cifre, y repite.');
         return 1;
     }
 

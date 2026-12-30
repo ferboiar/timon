@@ -155,7 +155,8 @@ solo contiene nombres de variables y no se cifra.
 
 Antes de publicar: el filtro `clean` cifra al preparar el commit y
 `scripts/comprobar-cifrado.mjs` (invocado por los hooks `pre-commit` y `pre-push`) rechaza
-cualquier secreto que pretenda viajar en claro.
+cualquier secreto que pretenda viajar en claro: por el nombre del fichero o por llevar dentro una clave
+privada o una contraseña de MariaDB (DC-116). `pre-push` revisa las referencias que se envían.
 
 ## Límites
 
