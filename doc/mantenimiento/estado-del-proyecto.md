@@ -116,6 +116,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-114 | El gancho de commit rechaza los fallos de ESLint y Prettier, además de los secretos en claro. Automático en el contenedor de desarrollo; un clon fuera de él hay que activarlo. CI, aplazado. |
 | DC-115 | Ningún agente se salta ni desactiva los ganchos de git sin petición expresa (regla 00). En Claude Code lo bloquea además la guarda. |
 | DC-116 | El gancho de envío revisa lo que se publica y rechaza los envíos forzados, salvo `PERMITIR_FORZADO=1`, reservado al propietario. Los dos ganchos reconocen más nombres y detectan claves privadas y contraseñas de MariaDB dentro de los ficheros. |
+| DC-117 | Un recibo no puede tener dos cargos el mismo día, en ningún estado: índice único (migración 0013) y `400` al guardar. |
 
 
 

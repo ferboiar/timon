@@ -38,7 +38,7 @@ Este módulo contiene todas las funciones de acceso a la base de datos relaciona
 |-------|------|-------------|
 | `id` | INT | Clave primaria |
 | `recibo_id` | INT | Referencia al recibo asociado |
-| `fecha` | DATE | Fecha del cargo |
+| `fecha` | DATE | Fecha del cargo. Única dentro de cada recibo: índice `uq_fechas_cargo_recibo_fecha`, migración 0013 (F-98, DC-117). `pushRecibo` cambia las fechas en dos pasos (`cambiarFechasDeCargos`): primero las vacía y después pone las definitivas |
 | `importe` | DECIMAL | Importe real del cargo: vacío mientras el cargo sigue el importe del recibo; fijado al pagarlo y, en un cargo pendiente, cuando se personaliza (DC-15); lo escribe `pushRecibo` |
 | `estado` | ENUM | Estado del cargo: `pendiente`, `cargado` o `rechazado` (DC-01) |
 | `comentario` | TEXT | Comentario opcional del cargo; no se rellena automáticamente (F-15) |
