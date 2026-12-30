@@ -46,8 +46,22 @@ Esta ruta permite crear un nuevo ahorro o actualizar uno existente si se proporc
 | `fecha_objetivo` | String | Fecha real de calendario para completar el objetivo de ahorro (`YYYY-MM-DD`, F-66) | No |
 | `periodicidad` | String | Frecuencia de ahorro perteneciente al `ENUM` vigente (`GET /api/ahorros/periodicidades`, sin distinguir mayúsculas; F-37 pendiente de ampliar) | No |
 | `importe_periodico` | Number | Cantidad sugerida a ahorrar por periodo (`DECIMAL(10,2)` no negativo, `>= 0`: `[0, 99999999.99]`; F-66, U-30) | No |
-| `activo` | Number | Estado del ahorro (`0` o `1`, también como texto `'0'`/`'1'`; por defecto `1` si se omite, F-52, F-66) | No |
+| `activo` | Number | Estado del ahorro (`0` o `1`, también como texto `'0'`/`'1'`; en un alta, `1` si se omite, F-52, F-66) | No |
 | `es_privado` | Number | `0` compartido, `1` privado (DC-75). Omitido conserva el valor guardado (`COALESCE`). Un valor distinto del actual solo lo escribe el propietario del ahorro o un administrador; si no, 403 con `codigo: PRIVACIDAD_NO_PERMITIDA`. Los movimientos heredan la visibilidad del ahorro | No |
+
+#### Campos omitidos y `null` al editar (F-99, DC-109)
+
+Al editar, omitir un campo opcional lo conserva. En un alta, lo omitido toma su valor por defecto: `ahorrado` 0, `activo` 1 y el resto vacío.
+
+| Campo | Omitido | `null` |
+|---|---|---|
+| `descripcion` | Se conserva | Se conserva; para borrarla, `''` |
+| `fecha_objetivo`, `periodicidad`, `importe_periodico` | Se conserva | Se borra |
+| `activo` | Se conserva | `400` |
+| `ahorrado`, sin movimientos | Se conserva | Se borra: queda sin valor y cuenta como 0 |
+| `ahorrado`, con movimientos | Se conserva | Cuenta como 0: `409` si el saldo no es 0; si ya es 0, se conserva |
+
+El `409` es la regla de DC-10: con movimientos, el saldo solo cambia añadiendo otro, y borrarlo también sería cambiarlo.
 
 #### Propietario y valor de `ahorrado`
 
@@ -102,7 +116,7 @@ Las altas y ediciones de `POST /api/ahorros` y `POST /api/ahorros/movimientos` v
 
 **Espacios en los importes** (F-84, [#361](https://github.com/ferboiar/timon/issues/361)): Los importes en texto solo admiten por fuera espacio, tabulador, salto de línea y retorno de carro. Los que no son ASCII, como el espacio duro, pasan de `500` a `400`; el tabulador vertical y el salto de página, de `201` a `400`. El mensaje es el de importe no válido de cada campo.
 
-El borrado de ahorros valida la lista `savings` antes de la base y responde 400 si falta, no es un array, está vacía o contiene un ID inválido. Los movimientos validan sus IDs y el ahorro padre. `pushSaving` normaliza a NULL `descripcion`, `fecha_objetivo`, `periodicidad` e `importe_periodico` cuando el cliente los omite, para que `mysql2` no reciba `undefined`.
+El borrado de ahorros valida la lista `savings` antes de la base y responde 400 si falta, no es un array, está vacía o contiene un ID inválido. Los movimientos validan sus IDs y el ahorro padre. En un alta, `pushSaving` guarda NULL en `descripcion`, `fecha_objetivo`, `periodicidad` e `importe_periodico` si se omiten; al editar los conserva (F-99).
 
 **Contrato de `importe_periodico >= 0` (U-30).** El campo «Ahorro sugerido» (`importe_periodico`) es descriptivo y no admite valores negativos; `ahorrado` y los movimientos siguen admitiendo negativos. Regla en `validacionAhorros.mjs`: se rechaza con `400` «El ahorro sugerido no puede ser negativo.» todo número o cadena decimal `< 0` (incluidos valores como `-0.001` aunque MariaDB lo redondease a `0.00`). Contrato en nueve puntos: **(a)** negativo aislado en `[-99999999.99, 0)`: en alta y edición pasa de `201` a `400`, sin escribir filas ni modificar el registro; **(b)** negativo con otro defecto de validación (el orden de `validarAhorro` no se reordena): con defecto anterior (`es_privado`, `id` no entero, `concepto`, `descripcion`, `ahorrado`, `fecha_objetivo`, forma de `periodicidad`) conserva `400` con el mensaje de ese campo, con defecto posterior (`activo` inválido o `periodicidad` fuera del `ENUM` en `pushSaving`) sigue `400` pero cambia al mensaje «El ahorro sugerido no puede ser negativo.» (sin abrir conexión en el caso del `ENUM`), y si desborda `DECIMAL(10,2)` (`-100000000`) conserva `400` «El ahorro sugerido supera el límite permitido.» (el rango precede al signo); **(c)** negativo con conflicto de estado (`ahorrado` cambiado con movimientos): `409` → `400`; **(d)** negativo con `id` inexistente o ajeno: `404`/`403` → `400` (sin fuga de información), conservando el `403` previo de `autorizar` (`reader`); **(e)** ceros (`0`, `-0`, `'-0'`, `'-0.00'`): sin cambios (`201`, `0.00`); **(f)** `null` y omitido: sin cambios (`201`, `NULL`), y `''` conserva `400` «El ahorro sugerido no es válido.»; **(g)** positivos y límites (`5.5`, `99999999.99`, `100000000`, `'abc'`): sin cambios; **(h)** `ahorrado` y movimientos (`POST /api/ahorros/movimientos`): siguen aceptando negativos; **(i)** llamada directa a `pushSaving` con `importe_periodico < 0`: pasa de persistir a lanzar `ErrorDeNegocio` `400` antes de abrir conexión.
 
