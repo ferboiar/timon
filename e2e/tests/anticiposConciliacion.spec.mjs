@@ -278,6 +278,36 @@ test.describe('Anticipos: resumen del plan al editar o cancelar un pago (F-82, U
         await comprobarRechazo(page, 'mayo de 2027', '150', 'El importe supera lo que queda por pagar. El máximo es 100,00 €.');
     });
 
+    test('400: lo pagado no puede superar el importe del anticipo, al bajarlo ni al marcar un pago como pagado (F-101)', async ({ paginaSesion: page }) => {
+        await guardarAnticipo(page);
+        await expandir(page);
+        let dialogo = await abrirPago(page, 'enero de 2027');
+        await elegirEstado(page, dialogo, 'Pagado');
+        await guardarBien(page, dialogo);
+
+        dialogo = await abrirFila(filaAnticipo(page), { page, titulo: 'Detalle del anticipo' });
+        await dialogo.locator('#importe_original').fill('50');
+        await dialogo.locator('#importe_original').blur();
+        const rechazo = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/anticipos$/.test(r.url()));
+        await dialogo.getByRole('button', { name: 'Guardar' }).click();
+        expect((await rechazo).status()).toBe(400);
+        await expect(aviso(page, 'Los pagos ya pagados sumarían 100,00 €, más que el importe del anticipo (50,00 €). Sube antes el importe del anticipo o revisa los pagos.')).toBeVisible();
+        await expect(dialogo).toBeVisible();
+        await expect(dialogo.locator('#importe_original')).toHaveValue(/^50/);
+        expect(Number((await listadoApi(page, estado.api, '/api/anticipos')).find((a) => a.id === estado.anticipoId).importe_original)).toBe(500);
+
+        // Con el importe en 150 € y 100 € ya pagados, otro pago de 100 € no cabe
+        await guardarAnticipo(page, { id: estado.anticipoId, importe_original: 150 });
+        const antes = await pagosGuardados(page);
+        await expandir(page);
+        dialogo = await abrirPago(page, 'febrero de 2027');
+        await elegirEstado(page, dialogo, 'Pagado');
+        expect((await guardar(page, dialogo)).status).toBe(400);
+        await expect(aviso(page, 'Los pagos ya pagados sumarían 200,00 €, más que el importe del anticipo (150,00 €).')).toBeVisible();
+        await expect(dialogo).toBeVisible();
+        expect(await pagosGuardados(page)).toEqual(antes);
+    });
+
     test('400: el plan pasaría de 1200 pagos', async ({ paginaSesion: page }) => {
         await guardarAnticipo(page, { importe_original: 20, pago_sugerido: 0 });
         await crearPago(page, '2027-01-15', 20);

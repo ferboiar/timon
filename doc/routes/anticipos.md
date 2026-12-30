@@ -71,7 +71,7 @@ Mensajes: «El concepto del anticipo es obligatorio.», «… debe ser texto.»,
 
 Los tres `POST` que escriben validan todos los campos con `validacionAnticipos.mjs` después de `autorizar` y antes de consultar el registro (DC-91). Un dato inválido responde 400, no abre transacción y no escribe nada. La ruta deja la traza del rechazo.
 
-| Campo | Regla | Ausencia (`null` u omitido) |
+| Campo | Regla | Ausencia (`null` u omitido en un alta) |
 |---|---|---|
 | `importe_original` | Número `>= 0` | 400 |
 | `pago_sugerido` | Número `>= 0`, también con periodicidad | Se guarda `NULL` |
@@ -84,10 +84,12 @@ Los tres `POST` que escriben validan todos los campos con `validacionAnticipos.m
 | `periodicidad` | Valores del `ENUM`, leídos de la base | Se guarda `NULL` |
 | `cuenta_origen_id` y `cuenta_destino_id` | Entero positivo de una cuenta que existe | 400 |
 
+- **Omitir al editar (F-99, DC-109, DC-110):** conserva lo guardado en `pago_sugerido`, `periodicidad`, `fecha_fin_prevista`, `descripcion` y `estado` del anticipo, y en `estado` y `descripcion` del pago. `null` borra el sugerido, la periodicidad y la fecha fin, conserva la descripción y no vale como estado (400). El plan se completa con los valores que queden, también si se omiten.
+- **Ids (F-100):** `id`, y `anticipo_id` al crear un pago, deben ser enteros positivos sin ceros a la izquierda, decimales ni texto. Si no, 400 antes que los demás campos. `id` vacío, `null` o `0` es un alta.
 - **Importes:** número o cadena decimal estándar, hasta `99 999 999,99` y con dos decimales como máximo: `12.345` y `0.001` se rechazan; `12.340` se acepta. No se admiten exponentes ni booleanos. Por fuera solo se admiten espacio, tabulador, salto de línea y retorno de carro (regla común desde F-84). Se guarda el número validado, no el texto recibido.
 - **Mayúsculas:** `estado`, `tipo` y `periodicidad` no las distinguen y se guardan en minúsculas. La sustitución es la excepción: exige `tipo` en minúsculas, como antes de `F-76`.
 - **Orden:** `401` y `403` de rol, validación de campos, `404`, `403` de propiedad y `PADRE_INCORRECTO`. La lista de periodicidades y la existencia de la cuenta se comprueban después, porque necesitan la base.
-- **Fuera de esta validación:** que un pago supere lo que queda por pagar depende del estado del plan. Al editar se rechaza dentro de la transacción (F-82, DC-98, más abajo); en el alta y en la sustitución se acepta.
+- **Fuera de esta validación:** que un pago supere lo que queda por pagar depende del estado del plan. Al editar se rechaza dentro de la transacción (F-82, DC-98, más abajo); en el alta y en la sustitución se acepta, salvo que lo **pagado** supere el principal (F-101, más abajo).
 
 Cambios de contrato, medidos antes y después sobre `conta_hogar_http_test` (2026-12-25, 411 casos):
 
@@ -96,6 +98,11 @@ Cambios de contrato, medidos antes y después sobre `conta_hogar_http_test` (202
 - `404`, `403` de propiedad y `PADRE_INCORRECTO` → `400` del campo, cuando además hay un dato inválido.
 - Un pago pagado ya no se puede cancelar enviando `CANCELADO` en mayúsculas (antes `201`, contra DC-38), `COMPLETADO` se guarda como `activo` y `EXTRAORDINARIO` completa el plan igual que en minúsculas.
 - Algunos `400` cambian de mensaje: importe por debajo de `-99 999 999,99` (sale el del límite) y cuenta `0` o negativa (sale el del entero positivo; en la sustitución, `0` sigue siendo «obligatoria»).
+
+### Lo pagado y la fecha fin tras cada operación (F-101, F-102, DC-110)
+
+- **Lo pagado no puede superar el principal.** Una operación que lo provoque, o que aumente un exceso anterior, responde 400 con código `EXCESO_PAGADO` y no cambia nada: «Los pagos ya pagados sumarían X €, más que el importe del anticipo (Y €). Sube antes el importe del anticipo o revisa los pagos.» Vale para el alta de un pago pagado, pasar un pago a pagado y bajar el principal. Un exceso que ya existía se puede reducir. Los pagos pendientes y cancelados no cuentan.
+- **La fecha fin** pasa a ser la del último pago no cancelado al crear, editar, borrar o sustituir un pago y al recalcular el plan. Si no queda ninguno, se conserva. Al editar solo el anticipo se respeta la que se envíe, salvo que se creen pagos.
 
 ### Editar un pago y conciliar el plan (F-82, DC-98)
 
@@ -212,6 +219,7 @@ Las rutas y la capa de datos dejan su actividad en el log del backend (DC-09):
 - `routes/anticipos.mjs:194` — `anticipos - plan de pagos recalculado: anticipo <id>`.
 - `db_utilsAdv.mjs:133` — `pushAdvance - Concepto normalizado a minúsculas: "<original>" -> "<normalizado>"`.
 - `db_utilsAdv.mjs:154,183` — `pushAdvance - Plan de pagos no recalculado|no generado para el anticipo …: requiere periodicidad y un pago sugerido mayor que 0`.
+- `db_utilsAdv.mjs` (`actualizarFechaFin`) — `anticipos - fecha fin: anticipo <id>, <anterior|sin fecha> -> <nueva>`, solo si cambia (F-102). Sirve para recuperar una fecha escrita a mano.
 - `db_utilsAdv.mjs:273` — `recalculatePaymentPlan - Plan de pagos recalculado exitosamente para el anticipo con ID: <id>`.
 - `db_utilsAdv.mjs:414` — `pushPago - Rechazado: el pago <id> pertenece al anticipo <id>, no al <id>`.
 - `db_utilsAdv.mjs:450` — `pushPago - Pago <id> del anticipo <id>: estado A -> B, importe A -> B, fecha A -> B, autor …`.

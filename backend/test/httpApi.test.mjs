@@ -3901,7 +3901,7 @@ describe('F-82: el plan se concilia al editar o cancelar un pago', () => {
         assert.equal((await leer(nuevas.id)).length, 1201, 'planificar cuenta solo las 1200 nuevas');
     });
 
-    test('lo que no dispara la conciliación no toca otros pagos ni la fecha fin, aunque el plan no cuadre (D1)', async () => {
+    test('lo que no dispara la conciliación no toca otros pagos, aunque el plan no cuadre (D1); la fecha fin es la del último (DC-110)', async () => {
         const [[otra]] = await banco.db.query('SELECT MAX(id) AS id FROM cuentas');
         for (const [nombre, n, cambios] of [
             ['descripción', 0, { descripcion: 'x' }],
@@ -3917,7 +3917,7 @@ describe('F-82: el plan se concilia al editar o cancelar un pago', () => {
             const r = await editar(a, n, cambios);
             assert.deepEqual([r.estado, r.plan], [201, null], nombre + JSON.stringify(r.cuerpo));
             assert.equal(resto(r.filas), resto(a.pagos), nombre);
-            assert.equal(await fin(a.id), '2030-01-01', nombre);
+            assert.equal(await fin(a.id), '2027-04-03', nombre);
         }
     });
 
@@ -3964,10 +3964,10 @@ describe('F-82: el plan se concilia al editar o cancelar un pago', () => {
         }
     });
 
-    test('el borrado, la sustitución y el alta de un pago no concilian: igual que antes de F-82', async () => {
+    test('el borrado, la sustitución y el alta de un pago no concilian', async () => {
         const borrar = await sembrar({ orig: 300, pagos: TRES });
         assert.equal((await pedir('DELETE', '/pagos/' + borrar.pagos[0].id)).estado, 200);
-        assert.deepEqual([ver(await leer(borrar.id)), await fin(borrar.id)], ['100 100', '2030-01-01']);
+        assert.deepEqual([ver(await leer(borrar.id)), await fin(borrar.id)], ['100 100', '2027-03-03']);
 
         const reparto = await sembrar({ orig: 300.01, pagos: [[100], [80], [100]] });
         assert.equal((await pedir('DELETE', '/pagos/' + reparto.pagos[0].id + '?redistribuir=true')).estado, 200);
@@ -3980,6 +3980,241 @@ describe('F-82: el plan se concilia al editar o cancelar un pago', () => {
         const alta = await sembrar({ orig: 300, pagos: TRES });
         const r = await pedir('POST', '/pagos', cuerpo(alta, 0, { id: undefined, importe: 500, fecha: '2027-04-03' }));
         assert.deepEqual([r.estado, r.cuerpo.plan, ver(await leer(alta.id))], [201, null, '100 100 100 500']);
+    });
+});
+
+describe('F-99, F-100, F-101 y F-102: guardar anticipos y pagos (DC-109, DC-110)', () => {
+    const prefijo = 'http_f101_' + String(Date.now()).slice(-6) + '_';
+    const token = () => banco.tokens.admin;
+    const q = async (sql, datos) => (await banco.db.query(sql, datos))[0];
+    const GUARDADO = { importe_original: 300, pago_sugerido: 100, fecha_inicio: '2027-01-15', fecha_fin_prevista: '2027-03-15', descripcion: 'original', estado: 'pausado', periodicidad: 'mensual' };
+    let cuenta;
+    let numero = 0;
+
+    const limpiar = async () => {
+        await q('DELETE p FROM anticipos_pagos p JOIN anticipos a ON a.id = p.anticipo_id WHERE a.concepto LIKE ?', [prefijo + '%']);
+        await q('DELETE FROM anticipos WHERE concepto LIKE ?', [prefijo + '%']);
+        await q('DELETE FROM cuentas WHERE nombre LIKE ?', [prefijo + '%']);
+    };
+
+    before(async () => {
+        ({ insertId: cuenta } = await q('INSERT INTO cuentas SET ?', { nombre: prefijo + 'cta', tipo: 'corriente', propietario_id: 1 }));
+    });
+    after(limpiar);
+
+    /** Siembra un anticipo con pagos de 100 € el día 15 de meses seguidos desde enero, uno por estado indicado. */
+    async function sembrar(estados = ['pendiente', 'pendiente', 'pendiente'], datos = {}) {
+        numero += 1;
+        const { insertId: id } = await q('INSERT INTO anticipos SET ?', { ...GUARDADO, estado: 'activo', concepto: prefijo + numero, cuenta_origen_id: cuenta, propietario_id: 1, ...datos });
+        for (const [i, estado] of estados.entries()) await q('INSERT INTO anticipos_pagos SET ?', { anticipo_id: id, importe: 100, fecha: `2027-0${i + 1}-15`, tipo: 'regular', descripcion: 'nota', estado, cuenta_destino_id: cuenta });
+        return { id, concepto: prefijo + numero, pagos: await leerPagos(id) };
+    }
+
+    const leerPagos = (id) => q("SELECT id, DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, importe, estado, tipo, descripcion FROM anticipos_pagos WHERE anticipo_id = ? ORDER BY fecha, id", [id]);
+    async function leer(id) {
+        const [fila] = await q("SELECT importe_original, pago_sugerido, DATE_FORMAT(fecha_inicio, '%Y-%m-%d') AS fecha_inicio, DATE_FORMAT(fecha_fin_prevista, '%Y-%m-%d') AS fecha_fin_prevista, descripcion, estado, periodicidad FROM anticipos WHERE id = ?", [id]);
+        return { ...fila, importe_original: Number(fila.importe_original), pago_sugerido: fila.pago_sugerido === null ? null : Number(fila.pago_sugerido) };
+    }
+    const foto = async (id) => JSON.stringify([await leer(id), await leerPagos(id)]);
+
+    const guardar = (a, cuerpo = {}) => peticion('POST', '/api/anticipos', { token: token(), cuerpo: { id: a.id, concepto: a.concepto, importe_original: 300, fecha_inicio: '2027-01-15', cuenta_origen_id: cuenta, ...cuerpo } });
+    const alta = (id, cuerpo = {}) => peticion('POST', '/api/anticipos/pagos', { token: token(), cuerpo: { anticipo_id: id, importe: 100, fecha: '2027-08-15', tipo: 'regular', cuenta_destino_id: cuenta, ...cuerpo } });
+    const editar = (a, pago, cuerpo = {}) => alta(a.id, { id: pago.id, importe: Number(pago.importe), fecha: pago.fecha, estado: pago.estado, ...cuerpo });
+
+    /** Comprueba el rechazo por exceso y que no se ha escrito nada. */
+    async function rechaza(id, operacion, pagado, principal) {
+        const antes = await foto(id);
+        const respuesta = await operacion();
+        assert.equal(respuesta.estado, 400, JSON.stringify(respuesta.cuerpo));
+        assert.equal(respuesta.cuerpo.error, `Los pagos ya pagados sumarían ${pagado} €, más que el importe del anticipo (${principal} €). Sube antes el importe del anticipo o revisa los pagos.`);
+        assert.equal(await foto(id), antes, 'un rechazo no escribe nada');
+    }
+
+    describe('ids (F-100)', () => {
+        for (const [forma, malformado] of [['0N', (id) => '0' + id], ['N.0', (id) => id + '.0'], ['Nabc', (id) => id + 'abc']]) {
+            test(`${forma} responde 400 sin escribir, al editar un anticipo o un pago y como anticipo_id de un alta`, async () => {
+                const a = await sembrar();
+                const antes = await foto(a.id);
+                for (const [operacion, campo] of [
+                    [() => guardar({ ...a, id: malformado(a.id) }, { importe_original: 500 }), 'id'],
+                    [() => editar(a, { ...a.pagos[2], id: malformado(a.pagos[2].id) }, { importe: 40 }), 'id'],
+                    [() => alta(malformado(a.id)), 'anticipo_id']
+                ]) {
+                    const { resultado, lineas } = await conCapturaDeConsola(operacion);
+                    assert.deepEqual([resultado.estado, resultado.cuerpo?.error], [400, `El parámetro ${campo} debe ser un número entero positivo`]);
+                    assert.ok(lineas.some((l) => l.includes('rechazado: El parámetro ' + campo)), JSON.stringify(lineas));
+                    assert.equal(await foto(a.id), antes);
+                }
+            });
+        }
+
+        test('un alta sin anticipo_id da 400, y el 400 del id precede al 404 y al 403 del registro', async () => {
+            for (const vacio of [undefined, null, '', 0]) assert.equal((await alta(vacio)).estado, 400, String(vacio));
+            assert.equal((await alta(999999999)).estado, 404);
+            assert.equal((await alta('0999999999')).estado, 400);
+            assert.equal((await guardar({ id: '0999999999', concepto: prefijo + 'x' })).estado, 400);
+        });
+
+        test('un id correcto, como número o como texto, sigue valiendo', async () => {
+            const a = await sembrar();
+            assert.equal((await guardar({ ...a, id: String(a.id) })).estado, 201);
+            assert.equal((await editar(a, { ...a.pagos[0], id: String(a.pagos[0].id) })).estado, 201);
+            assert.equal((await alta(String(a.id))).estado, 201);
+        });
+    });
+
+    describe('omitir un campo al editar lo conserva (F-99)', () => {
+        const OPCIONALES = ['pago_sugerido', 'periodicidad', 'fecha_fin_prevista', 'estado', 'descripcion'];
+        const completo = () => Object.fromEntries(OPCIONALES.map((campo) => [campo, GUARDADO[campo]]));
+
+        for (const campo of OPCIONALES) {
+            test(`anticipo: ${campo}`, async () => {
+                const a = await sembrar(undefined, { estado: 'pausado' });
+                const cuerpo = completo();
+                delete cuerpo[campo];
+                assert.equal((await guardar(a, cuerpo)).estado, 201);
+                assert.deepEqual(await leer(a.id), GUARDADO);
+            });
+        }
+
+        test('anticipo: solo los obligatorios conserva todo, también si estaba vacío', async () => {
+            const a = await sembrar(undefined, { estado: 'cancelado' });
+            assert.equal((await guardar(a)).estado, 201);
+            assert.deepEqual(await leer(a.id), { ...GUARDADO, estado: 'cancelado' });
+
+            const vacio = await sembrar([], { pago_sugerido: null, periodicidad: null, fecha_fin_prevista: null, descripcion: null });
+            assert.equal((await guardar(vacio)).estado, 201);
+            assert.deepEqual(await leer(vacio.id), { ...GUARDADO, pago_sugerido: null, periodicidad: null, fecha_fin_prevista: null, descripcion: null, estado: 'activo' });
+        });
+
+        test('anticipo: null borra sugerido, periodicidad y fecha fin, y no vale como estado', async () => {
+            for (const campo of ['pago_sugerido', 'periodicidad', 'fecha_fin_prevista']) {
+                const a = await sembrar();
+                assert.equal((await guardar(a, { [campo]: null })).estado, 201);
+                assert.deepEqual(await leer(a.id), { ...GUARDADO, estado: 'activo', [campo]: null });
+            }
+            assert.equal((await guardar(await sembrar(), { estado: null })).estado, 400);
+        });
+
+        test('en un alta, lo omitido toma el valor por defecto', async () => {
+            const concepto = prefijo + 'alta';
+            assert.equal((await guardar({ concepto })).estado, 201);
+            const [{ id }] = await q('SELECT id FROM anticipos WHERE concepto = ?', [concepto]);
+            assert.deepEqual(await leer(id), { ...GUARDADO, estado: 'activo', pago_sugerido: null, periodicidad: null, fecha_fin_prevista: null, descripcion: null });
+            assert.equal((await alta(id)).estado, 201);
+            assert.equal((await leerPagos(id))[0].estado, 'pendiente');
+        });
+
+        for (const estado of ['pagado', 'cancelado', 'pendiente']) {
+            test(`pago ${estado}: editarlo sin estado lo deja ${estado}`, async () => {
+                const a = await sembrar([estado, 'pendiente', 'pendiente'], { importe_original: estado === 'cancelado' ? 200 : 300 });
+                assert.equal((await editar(a, a.pagos[0], { estado: undefined, descripcion: 'otra' })).estado, 201);
+                assert.deepEqual(await leerPagos(a.id), [{ ...a.pagos[0], descripcion: 'otra' }, a.pagos[1], a.pagos[2]]);
+            });
+        }
+
+        test('al omitir sugerido y periodicidad, el plan se completa con los guardados; repetirlo no duplica nada', async () => {
+            for (const enviados of [{}, { pago_sugerido: 100, periodicidad: 'mensual', estado: 'activo' }]) {
+                const a = await sembrar(['pendiente']);
+                assert.equal((await guardar(a, enviados)).estado, 201);
+                assert.deepEqual((await leerPagos(a.id)).map((p) => [p.fecha, Number(p.importe)]), [['2027-01-15', 100], ['2027-02-15', 100], ['2027-03-15', 100]]);
+                const primera = await foto(a.id);
+                for (let i = 0; i < 2; i += 1) assert.equal((await guardar(a, enviados)).estado, 201);
+                assert.equal(await foto(a.id), primera, 'guardar otra vez no cambia pagos, importes ni fecha fin');
+            }
+        });
+    });
+
+    describe('lo pagado no supera el principal (F-101)', () => {
+        test('alta de un pago pagado: el valor exacto cabe y un céntimo más no', async () => {
+            const a = await sembrar(['pagado', 'pendiente']);
+            await rechaza(a.id, () => alta(a.id, { importe: 200.01, estado: 'pagado' }), '300,01', '300,00');
+            assert.equal((await alta(a.id, { importe: 200, estado: 'pagado' })).estado, 201);
+        });
+
+        test('bajar el principal: hasta lo pagado cabe y un céntimo menos no', async () => {
+            const a = await sembrar(['pagado', 'pendiente', 'pendiente']);
+            await rechaza(a.id, () => guardar(a, { importe_original: 99.99 }), '100,00', '99,99');
+            assert.equal((await guardar(a, { importe_original: 100 })).estado, 201);
+        });
+
+        test('marcar pagados: el que pasaría del principal se rechaza', async () => {
+            const a = await sembrar(['pendiente', 'pendiente', 'pendiente', 'pendiente']);
+            for (const pago of a.pagos.slice(0, 3)) assert.equal((await editar(a, pago, { estado: 'pagado' })).estado, 201);
+            await rechaza(a.id, () => editar(a, a.pagos[3], { estado: 'pagado' }), '400,00', '300,00');
+        });
+
+        test('los pendientes y los cancelados no cuentan como pagados', async () => {
+            const a = await sembrar(['cancelado', 'cancelado', 'pendiente', 'pendiente', 'pendiente'], { importe_original: 100 });
+            assert.equal((await alta(a.id, { importe: 100, estado: 'pagado' })).estado, 201);
+        });
+
+        test('un exceso que ya existía se puede reducir o dejar igual, pero no aumentar', async () => {
+            const a = await sembrar(['pagado', 'pagado', 'pagado'], { importe_original: 200 });
+            assert.equal((await editar(a, a.pagos[0], { descripcion: 'otra' })).estado, 201, 'igual');
+            assert.equal((await guardar(a, { importe_original: 250 })).estado, 201, 'sube el principal y el exceso baja');
+            await rechaza(a.id, () => guardar(a, { importe_original: 249.99 }), '300,00', '249,99');
+            await rechaza(a.id, () => alta(a.id, { importe: 0.01, estado: 'pagado' }), '300,01', '250,00');
+            assert.equal((await editar(a, a.pagos[0], { estado: 'pendiente' })).estado, 201, 'devolver un pago a pendiente');
+        });
+
+        test('dos altas pagadas a la vez: solo cabe una', async () => {
+            for (let i = 0; i < 5; i += 1) {
+                const a = await sembrar([]);
+                const respuestas = await Promise.all([1, 2].map(() => alta(a.id, { importe: 200, estado: 'pagado' })));
+                assert.deepEqual(respuestas.map((r) => r.estado).sort(), [201, 400]);
+                assert.equal((await leerPagos(a.id)).length, 1);
+            }
+        });
+
+        test('bajar el principal y pagar a la vez no deja exceso', async () => {
+            for (let i = 0; i < 5; i += 1) {
+                const a = await sembrar(['pendiente']);
+                const respuestas = await Promise.all([guardar(a, { importe_original: 50, pago_sugerido: null }), editar(a, a.pagos[0], { estado: 'pagado' })]);
+                assert.deepEqual(respuestas.map((r) => r.estado).sort(), [201, 400]);
+            }
+        });
+    });
+
+    describe('la fecha fin es la del último pago no cancelado (F-102)', () => {
+        const fin = async (id) => (await leer(id)).fecha_fin_prevista;
+        const borrar = (pago, redistribuir = '') => peticion('DELETE', '/api/anticipos/pagos/' + pago.id + redistribuir, { token: token() });
+
+        const CASOS = [
+            ['alta de un pago posterior', (a) => alta(a.id), '2027-08-15'],
+            ['alta de un pago cancelado posterior', (a) => alta(a.id, { estado: 'cancelado' }), '2027-03-15'],
+            ['mover el último más tarde', (a) => editar(a, a.pagos[2], { fecha: '2027-09-15' }), '2027-09-15'],
+            ['mover el último antes', (a) => editar(a, a.pagos[2], { fecha: '2027-02-20' }), '2027-02-20'],
+            ['borrar el último sin repartir', (a) => borrar(a.pagos[2]), '2027-02-15'],
+            ['borrar el primero repartiendo', (a) => borrar(a.pagos[0], '?redistribuir=true'), '2027-04-15'],
+            ['sustituir el último por uno posterior', (a) => peticion('POST', `/api/anticipos/pagos/${a.pagos[2].id}/sustituir`, { token: token(), cuerpo: { importe: 40, fecha: '2027-09-15', cuenta_destino_id: cuenta } }), '2027-09-15'],
+            ['recalcular un plan que no necesita pagos', (a) => peticion('POST', '/api/anticipos/recalculate-payment-plan', { token: token(), cuerpo: { anticipoId: a.id } }), '2027-03-15']
+        ];
+        for (const [nombre, operacion, esperada] of CASOS) {
+            test(nombre, async () => {
+                const a = await sembrar(undefined, { fecha_fin_prevista: '2030-01-01' });
+                const { resultado, lineas } = await conCapturaDeConsola(() => operacion(a));
+                assert.ok([200, 201].includes(resultado.estado), JSON.stringify(resultado.cuerpo));
+                assert.equal(await fin(a.id), esperada);
+                assert.ok(lineas.some((l) => l.includes(`anticipos - fecha fin: anticipo ${a.id}, 2030-01-01 -> ${esperada}`)) || nombre.startsWith('borrar el primero'), JSON.stringify(lineas));
+            });
+        }
+
+        test('si no queda ningún pago, o todos están cancelados, se conserva la que había', async () => {
+            const uno = await sembrar(['pendiente'], { fecha_fin_prevista: '2030-01-01' });
+            assert.equal((await borrar(uno.pagos[0])).estado, 200);
+            assert.equal(await fin(uno.id), '2030-01-01');
+
+            const cancelados = await sembrar(['cancelado', 'cancelado'], { fecha_fin_prevista: '2030-01-01' });
+            assert.equal((await editar(cancelados, cancelados.pagos[1], { descripcion: 'otra' })).estado, 201);
+            assert.equal(await fin(cancelados.id), '2030-01-01');
+        });
+
+        test('al editar solo el anticipo se respeta la fecha escrita a mano', async () => {
+            const a = await sembrar();
+            assert.equal((await guardar(a, { fecha_fin_prevista: '2031-05-05' })).estado, 201);
+            assert.equal(await fin(a.id), '2031-05-05');
+        });
     });
 });
 

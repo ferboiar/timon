@@ -57,6 +57,8 @@ router.post('/', autorizar('anticipos', 'escritura'), async (req, res) => {
     try {
         // DC-75: 0/1, o null si el campo no viaja (entonces se conserva el valor guardado)
         const privacidad = leerEsPrivado(es_privado);
+        // F-100, DC-91: la base convierte «015» en 15; el id se lee antes de consultar el registro
+        if (id) validarCampos((valor) => leerEnteroPositivo(valor, 'id'), id, 'guardado rechazado');
         validarCampos(validarAnticipo, { concepto, descripcion, importe_original, pago_sugerido, fecha_inicio, fecha_fin_prevista, estado, cuenta_origen_id }, 'guardado rechazado');
 
         // DC-75: en el alta el creador es el propietario y el valor va tal cual. Al editar, solo
@@ -134,6 +136,9 @@ router.get('/:anticipoId/pagos', autorizar('anticipos', 'lectura'), async (req, 
 router.post('/pagos', autorizar('anticipos', 'escritura'), async (req, res) => {
     const { id, anticipo_id, importe, fecha, tipo, descripcion, estado, cuenta_destino_id } = req.body;
     try {
+        // F-100: al crear cuenta el anticipo del cuerpo; al editar, el del propio pago
+        const [campoId, valorId] = id ? ['id', id] : ['anticipo_id', anticipo_id];
+        validarCampos((valor) => leerEnteroPositivo(valor, campoId), valorId, 'guardado del pago rechazado');
         validarCampos(validarPago, { descripcion, importe, fecha, tipo, estado, cuenta_destino_id }, 'guardado del pago rechazado');
         // S-18: al editar, el padre se resuelve del propio pago; el del cuerpo solo vale al crear
         const registro = id ? await registroDePago(id) : await registroDeAnticipo(anticipo_id);
