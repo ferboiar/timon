@@ -70,7 +70,7 @@ La ruta comprueba que el `ahorro_id` recibido coincide con el del movimiento (S-
 
 | Función | Cómo acota cada consulta |
 |---|---|
-| `pushMovimiento` | Edición: lee el `ahorro_id` del movimiento; si la petición trae otro, rechaza con 400 antes de bloquear o escribir. Bloquea el ahorro (`SELECT id FROM ahorros … FOR UPDATE`), relee el movimiento con `AND ahorro_id = ? FOR UPDATE` y acota el `UPDATE` con `AND ahorro_id = ?`. Alta: inserta con el `ahorro_id` recibido; el ajuste de `ahorrado` actualiza la fila del padre. |
+| `pushMovimiento` | Edición: lee el `ahorro_id` del movimiento; si la petición trae otro, rechaza con 400 antes de bloquear o escribir. Bloquea el ahorro (`SELECT id FROM ahorros … FOR UPDATE`), relee el movimiento con `AND ahorro_id = ? FOR UPDATE` y acota el `UPDATE` con `AND ahorro_id = ?`. Alta: bloquea también el ahorro antes de insertar, así que dos altas simultáneas esperan su turno en vez de interbloquearse, y responde `404` si el ahorro se ha borrado entretanto (F-104); el ajuste de `ahorrado` actualiza la fila del padre. |
 | `deleteMovimiento` | No recibe el ahorro: lo localiza desde el propio movimiento, bloquea al padre, relee con `AND ahorro_id = ? FOR UPDATE` y borra con `AND ahorro_id = ?`, comprobando que la baja alcanza una fila (si no, 404 y revierte). El ajuste de `ahorrado` usa el ahorro de esa lectura. |
 | `deleteSavings` | No recibe ids de movimientos: borra los ahorros por la lista validada de identificadores y los movimientos caen por la clave foránea en cascada. Rechaza con 400 la lista vacía o con identificadores que no sean enteros positivos (la ruta ya la valida con `leerListaEnterosPositivos`). |
 | `getMovimientos` | Filtra por `ahorro_id` desde el principio; no recibe ids de movimiento. |
