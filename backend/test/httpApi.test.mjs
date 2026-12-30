@@ -3983,6 +3983,109 @@ describe('F-82: el plan se concilia al editar o cancelar un pago', () => {
     });
 });
 
+describe('F-99: editar un ahorro sin enviar un campo opcional lo conserva (DC-109)', () => {
+    const prefijo = 'http_f99_' + String(Date.now()).slice(-6) + '_';
+    const token = () => banco.tokens.admin;
+    const q = async (sql, datos) => (await banco.db.query(sql, datos))[0];
+    const GUARDADO = { descripcion: 'original', ahorrado: '25.00', fecha_objetivo: '2027-05-01', periodicidad: 'mensual', importe_periodico: '10.00', activo: 0 };
+    const VACIO = { descripcion: null, ahorrado: null, fecha_objetivo: null, periodicidad: null, importe_periodico: null, activo: 1 };
+    let numero = 0;
+
+    after(() => q('DELETE FROM ahorros WHERE concepto LIKE ?', [prefijo + '%']));
+
+    async function sembrar(datos = {}, movimientos = []) {
+        const concepto = prefijo + ++numero;
+        const { insertId: id } = await q('INSERT INTO ahorros SET ?', { ...GUARDADO, concepto, propietario_id: 1, ...datos });
+        for (const importe of movimientos) await q('INSERT INTO ahorros_movimientos SET ?', { ahorro_id: id, importe, fecha: '2027-01-15', tipo: 'regular' });
+        return { id, concepto };
+    }
+
+    async function leer(id) {
+        const [fila] = await q("SELECT descripcion, CAST(ahorrado AS CHAR) AS ahorrado, DATE_FORMAT(fecha_objetivo, '%Y-%m-%d') AS fecha_objetivo, periodicidad, CAST(importe_periodico AS CHAR) AS importe_periodico, activo FROM ahorros WHERE id = ?", [id]);
+        return { ...fila };
+    }
+
+    const guardar = (a, cuerpo = {}) => peticion('POST', '/api/ahorros', { token: token(), cuerpo: { ...a, ...cuerpo } });
+    const mover = (a, importe) => peticion('POST', '/api/ahorros/movimientos', { token: token(), cuerpo: { ahorro_id: a.id, importe, fecha: '2027-02-15', tipo: 'regular' } });
+
+    /** Edita un ahorro sembrado y comprueba el estado de la respuesta y todos los campos guardados. */
+    async function comprueba({ datos, movimientos, cuerpo, estado = 201, queda = {} }) {
+        const a = await sembrar(datos, movimientos);
+        const respuesta = await guardar(a, cuerpo);
+        assert.equal(respuesta.estado, estado, JSON.stringify(respuesta.cuerpo));
+        assert.deepEqual(await leer(a.id), { ...GUARDADO, ...datos, ...queda });
+    }
+
+    for (const campo of Object.keys(GUARDADO)) {
+        test(`omitir ${campo}`, () => comprueba({ cuerpo: { ...GUARDADO, [campo]: undefined } }));
+    }
+
+    test('enviar solo el concepto conserva todo, también si estaba vacío o tiene movimientos', async () => {
+        await comprueba({});
+        await comprueba({ datos: VACIO });
+        await comprueba({ movimientos: [5, -2] });
+    });
+
+    test('null borra importes, fecha y periodicidad, conserva la descripción y no vale como activo', async () => {
+        for (const campo of ['ahorrado', 'fecha_objetivo', 'periodicidad', 'importe_periodico']) await comprueba({ cuerpo: { [campo]: null }, queda: { [campo]: null } });
+        await comprueba({ cuerpo: { descripcion: null } });
+        await comprueba({ cuerpo: { descripcion: '' }, queda: { descripcion: '' } });
+        await comprueba({ cuerpo: { activo: null }, estado: 400 });
+    });
+
+    test('cero e inactivo son valores, no omisiones', async () => {
+        await comprueba({ cuerpo: { ahorrado: 0, importe_periodico: 0 }, queda: { ahorrado: '0.00', importe_periodico: '0.00' } });
+        await comprueba({ datos: { activo: 1 }, cuerpo: { activo: 0 }, queda: { activo: 0 } });
+    });
+
+    test('con movimientos, ahorrado null cuenta como 0: 409 si cambia el saldo y se conserva si ya es 0 (DC-10)', async () => {
+        for (const ahorrado of [null, 0, 30]) await comprueba({ movimientos: [25], cuerpo: { ahorrado }, estado: 409 });
+        await comprueba({ datos: { ahorrado: '0.00' }, movimientos: [5, -5], cuerpo: { ahorrado: null } });
+    });
+
+    test('la periodicidad se sigue validando', () => comprueba({ cuerpo: { periodicidad: 'semanal' }, estado: 400 }));
+
+    test('en un alta, lo omitido toma el valor por defecto', async () => {
+        const concepto = prefijo + 'alta';
+        assert.equal((await guardar({ concepto })).estado, 201);
+        const [{ id }] = await q('SELECT id FROM ahorros WHERE concepto = ?', [concepto]);
+        assert.deepEqual(await leer(id), { ...VACIO, ahorrado: '0.00' });
+    });
+
+    test('un movimiento en curso no se pierde al editar sin enviar ahorrado', async () => {
+        const a = await sembrar();
+        const c2 = await (await import('mysql2/promise')).default.createConnection({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT), user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.DB_DATABASE });
+        try {
+            await c2.beginTransaction();
+            await c2.query("INSERT INTO ahorros_movimientos (ahorro_id, importe, fecha, tipo) VALUES (?, 5, '2027-02-15', 'regular')", [a.id]);
+            await c2.query('UPDATE ahorros SET ahorrado = ahorrado + 5 WHERE id = ?', [a.id]);
+            const promesa = guardar(a, { descripcion: 'otra' });
+            let esperando = false;
+            for (let intento = 0; intento < 200 && !esperando; intento++) {
+                const [[{ n }]] = await c2.query("SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND COMMAND = 'Execute' AND TIME_MS > 100 AND INFO LIKE '%ahorros%'");
+                esperando = Number(n) > 0;
+                if (!esperando) await new Promise((resolver) => setTimeout(resolver, 50));
+            }
+            await c2.commit();
+            assert.equal((await promesa).estado, 201);
+            assert.ok(esperando, 'el guardado debía esperar al movimiento');
+            assert.deepEqual(await leer(a.id), { ...GUARDADO, descripcion: 'otra', ahorrado: '30.00' });
+        } finally {
+            await c2.rollback().catch(() => {});
+            await c2.end().catch(() => {});
+        }
+    });
+
+    test('una edición y un movimiento a la vez, varias veces: el saldo es el inicial más los movimientos', async () => {
+        const a = await sembrar();
+        for (let i = 1; i <= 10; i += 1) {
+            const respuestas = await Promise.all([guardar(a, { descripcion: 'x' + i }), mover(a, 5)]);
+            assert.deepEqual(respuestas.map((r) => r.estado), [201, 201]);
+            assert.deepEqual(await leer(a.id), { ...GUARDADO, descripcion: 'x' + i, ahorrado: (25 + 5 * i).toFixed(2) });
+        }
+    });
+});
+
 describe('F-99, F-100, F-101 y F-102: guardar anticipos y pagos (DC-109, DC-110)', () => {
     const prefijo = 'http_f101_' + String(Date.now()).slice(-6) + '_';
     const token = () => banco.tokens.admin;

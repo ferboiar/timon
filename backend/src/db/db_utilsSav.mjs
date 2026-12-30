@@ -113,13 +113,20 @@ function normalizarConcepto(concepto) {
 async function actualizarAhorro(connection, { id, concepto, descripcion, ahorrado, fecha_objetivo, periodicidad, importe_periodico, activo, valorPrivado, usuarioId }) {
     // Actualizar ahorro existente: ahorrado solo se puede cambiar a mano mientras no tenga movimientos
     await ejecutarTransaccion(connection, 'pushSaving', async () => {
-        const [actual] = await connection.execute('SELECT ahorrado FROM ahorros WHERE id = ? FOR UPDATE', [id]);
-        if (actual.length === 0) {
+        const [[actual]] = await connection.execute('SELECT ahorrado, fecha_objetivo, periodicidad, importe_periodico, activo FROM ahorros WHERE id = ? FOR UPDATE', [id]);
+        if (!actual) {
             throw new ErrorDeNegocio(`Ahorro con ID ${id} no encontrado`, 404);
         }
+        // F-99, DC-109: lo omitido (undefined) conserva lo guardado; null borra
+        if (ahorrado === undefined) ahorrado = actual.ahorrado;
+        if (fecha_objetivo === undefined) fecha_objetivo = actual.fecha_objetivo;
+        if (periodicidad === undefined) periodicidad = actual.periodicidad;
+        if (importe_periodico === undefined) importe_periodico = actual.importe_periodico;
+        if (activo === undefined) activo = actual.activo;
+
         const [conteo] = await connection.execute('SELECT COUNT(*) AS n FROM ahorros_movimientos WHERE ahorro_id = ?', [id]);
         const numMovimientos = Number(conteo[0].n);
-        const ahorradoActual = actual[0].ahorrado;
+        const ahorradoActual = actual.ahorrado;
         const cambiaAhorrado = Math.round(Number(ahorrado) * 100) !== Math.round(Number(ahorradoActual ?? 0) * 100);
 
         if (numMovimientos > 0 && cambiaAhorrado) {
@@ -133,7 +140,7 @@ async function actualizarAhorro(connection, { id, concepto, descripcion, ahorrad
         const ahorradoFinal = numMovimientos > 0 ? ahorradoActual : ahorrado;
         await connection.execute('UPDATE ahorros SET concepto = ?, descripcion = COALESCE(?, descripcion), ahorrado = ?, fecha_objetivo = ?, periodicidad = ?, importe_periodico = ?, activo = ?, es_privado = COALESCE(?, es_privado), modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [
             concepto,
-            descripcion,
+            descripcion ?? null,
             ahorradoFinal,
             fecha_objetivo,
             periodicidad,
@@ -147,7 +154,7 @@ async function actualizarAhorro(connection, { id, concepto, descripcion, ahorrad
     });
 }
 
-async function crearAhorro(connection, { concepto, descripcion, ahorrado, fecha_objetivo, periodicidad, importe_periodico, activo, propietario_id, valorPrivado, usuarioId }) {
+async function crearAhorro(connection, { concepto, descripcion = null, ahorrado = 0, fecha_objetivo = null, periodicidad = null, importe_periodico = null, activo = 1, propietario_id, valorPrivado, usuarioId }) {
     if (!propietario_id) throw new ErrorDeNegocio('Falta el propietario para crear el ahorro');
     console.log(`pushSaving - Nuevo ahorro: ${concepto}, valor inicial de ahorrado ${ahorrado}`);
     await connection.execute('INSERT INTO ahorros (concepto, descripcion, ahorrado, fecha_objetivo, periodicidad, importe_periodico, activo, propietario_id, es_privado, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), ?)', [
@@ -171,14 +178,14 @@ async function leerPeriodicidades(connection) {
         .map((value) => value.replace(/'/g, ''));
 }
 
-async function pushSaving(id, concepto, descripcion = null, ahorrado = 0, fecha_objetivo = null, periodicidad = null, importe_periodico = null, activo = 1, propietario_id, es_privado = null, usuarioId = null) {
+async function pushSaving(id, concepto, descripcion, ahorrado, fecha_objetivo, periodicidad, importe_periodico, activo, propietario_id, es_privado = null, usuarioId = null) {
     validarAhorro({ concepto, descripcion, ahorrado, fecha_objetivo, periodicidad, importe_periodico, activo });
     let connection;
     const valorPrivado = normalizarPrivado(es_privado);
 
     try {
         connection = await getConnection();
-        if (periodicidad !== null) {
+        if (periodicidad !== undefined && periodicidad !== null) {
             validarPeriodicidad(periodicidad, await leerPeriodicidades(connection));
         }
         concepto = normalizarConcepto(concepto);
