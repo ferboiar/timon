@@ -33,7 +33,7 @@ import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { listadoApi, peticionApi, reenviarALocal } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
 import { abrirAjustes, exigirBaseDePrueba, urlDe } from './helpers/timon.mjs';
-import { abrirRecibos, dialogoConfirmar, filas, filtrar, permitirPagados, recargarRecibos, tarjeta } from './helpers/ui.mjs';
+import { abrirFila, abrirRecibos, dialogoConfirmar, filas, filtrar, permitirPagados, recargarRecibos, tarjeta } from './helpers/ui.mjs';
 
 test.describe('Recibos: diálogo de borrado (F-31)', () => {
     test.afterEach(async ({ paginaSesion: page }, testInfo) => {
@@ -546,7 +546,7 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         await expect(enTarjeta(page, 'Mensuales', mensual)).toHaveCount(0);
     });
 
-    test('Anuales: marca solo el cargo pulsado, no repite la fecha y deja seleccionado lo que falla', async ({ paginaSesion: page }) => {
+    test('Anuales: marca solo el cargo pulsado y deja seleccionado lo que falla', async ({ paginaSesion: page }) => {
         const marcadas = (filasTabla) => filasTabla.evaluateAll((nodos) => nodos.map((n) => n.getAttribute('data-p-selected')));
         const borrarSeleccion = async () => {
             await page.getByRole('button', { name: 'Borrar', exact: true }).click();
@@ -554,7 +554,7 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         };
         const concepto = await nombre('e2e_anual', LIMITES.recibos);
         const libre = await crear(page, concepto, 'anual', [
-            [`${ANIO}-10-10`, 'pendiente', 1],
+            [`${ANIO}-09-10`, 'pendiente', 1],
             [`${ANIO}-10-10`, 'pendiente', 1],
             [`${ANIO}-11-10`, 'pendiente', 1]
         ]);
@@ -564,7 +564,8 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         const filasAnual = enTarjeta(page, 'Anuales', concepto);
         await expect(filasAnual).toHaveCount(4);
         const deFecha = (texto) => filasAnual.filter({ hasText: texto });
-        const [oct, nov, dic] = [
+        const [sep, oct, nov, dic] = [
+            ['09', ANIO],
             ['10', ANIO],
             ['11', ANIO],
             ['12', ANTES]
@@ -572,11 +573,10 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
 
         await deFecha(nov).locator('td').first().click();
         expect(await marcadas(deFecha(nov))).toEqual(['true']);
-        expect(await marcadas(deFecha(oct))).toEqual(['false', 'false']);
+        for (const otro of [sep, oct]) expect(await marcadas(deFecha(otro))).toEqual(['false']);
 
-        // Los dos del mismo día van en una petición. El de diciembre se paga y queda cerrado: falla y sigue marcado
-        for (const i of [0, 1]) await deFecha(oct).nth(i).locator('td').first().click();
-        await deFecha(dic).locator('td').first().click();
+        // El de diciembre se paga y queda cerrado: falla y sigue marcado
+        for (const otro of [sep, oct, dic]) await deFecha(otro).locator('td').first().click();
         expect(await marcadas(filasAnual)).toEqual(['true', 'true', 'true', 'true']);
         const fila = (await listadoApi(page, api, '/api/recibos')).find((r) => r.id === cerrado);
         const pagar = {
@@ -595,12 +595,37 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         await expect(
             page.getByText(`Borrados 3 de 4. «${concepto}»: Un cargo pagado solo se puede borrar durante el mes en que vence. Para hacerlo ahora, activa «Permitir editar/borrar recibos pagados» en Ajustes › Administrar recibos.`)
         ).toBeVisible();
-        expect(borrados.map((b) => b.get('fecha')).sort()).toEqual([`${ANTES}-12-10`, `${ANIO}-10-10`, `${ANIO}-11-10`]);
+        expect(borrados.map((b) => b.get('fecha')).sort()).toEqual([`${ANTES}-12-10`, `${ANIO}-09-10`, `${ANIO}-10-10`, `${ANIO}-11-10`]);
         await expect(dialogoConfirmar(page)).toBeHidden();
         expect([await fechas(page, libre), await fechas(page, cerrado)]).toEqual([[], [`${ANTES}-12-10`]]);
         // El atrasado ya está pagado: no sale en el año en curso (DC-18) y no queda nada marcado que no se vea
         await expect(filasAnual).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Borrar', exact: true })).toBeDisabled();
+    });
+
+    test('mover un cargo a la fecha de otro se rechaza con su motivo, y a una fecha libre se guarda (F-98)', async ({ paginaSesion: page }) => {
+        const concepto = await nombre('e2e_anual', LIMITES.recibos);
+        const id = await crear(page, concepto, 'anual', [
+            [`${ANIO}-10-10`, 'pendiente', 1],
+            [`${ANIO}-11-10`, 'pendiente', 1]
+        ]);
+        await recargarRecibos(page);
+        const anio = String(ANIO).slice(-2);
+        const dialogo = await abrirFila(enTarjeta(page, 'Anuales', concepto).filter({ hasText: `10/10/${anio}` }), { page, titulo: 'Detalle del recibo' });
+        const mover = async (dia) => {
+            await dialogo.locator('#fecha input').fill(`${dia}/11/${ANIO}`);
+            await dialogo.locator('#fecha input').press('Tab');
+            await dialogo.getByRole('button', { name: 'Guardar' }).click();
+        };
+
+        await mover('10');
+        await expect(page.getByText(`El recibo ya tiene un cargo el 10/11/${ANIO}.`)).toBeVisible();
+        await expect(dialogo).toBeVisible();
+        expect(await fechas(page, id)).toEqual([`${ANIO}-10-10`, `${ANIO}-11-10`]);
+
+        await mover('12');
+        await expect(dialogo).toBeHidden();
+        expect(await fechas(page, id)).toEqual([`${ANIO}-11-10`, `${ANIO}-11-12`]);
     });
 
     test('un borrado múltiple a medias deja marcada solo la fila que ha fallado', async ({ paginaSesion: page }) => {

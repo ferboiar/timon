@@ -4787,8 +4787,8 @@ describe('F-87: el borrado de un recibo solo afecta a la fecha y al id pedidos',
         await rechaza(origen + '?fecha=2025-05-05', [404, SIN_CARGO]);
     });
 
-    test('lo válido se borra igual que antes, incluidos dos cargos del mismo día', async () => {
-        const id = await crear([['2026-03-10'], ['2026-03-10'], ['2026-06-10']]);
+    test('lo válido se borra igual que antes', async () => {
+        const id = await crear([['2026-03-10'], ['2026-06-10']]);
         assert.equal((await borrar(id + '?fecha=2026-03-10')).estado, 200);
         assert.deepEqual([await quedan(id), await existe(id)], [['2026-06-10'], true]);
         assert.equal((await q('SELECT modificado_por FROM recibos WHERE id = ?', [id]))[0].modificado_por, USUARIOS.admin.id);
@@ -4801,9 +4801,9 @@ describe('F-87: el borrado de un recibo solo afecta a la fecha y al id pedidos',
         }
     });
 
-    test('los 409 no cambian y dos cargos del mismo día no esquivan el que está pagado', async () => {
+    test('los 409 no cambian', async () => {
         const CERRADO = 'Un cargo pagado solo se puede borrar durante el mes en que vence. Para hacerlo ahora, activa «Permitir editar/borrar recibos pagados» en Ajustes › Administrar recibos.';
-        const id = await crear([['2020-03-10', 'cargado'], ['2020-03-10'], ['2020-06-10']]);
+        const id = await crear([['2020-03-10', 'cargado'], ['2020-06-10']]);
         await rechaza(id + '?fecha=2020-03-10', [409, CERRADO]);
         await rechaza(String(id), [409, 'No se puede borrar un recibo con cargos pagados. Para quitar solo lo que quedó sin pagar, desactívalo y usa «Limpiar cargos sin pagar» en «Inactivos». Para borrarlo entero, activa «Permitir editar/borrar recibos pagados» en Ajustes › Administrar recibos.']);
         const origen = await crear([['2025-03-10']]);
@@ -4828,6 +4828,129 @@ describe('F-87: el borrado de un recibo solo afecta a la fecha y al id pedidos',
         assert.ok((await lineas(ajeno + '?fecha=2026-03-10')).some((l) => l.includes('recibos - borrado: recibo ' + ajeno + ', cargo del 2026-03-10')));
         const entero = await crear([['2026-03-10']]);
         assert.ok((await lineas(String(entero))).some((l) => l.includes('recibos - borrado: recibo ' + entero + ' entero')));
+    });
+});
+
+// F-98 (#399), DC-117. Medido antes del cambio (2026-12-30): todos los rechazos de aquí respondían 201 y dejaban dos cargos el mismo día.
+describe('F-98: un recibo no puede tener dos cargos en la misma fecha', () => {
+    const q = async (sql, p) => (await banco.db.query(sql, p))[0];
+    const [ENE, FEB, MAR, ABR, MAY] = ['01', '02', '03', '04', '05'].map((mes) => `2027-${mes}-05`);
+    const REPETIDO = (fecha) => `El recibo ya tiene un cargo el ${fecha.split('-').reverse().join('/')}.`;
+    let cat;
+    let cta;
+
+    before(async () => {
+        cat = (await q("INSERT INTO categorias (nombre, propietario_id) VALUES ('http_f98_cat', 1)")).insertId;
+        cta = (await q("INSERT INTO cuentas (nombre, tipo, propietario_id) VALUES ('http_f98_cta', 'corriente', 1)")).insertId;
+    });
+
+    after(async () => {
+        await q("DELETE FROM fechas_cargo WHERE recibo_id IN (SELECT id FROM recibos WHERE concepto LIKE 'http_f98%')");
+        await q("DELETE FROM recibos WHERE concepto LIKE 'http_f98%'");
+        await q('DELETE FROM categorias WHERE id = ?', [cat]);
+        await q('DELETE FROM cuentas WHERE id = ?', [cta]);
+    });
+
+    async function sembrar(...cargos) {
+        const id = (await q("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES ('http_f98', 'mensual', 50, ?, ?, 1, ?)", [cat, cta, cargos[0][0]])).insertId;
+        const c = [];
+        for (const [fecha, estado = 'pendiente', activo = 1] of cargos) {
+            const { insertId } = await q("INSERT INTO fechas_cargo (recibo_id, fecha, estado, activo, importe, comentario) VALUES (?, ?, ?, ?, ?, '')", [id, fecha, estado, activo, estado === 'cargado' ? 50 : null]);
+            c.push({ id: insertId, fecha, estado, comentario: '' });
+        }
+        return { id, c };
+    }
+
+    const enviar = (cuerpo) => peticion('POST', '/api/recibos', { token: banco.tokens.admin, cuerpo: { concepto: 'http_f98', periodicidad: 'mensual', importe: 50, categoria: 'http_f98_cat', cuenta_id: cta, modoFechas: 'manual', ...cuerpo } });
+    const guardar = (r, cargo, resto) => enviar({ id: r.id, cargo, ...resto });
+    const automatico = (r, fecha_inicial) => guardar(r, [], { modoFechas: 'auto', fecha_inicial });
+    const nuevo = (fecha) => ({ fecha, estado: 'pendiente', comentario: '' });
+    const quedan = async (id) => (await q("SELECT id, DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, estado FROM fechas_cargo WHERE recibo_id = ? ORDER BY fecha, id", [id])).map((c) => ({ ...c }));
+    const fechas = async (id) => (await quedan(id)).map((c) => c.fecha);
+    const foto = async () => JSON.stringify([await q('SELECT * FROM recibos ORDER BY id'), await q('SELECT * FROM fechas_cargo ORDER BY id')]);
+
+    async function rechaza(operacion, fecha) {
+        const antes = await foto();
+        const r = await operacion();
+        assert.deepEqual([r.estado, r.cuerpo?.error], [400, REPETIDO(fecha)]);
+        assert.equal(await foto(), antes, 'un rechazo no escribe nada');
+    }
+
+    test('rechaza mover un cargo a la fecha de otro, esté pendiente, pagado, rechazado o inactivo', async () => {
+        for (const otro of [[MAR], [MAR, 'cargado'], [MAR, 'rechazado'], [MAR, 'pendiente', 0]]) {
+            const r = await sembrar([FEB], otro);
+            await rechaza(() => guardar(r, [{ ...r.c[0], fecha: MAR }]), MAR);
+        }
+    });
+
+    test('rechaza añadir una fecha que ya existe, en cualquier estado, y un alta con la fecha repetida', async () => {
+        for (const otro of [[MAR], [MAR, 'cargado'], [MAR, 'rechazado'], [MAR, 'pendiente', 0]]) {
+            const r = await sembrar([FEB], otro);
+            await rechaza(() => guardar(r, [nuevo(MAR)]), MAR);
+        }
+        await rechaza(() => enviar({ cargo: [nuevo(FEB), nuevo(FEB)] }), FEB);
+    });
+
+    test('un cargo rechazado se resuelve en él mismo: vuelve a pendiente o se paga, sin añadir otro', async () => {
+        for (const estado of ['pendiente', 'cargado']) {
+            const r = await sembrar([MAR, 'rechazado']);
+            assert.equal((await guardar(r, [{ ...r.c[0], estado }])).estado, 201);
+            assert.deepEqual(await quedan(r.id), [{ id: r.c[0].id, fecha: MAR, estado }]);
+        }
+    });
+
+    test('el modo automático corre las fechas y rechaza entero el cambio que cae en un pagado', async () => {
+        const r = await sembrar([FEB], [MAR], [ABR]);
+        assert.equal((await automatico(r, MAR)).estado, 201);
+        assert.deepEqual((await quedan(r.id)).map((c) => [c.id, c.fecha]), [[r.c[0].id, MAR], [r.c[1].id, ABR], [r.c[2].id, MAY]]);
+        assert.deepEqual((await q('SELECT DISTINCT modificado_por FROM fechas_cargo WHERE recibo_id = ?', [r.id])).map((c) => c.modificado_por), [USUARIOS.admin.id]);
+
+        const pagado = await sembrar([FEB], [MAR, 'cargado'], [ABR]);
+        await rechaza(() => automatico(pagado, MAR), MAR);
+    });
+
+    test('intercambiar fechas, correrlas y reutilizar la que queda libre se guarda en una sola vez', async () => {
+        const cruce = await sembrar([FEB], [MAR]);
+        assert.equal((await guardar(cruce, [{ ...cruce.c[0], fecha: MAR }, { ...cruce.c[1], fecha: FEB }])).estado, 201);
+        assert.deepEqual((await quedan(cruce.id)).map((c) => c.id), [cruce.c[1].id, cruce.c[0].id]);
+
+        const corridas = await sembrar([FEB], [MAR]);
+        assert.equal((await guardar(corridas, [{ ...corridas.c[0], fecha: MAR }, { ...corridas.c[1], fecha: ABR }])).estado, 201);
+        assert.deepEqual((await quedan(corridas.id)).map((c) => [c.id, c.fecha]), [[corridas.c[0].id, MAR], [corridas.c[1].id, ABR]]);
+
+        const libre = await sembrar([FEB], [MAR]);
+        assert.equal((await guardar(libre, [nuevo(MAR), { ...libre.c[1], fecha: ENE }])).estado, 201);
+        assert.deepEqual(await fechas(libre.id), [ENE, FEB, MAR]);
+    });
+
+    test('un mismo cargo enviado dos veces se queda con la última fecha, como antes', async () => {
+        for (const ultima of [ABR, FEB]) {
+            const r = await sembrar([FEB]);
+            assert.equal((await guardar(r, [{ ...r.c[0], fecha: MAR }, { ...r.c[0], fecha: ultima }])).estado, 201);
+            assert.deepEqual(await fechas(r.id), [ultima]);
+        }
+    });
+
+    test('mover un cargo guarda también su autor y el resto de campos', async () => {
+        const r = await sembrar([FEB], [MAR]);
+        assert.equal((await guardar(r, [{ ...r.c[0], fecha: ABR, comentario: 'movido' }])).estado, 201);
+        const [fila] = await q("SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, comentario, modificado_por FROM fechas_cargo WHERE id = ?", [r.c[0].id]);
+        assert.deepEqual({ ...fila }, { fecha: ABR, comentario: 'movido', modificado_por: USUARIOS.admin.id });
+    });
+
+    test('dos altas de la misma fecha a la vez: entra una', async () => {
+        for (let i = 0; i < 5; i += 1) {
+            const r = await sembrar([FEB]);
+            const respuestas = await Promise.all([guardar(r, [nuevo(MAR)]), guardar(r, [nuevo(MAR)])]);
+            assert.deepEqual(respuestas.map((x) => x.estado).sort(), [201, 400]);
+            assert.deepEqual(await fechas(r.id), [FEB, MAR]);
+        }
+    });
+
+    test('borrar un cargo por su fecha deja los demás', async () => {
+        const r = await sembrar([FEB], [MAR], [ABR]);
+        assert.equal((await peticion('DELETE', `/api/recibos/${r.id}?fecha=${MAR}`, { token: banco.tokens.admin })).estado, 200);
+        assert.deepEqual(await fechas(r.id), [FEB, ABR]);
     });
 });
 

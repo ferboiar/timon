@@ -12,7 +12,7 @@
 import { hoyEnZona } from './db_ajustes.mjs';
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
-import { esErrorDeReferencia } from '../utils/catalogoErrores.mjs';
+import { esErrorDeReferencia, nombreDeIndiceDuplicado } from '../utils/catalogoErrores.mjs';
 import { cambiaCargoPagado, fechasInformadas, normalizarConceptoRecibo, validarBorradoRecibo, validarLimpieza, validarRecibo } from '../utils/validacionRecibos.mjs';
 
 const validFilters = ['periodicidad', 'fecha', 'año', 'concepto', 'categoria', 'estado', 'activo'];
@@ -323,6 +323,19 @@ async function aplicarPrivacidadEnCadena(connection, ids, reciboId, propietarioI
 }
 
 /**
+ * Cambia la fecha de varios cargos de un recibo bloqueado. Primero las deja vacías y después pone las definitivas: solo
+ * importa cómo queda el conjunto, no el orden (F-98). `fechas` es un Map de id de cargo a fecha.
+ */
+async function cambiarFechasDeCargos(connection, reciboId, fechas, usuarioId) {
+    if (fechas.size === 0) return;
+    // S-25: los cargos se leyeron con `recibo_id = ?`; los UPDATE lo repiten como defensa en profundidad
+    await connection.query('UPDATE fechas_cargo SET fecha = NULL WHERE recibo_id = ? AND id IN (?)', [reciboId, [...fechas.keys()]]);
+    for (const [cargoId, fecha] of fechas) {
+        await connection.execute('UPDATE fechas_cargo SET fecha = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [fecha, usuarioId, cargoId, reciboId]);
+    }
+}
+
+/**
  * Inserta o actualiza un recibo en la base de datos con soporte para generación automática de fechas
  *
  * @param {number} id - El ID del recibo.
@@ -525,6 +538,10 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                     console.log(`recibos - privacidad en cascada: recibo ${id} a ${valorPrivado}, ${eslabones} eslabón(es) actualizados`);
                 }
 
+                // F-98: las fechas se cambian al final y juntas; una a una, un intercambio chocaría a mitad con el índice único
+                const fechasNuevas = new Map();
+                const altas = [];
+
                 // Si estamos en modo automático y tenemos ID de recibo y fecha_inicial, manejamos de forma especial
                 if (modoFechas === 'auto' && id && fecha_inicial) {
                     // Obtener todas las fechas de cargo existentes para este recibo
@@ -555,8 +572,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                                 console.log(`pushRecibo - Recibo ${id}: fecha ${nuevasFechas[i].fecha} (fechas_cargo ${actual.id}) sin cambios`);
                                 continue;
                             }
-                            // S-25: la fila se leyó con `recibo_id = ?`; el UPDATE lo repite como defensa en profundidad
-                            await connection.execute('UPDATE fechas_cargo SET fecha = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [nuevasFechas[i].fecha, usuarioId, actual.id, id]);
+                            fechasNuevas.set(actual.id, nuevasFechas[i].fecha);
                             reescritas++;
                             console.log(`pushRecibo - Recibo ${id}: fecha ${formatear(actual.fecha)} -> ${nuevasFechas[i].fecha} (fechas_cargo ${actual.id})`);
                         }
@@ -635,7 +651,10 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
 
                                 // DC-15: al pagar se fija el importe del cargo; al volver a pendiente se vacía
                                 const importeCargo = importeProtegido(existingCargo[0], { estado, comentario: comentarioFinal, importe: c.importe, fecha });
-                                const [updateResult] = await connection.execute('UPDATE fechas_cargo SET estado = ?, comentario = ?, fecha = ?, activo = ?, importe = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [estado, comentarioFinal, fecha, c.activo ?? existingCargo[0].activo, importeCargo, usuarioId, c.id, id]);
+                                const [updateResult] = await connection.execute('UPDATE fechas_cargo SET estado = ?, comentario = ?, activo = ?, importe = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [estado, comentarioFinal, c.activo ?? existingCargo[0].activo, importeCargo, usuarioId, c.id, id]);
+                                // Si el mismo cargo llega dos veces, vale la última
+                                if (existingCargo[0].fecha === fecha) fechasNuevas.delete(existingCargo[0].id);
+                                else fechasNuevas.set(existingCargo[0].id, fecha);
 
                                 // Verificar que la actualización fue efectiva
                                 if (updateResult.affectedRows === 0) {
@@ -647,9 +666,14 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                             }
                         } else {
                             // Insertar si no existe. Sin `activo` nace como el recibo antes de guardar: inactivo solo si lo estaba entero (DC-104)
-                            await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, fecha, estado, c.comentario || '', c.activo ?? (previo?.activo === 0 ? 0 : 1), importeDelCargo(estado, null, c, importe), usuarioId]);
+                            altas.push([id, fecha, estado, c.comentario || '', c.activo ?? (previo?.activo === 0 ? 0 : 1), importeDelCargo(estado, null, c, importe), usuarioId]);
                         }
                     }
+                }
+
+                await cambiarFechasDeCargos(connection, id, fechasNuevas, usuarioId);
+                for (const alta of altas) {
+                    await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?)', alta);
                 }
 
                 // Actualizar el valor de activo para todas las fechas de cargo del recibo
@@ -734,6 +758,11 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
         console.error('API. Error al insertar o actualizar el recibo: ', error);
         if (error.code === 'ER_NO_REFERENCED_ROW_2' && String(error.message).includes('fk_recibos_cuenta')) {
             throw new ErrorDeNegocio('La cuenta indicada no existe');
+        }
+        if (nombreDeIndiceDuplicado(error) === 'uq_fechas_cargo_recibo_fecha') {
+            // MariaDB nombra los valores repetidos: «Duplicate entry '12-2027-03-05'»
+            const [, anio, mes, dia] = String(error.message).match(/(\d{4})-(\d{2})-(\d{2})'/);
+            throw new ErrorDeNegocio(`El recibo ya tiene un cargo el ${dia}/${mes}/${anio}.`, 400);
         }
         throw error;
     } finally {
