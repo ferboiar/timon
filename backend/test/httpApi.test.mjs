@@ -3983,7 +3983,7 @@ describe('F-82: el plan se concilia al editar o cancelar un pago', () => {
     });
 });
 
-describe('F-99: editar un ahorro sin enviar un campo opcional lo conserva (DC-109)', () => {
+describe('F-99 y F-104: guardar ahorros y movimientos (DC-39, DC-109)', () => {
     const prefijo = 'http_f99_' + String(Date.now()).slice(-6) + '_';
     const token = () => banco.tokens.admin;
     const q = async (sql, datos) => (await banco.db.query(sql, datos))[0];
@@ -4052,28 +4052,36 @@ describe('F-99: editar un ahorro sin enviar un campo opcional lo conserva (DC-10
         assert.deepEqual(await leer(id), { ...VACIO, ahorrado: '0.00' });
     });
 
-    test('un movimiento en curso no se pierde al editar sin enviar ahorrado', async () => {
-        const a = await sembrar();
+    /** Lanza `operacion` mientras otra conexión tiene `cambio` sin confirmar; `espero` indica si quedó bloqueada. */
+    async function mientrasOtraConexion(cambio, operacion) {
         const c2 = await (await import('mysql2/promise')).default.createConnection({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT), user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.DB_DATABASE });
         try {
             await c2.beginTransaction();
-            await c2.query("INSERT INTO ahorros_movimientos (ahorro_id, importe, fecha, tipo) VALUES (?, 5, '2027-02-15', 'regular')", [a.id]);
-            await c2.query('UPDATE ahorros SET ahorrado = ahorrado + 5 WHERE id = ?', [a.id]);
-            const promesa = guardar(a, { descripcion: 'otra' });
-            let esperando = false;
-            for (let intento = 0; intento < 200 && !esperando; intento++) {
+            await cambio(c2);
+            const promesa = operacion();
+            let espero = false;
+            for (let intento = 0; intento < 200 && !espero; intento++) {
                 const [[{ n }]] = await c2.query("SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND COMMAND = 'Execute' AND TIME_MS > 100 AND INFO LIKE '%ahorros%'");
-                esperando = Number(n) > 0;
-                if (!esperando) await new Promise((resolver) => setTimeout(resolver, 50));
+                espero = Number(n) > 0;
+                if (!espero) await new Promise((resolver) => setTimeout(resolver, 50));
             }
             await c2.commit();
-            assert.equal((await promesa).estado, 201);
-            assert.ok(esperando, 'el guardado debía esperar al movimiento');
-            assert.deepEqual(await leer(a.id), { ...GUARDADO, descripcion: 'otra', ahorrado: '30.00' });
+            return { respuesta: await promesa, espero };
         } finally {
             await c2.rollback().catch(() => {});
             await c2.end().catch(() => {});
         }
+    }
+
+    test('un movimiento en curso no se pierde al editar sin enviar ahorrado', async () => {
+        const a = await sembrar();
+        const { respuesta, espero } = await mientrasOtraConexion(async (c2) => {
+            await c2.query("INSERT INTO ahorros_movimientos (ahorro_id, importe, fecha, tipo) VALUES (?, 5, '2027-02-15', 'regular')", [a.id]);
+            await c2.query('UPDATE ahorros SET ahorrado = ahorrado + 5 WHERE id = ?', [a.id]);
+        }, () => guardar(a, { descripcion: 'otra' }));
+        assert.equal(respuesta.estado, 201);
+        assert.ok(espero, 'el guardado debía esperar al movimiento');
+        assert.deepEqual(await leer(a.id), { ...GUARDADO, descripcion: 'otra', ahorrado: '30.00' });
     });
 
     test('una edición y un movimiento a la vez, varias veces: el saldo es el inicial más los movimientos', async () => {
@@ -4083,6 +4091,40 @@ describe('F-99: editar un ahorro sin enviar un campo opcional lo conserva (DC-10
             assert.deepEqual(respuestas.map((r) => r.estado), [201, 201]);
             assert.deepEqual(await leer(a.id), { ...GUARDADO, descripcion: 'x' + i, ahorrado: (25 + 5 * i).toFixed(2) });
         }
+    });
+
+    describe('movimientos simultáneos en el mismo ahorro (F-104)', () => {
+        const RONDAS = 5;
+        const editarMov = (a, id, importe) => peticion('POST', '/api/ahorros/movimientos', { token: token(), cuerpo: { id, ahorro_id: a.id, importe, fecha: '2027-01-15', tipo: 'regular' } });
+        const borrarMov = (id) => peticion('DELETE', '/api/ahorros/movimientos/' + id, { token: token() });
+        const importes = async (id) => (await q('SELECT importe FROM ahorros_movimientos WHERE ahorro_id = ? ORDER BY importe', [id])).map((m) => Number(m.importe));
+
+        for (const [caso, lanzar, estados, quedan] of [
+            ['dos altas', (a) => [mover(a, 5), mover(a, -2)], [201, 201], [-2, 3, 5]],
+            ['cuatro altas', (a) => [mover(a, 1), mover(a, 2), mover(a, 4), mover(a, 8)], [201, 201, 201, 201], [1, 2, 3, 4, 8]],
+            ['un alta y la edición de otro', (a, m) => [mover(a, 5), editarMov(a, m, 9)], [201, 201], [5, 9]],
+            ['un alta y el borrado de otro', (a, m) => [mover(a, 5), borrarMov(m)], [201, 200], [5]],
+            ['un alta y la edición del ahorro', (a) => [mover(a, 5), guardar(a)], [201, 201], [3, 5]]
+        ]) {
+            test(`${caso}: se guarda todo una vez y el saldo cuadra`, async () => {
+                for (let i = 0; i < RONDAS; i += 1) {
+                    const a = await sembrar({ ahorrado: '28.00' }, [3]); // 25 de valor inicial más el movimiento
+                    const [{ id: movimiento }] = await q('SELECT id FROM ahorros_movimientos WHERE ahorro_id = ?', [a.id]);
+                    const respuestas = await Promise.all(lanzar(a, movimiento));
+                    assert.deepEqual(respuestas.map((r) => r.estado), estados);
+                    assert.deepEqual(await importes(a.id), quedan);
+                    assert.equal(Number((await leer(a.id)).ahorrado), 25 + quedan.reduce((suma, n) => suma + n, 0));
+                }
+            });
+        }
+
+        test('un alta en un ahorro que se está borrando responde 404', async () => {
+            const a = await sembrar();
+            const { respuesta, espero } = await mientrasOtraConexion((c2) => c2.query('DELETE FROM ahorros WHERE id = ?', [a.id]), () => mover(a, 5));
+            assert.ok(espero, 'el alta debía esperar al borrado');
+            assert.equal(respuesta.estado, 404, JSON.stringify(respuesta.cuerpo));
+            assert.deepEqual(await importes(a.id), []);
+        });
     });
 });
 

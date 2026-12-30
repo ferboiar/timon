@@ -290,6 +290,10 @@ async function pushMovimiento(id, ahorro_id, importe, fecha, tipo, descripcion =
 
                 await connection.execute('UPDATE ahorros_movimientos SET importe = ?, fecha = ?, tipo = ?, descripcion = COALESCE(?, descripcion), modificado_por = ? WHERE id = ? AND ahorro_id = ?', [importe, fecha, tipo, descripcion, usuarioId, id, ahorroId]);
             } else {
+                // DC-39: insertar antes dejaría un bloqueo compartido sobre el ahorro y dos altas a la vez se interbloquearían (F-104)
+                if (!(await bloquearAhorro(connection, ahorroId))) {
+                    throw new ErrorDeNegocio(`Ahorro con ID ${ahorroId} no encontrado`, 404);
+                }
                 console.log(`pushMovimiento - Nuevo movimiento del ahorro ${ahorroId}: importe ${importe}, fecha ${fecha}, tipo ${tipo}, autor ${usuarioId ?? 'sistema'}`);
                 await connection.execute('INSERT INTO ahorros_movimientos (ahorro_id, importe, fecha, tipo, descripcion, modificado_por) VALUES (?, ?, ?, ?, ?, ?)', [ahorro_id, importe, fecha, tipo, descripcion, usuarioId]);
             }
