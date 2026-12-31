@@ -4376,12 +4376,12 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
     const q = async (sql, p) => (await banco.db.query(sql, p))[0];
     const guardar = (cuerpo, token = banco.tokens.admin) => peticion('POST', '/api/recibos', { token, cuerpo });
     const foto = async () => JSON.stringify([await q('SELECT * FROM recibos ORDER BY id'), await q('SELECT * FROM fechas_cargo ORDER BY id')]);
-    const cargo = (extra) => ({ fecha: '2026-04-10', estado: 'pendiente', comentario: 'c', activo: 1, ...extra });
+    const cargo = (extra) => ({ fecha: '2099-04-10', estado: 'pendiente', comentario: 'c', activo: 1, ...extra });
     const recibo = (extra) => ({ concepto: A, periodicidad: 'anual', importe: 50, categoria: 'http_f75_cat', cuenta_id: cta, modoFechas: 'manual', cargo: [cargo()], ...extra });
-    /** Recibo de 2026 con un cargo pendiente personalizado en 33 €. */
+    /** Recibo de 2099 con un cargo pendiente personalizado en 33 €. */
     const sembrar = async () => {
-        const r = (await q("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES ('http_f75_orig', 'anual', 50, ?, ?, 1, '2026-03-10')", [cat, cta])).insertId;
-        const c = (await q("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, importe) VALUES (?, '2026-03-10', 'pendiente', 'orig', 33)", [r])).insertId;
+        const r = (await q("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES ('http_f75_orig', 'anual', 50, ?, ?, 1, '2099-03-10')", [cat, cta])).insertId;
+        const c = (await q("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, importe) VALUES (?, '2099-03-10', 'pendiente', 'orig', 33)", [r])).insertId;
         return { r, c };
     };
     const leerCargos = (r) => q("SELECT id, DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, importe, estado, (SELECT r.activo FROM recibos r WHERE r.id = recibo_id) AS activo, comentario, LENGTH(comentario) AS bytes FROM fechas_cargo WHERE recibo_id = ? ORDER BY id", [r]);
@@ -4454,7 +4454,7 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         const s = await sembrar();
         const ops = operaciones(s);
         const antes = await foto();
-        const FECHAS = ['2026-02-31', '2026-13-01', 'no-fecha', '2026-3-5', '2026/03/05', ' 2026-03-05', '2026-03-05 ', '2026-03-05 10:00:00', '2026-03-05T22:00:00.000Z', '0999-01-01', 20260305, true, ['2026-03-05']];
+        const FECHAS = ['2099-02-31', '2099-13-01', 'no-fecha', '2099-3-5', '2099/03/05', ' 2099-03-05', '2099-03-05 ', '2099-03-05 10:00:00', '2099-03-05T22:00:00.000Z', '0999-01-01', 20260305, true, ['2099-03-05']];
         for (const [op, cuerpo] of ops) {
             for (const v of FECHAS) {
                 await rechaza(cuerpo({ fecha_inicial: v }), 'La fecha inicial debe ser una fecha válida con el formato AAAA-MM-DD.', op + ' fecha_inicial ' + JSON.stringify(v));
@@ -4474,7 +4474,7 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
             await rechaza(cuerpo({}, { id: v }), 'El parámetro cargo.id debe ser un número entero positivo', 'cargo.id ' + JSON.stringify(v));
             await rechaza(cuerpo({ id: v }), 'El parámetro id debe ser un número entero positivo', 'id ' + JSON.stringify(v));
         }
-        for (const v of [undefined, null, '']) await rechaza(recibo({ id: s.r, modoFechas: undefined, fecha_inicial: '2026-05-05', cargo: v }), 'Para editar un recibo en modo manual hay que indicar cargo.', String(v));
+        for (const v of [undefined, null, '']) await rechaza(recibo({ id: s.r, modoFechas: undefined, fecha_inicial: '2099-05-05', cargo: v }), 'Para editar un recibo en modo manual hay que indicar cargo.', String(v));
         // fecha null con id: la pantalla lo envía al vaciar la fecha; el estado no llegaba a comprobarse
         assert.match((await guardar(recibo({ id: s.r, cargo: [{ id: s.c, fecha: null, estado: 'otro' }] }))).cuerpo.error, /^El estado del cargo debe ser uno de/);
         assert.equal(await foto(), antes);
@@ -4484,14 +4484,14 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         for (const v of ['abc', '0', '21x', 21.5, -1, true, [21], 999999]) assert.equal((await alta({ cargo: [cargo({ id: v })] })).cargos.length, 1, 'alta cargo.id ' + JSON.stringify(v));
         const basura = [undefined, null, [], 'abc', {}, 5, ['x'], [null], [[]], [{ fecha: 'no-fecha', importe: 'abc', comentario: 5, estado: 'otro', id: 'abc' }]];
         for (const v of basura) {
-            const creado = await alta({ modoFechas: 'auto', fecha_inicial: '2026-05-05', cargo: v });
-            assert.deepEqual(creado.cargos.map((c) => [c.fecha, c.importe, c.comentario, c.activo]), [['2026-05-05', null, '', 1]], 'alta auto ' + JSON.stringify(v));
+            const creado = await alta({ modoFechas: 'auto', fecha_inicial: '2099-05-05', cargo: v });
+            assert.deepEqual(creado.cargos.map((c) => [c.fecha, c.importe, c.comentario, c.activo]), [['2099-05-05', null, '', 1]], 'alta auto ' + JSON.stringify(v));
         }
         for (const v of basura) {
             const s = await sembrar();
-            const r = await guardar(recibo({ id: s.r, modoFechas: 'auto', fecha_inicial: '2026-05-05', cargo: v }));
+            const r = await guardar(recibo({ id: s.r, modoFechas: 'auto', fecha_inicial: '2099-05-05', cargo: v }));
             assert.equal(r.estado, 201, 'edición auto ' + JSON.stringify(v) + JSON.stringify(r));
-            assert.deepEqual((await leerCargos(s.r)).map((c) => [c.fecha, c.importe, c.comentario, c.activo]), [['2026-05-05', '33.00', 'orig', 1]], 'edición auto ' + JSON.stringify(v));
+            assert.deepEqual((await leerCargos(s.r)).map((c) => [c.fecha, c.importe, c.comentario, c.activo]), [['2099-05-05', '33.00', 'orig', 1]], 'edición auto ' + JSON.stringify(v));
         }
         // Un cargo sin fecha y sin id no se guarda: sus demás campos tampoco se comprueban
         const creado = await alta({ cargo: [cargo(), { id: null, fecha: null, estado: 'otro', importe: 'abc', comentario: 5 }] });
@@ -4502,7 +4502,7 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         for (const [valor, guardado] of [[0, 0], [1, 1], [false, 0], [true, 1], [null, 1], [undefined, 1]]) {
             assert.equal((await alta({ cargo: [cargo({ activo: valor })] })).cargos[0].activo, guardado, 'alta ' + valor);
             const s = await sembrar();
-            for (const [op, cuerpo] of [...operaciones(s).slice(1), ['auto', () => recibo({ id: s.r, modoFechas: 'auto', fecha_inicial: '2026-05-05', cargo: [{ activo: valor }] })]]) {
+            for (const [op, cuerpo] of [...operaciones(s).slice(1), ['auto', () => recibo({ id: s.r, modoFechas: 'auto', fecha_inicial: '2099-05-05', cargo: [{ activo: valor }] })]]) {
                 await q('UPDATE recibos SET activo = 1 WHERE id = ?', [s.r]);
                 assert.equal((await guardar(cuerpo({}, { activo: valor }))).estado, 201, op + ' ' + valor);
                 assert.equal((await leerCargos(s.r))[0].activo, guardado, op + ' ' + valor);
@@ -4517,12 +4517,12 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         }
         const s = await sembrar();
         const antes = await foto();
-        for (const v of ['0', '1', 'abc', 2]) await rechaza(recibo({ id: s.r, modoFechas: 'auto', fecha_inicial: '2026-05-05', cargo: [{ activo: v }] }), 'El campo activo del cargo debe ser 0 o 1.', 'auto ' + v);
+        for (const v of ['0', '1', 'abc', 2]) await rechaza(recibo({ id: s.r, modoFechas: 'auto', fecha_inicial: '2099-05-05', cargo: [{ activo: v }] }), 'El campo activo del cargo debe ser 0 o 1.', 'auto ' + v);
         assert.equal(await foto(), antes);
     });
 
     test('alta automática: el activo del primer elemento vale para todos los cargos que se generan; sin él, nacen activos (U-37)', async () => {
-        const auto = (cargo) => ({ periodicidad: 'trimestral', modoFechas: 'auto', fecha_inicial: '2026-05-05', cargo });
+        const auto = (cargo) => ({ periodicidad: 'trimestral', modoFechas: 'auto', fecha_inicial: '2099-05-05', cargo });
         const VACIO = { id: null, fecha: null };
         for (const [lista, guardado] of [
             [undefined, 1],
@@ -4537,7 +4537,7 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
             [[{ activo: 0 }, { activo: 1 }], 0]
         ]) {
             const { cargos } = await alta(auto(lista));
-            assert.deepEqual(cargos.map((c) => [c.fecha, c.estado, c.activo]), ['05', '08', '11'].map((mes) => [`2026-${mes}-05`, 'pendiente', guardado]), JSON.stringify(lista));
+            assert.deepEqual(cargos.map((c) => [c.fecha, c.estado, c.activo]), ['05', '08', '11'].map((mes) => [`2099-${mes}-05`, 'pendiente', guardado]), JSON.stringify(lista));
         }
         const antes = await foto();
         for (const activo of ['0', '1', '', 'abc', 2, -1, [], {}]) await rechaza(recibo(auto([{ ...VACIO, activo }])), 'El campo activo del cargo debe ser 0 o 1.', 'activo ' + JSON.stringify(activo));
@@ -4559,11 +4559,11 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
                 const s = await con();
                 await editar(s.r, { cargo: [primero] });
                 assert.deepEqual(await leerCargos(s.r), s.antes, 'solo el recibo');
-                await editar(s.r, { cargo: [primero, cargo({ id: s.c, fecha: '2026-03-10', comentario: 'nuevo' }), cargo({ fecha: '2026-12-10' })] });
+                await editar(s.r, { cargo: [primero, cargo({ id: s.c, fecha: '2099-03-10', comentario: 'nuevo' }), cargo({ fecha: '2099-12-10' })] });
                 assert.deepEqual((await leerCargos(s.r)).map((c) => [c.activo, c.comentario]), [[previo, 'nuevo'], [previo, 'c']], 'un cargo y una fecha nueva');
             }
             const auto = await con();
-            await editar(auto.r, { modoFechas: 'auto', fecha_inicial: '2026-03-10', cargo: [{ activo: null }] });
+            await editar(auto.r, { modoFechas: 'auto', fecha_inicial: '2099-03-10', cargo: [{ activo: null }] });
             assert.deepEqual(await activos(auto.r), [previo], 'automático');
 
             // Con activo, cambia el recibo
@@ -4575,7 +4575,7 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
             // Comportamiento anterior no deseado (hasta F-91): con fecha y sin activo valía 1 y reactivaba el recibo
             for (const activo of [undefined, null]) for (const extra of [{}, { id: true }]) {
                 const s = await con();
-                await editar(s.r, { cargo: [{ ...cargo(extra.id ? { id: s.c, fecha: '2026-03-10' } : { fecha: '2026-12-10' }), activo }] });
+                await editar(s.r, { cargo: [{ ...cargo(extra.id ? { id: s.c, fecha: '2099-03-10' } : { fecha: '2099-12-10' }), activo }] });
                 assert.deepEqual([...new Set(await activos(s.r))], [previo], JSON.stringify([activo, extra]));
             }
         }
@@ -4611,7 +4611,7 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
     });
 
     test('el límite del JSON completo (100 KB) es otro: actúa antes de llegar a Recibos', async () => {
-        const dos = recibo({ cargo: [cargo({ comentario: 'a'.repeat(65535) }), cargo({ fecha: '2026-05-10', comentario: 'a'.repeat(65535) })] });
+        const dos = recibo({ cargo: [cargo({ comentario: 'a'.repeat(65535) }), cargo({ fecha: '2099-05-10', comentario: 'a'.repeat(65535) })] });
         const antes = await foto();
         const { resultado, lineas } = await conCapturaDeConsola(() => guardar(dos));
         assert.deepEqual([resultado.estado, lineas.some((l) => /entity too large/.test(l)), lineas.some((l) => /recibos/.test(l))], [500, true, false]);
@@ -4627,12 +4627,12 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         const antes = await foto();
         for (const id of [undefined, s.r]) {
             const primero = cargo({ id: id && s.c, estado: 'cargado', comentario: 'cambiado' });
-            await rechaza(recibo({ id, concepto: 'http_f75_parcial', importe: 60, cargo: [primero, cargo({ fecha: '2026-05-10', importe: 100000000 })] }), 'El importe del cargo supera el límite permitido.', 'segundo cargo');
-            const { resultado, lineas } = await conCapturaDeConsola(() => guardar(recibo({ id, concepto: 'http_f75_parcial', importe: 60, cuenta_id: 999999, cargo: [primero, cargo({ fecha: '2026-05-10' })] })));
+            await rechaza(recibo({ id, concepto: 'http_f75_parcial', importe: 60, cargo: [primero, cargo({ fecha: '2099-05-10', importe: 100000000 })] }), 'El importe del cargo supera el límite permitido.', 'segundo cargo');
+            const { resultado, lineas } = await conCapturaDeConsola(() => guardar(recibo({ id, concepto: 'http_f75_parcial', importe: 60, cuenta_id: 999999, cargo: [primero, cargo({ fecha: '2099-05-10' })] })));
             assert.deepEqual([resultado.estado, resultado.cuerpo], [400, { error: 'La cuenta indicada no existe' }]);
             assert.ok(lineas.some((l) => l.includes('ER_NO_REFERENCED_ROW_2')), 'la clave foránea falla con la transacción abierta');
             // Aquí el fallo llega después de actualizar el recibo y su primer cargo
-            if (id) await rechaza(recibo({ id, concepto: 'http_f75_parcial', importe: 60, cargo: [primero, cargo({ id: 999999, fecha: '2026-05-10' })] }), 'El cargo indicado no pertenece a este recibo.', 'rollback');
+            if (id) await rechaza(recibo({ id, concepto: 'http_f75_parcial', importe: 60, cargo: [primero, cargo({ id: 999999, fecha: '2099-05-10' })] }), 'El cargo indicado no pertenece a este recibo.', 'rollback');
         }
         assert.equal(await foto(), antes);
     });
@@ -4645,42 +4645,42 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
         for (const lista of [undefined, null, []]) {
             const etiqueta = String(JSON.stringify(lista));
             for (const modoFechas of [undefined, null, '']) {
-                await rechaza(recibo({ modoFechas, fecha_inicial: '2026-05-05', cargo: lista }), FALTA_FECHA, JSON.stringify(modoFechas) + ' ' + etiqueta);
+                await rechaza(recibo({ modoFechas, fecha_inicial: '2099-05-05', cargo: lista }), FALTA_FECHA, JSON.stringify(modoFechas) + ' ' + etiqueta);
                 await rechaza(recibo({ modoFechas, cargo: lista }), lista ? FALTA_FECHA : NINGUNO, 'sin fecha_inicial ' + etiqueta);
             }
-            await rechaza(recibo({ fecha_inicial: '2026-05-05', cargo: lista }), MANUAL, 'manual ' + etiqueta);
+            await rechaza(recibo({ fecha_inicial: '2099-05-05', cargo: lista }), MANUAL, 'manual ' + etiqueta);
         }
         assert.equal(await foto(), antes);
         // Lo demás no cambia: con una fecha no hace falta el modo, y al editar una lista vacía sigue sin tocar los cargos
-        assert.deepEqual((await alta({ modoFechas: undefined })).cargos.map((c) => c.fecha), ['2026-04-10']);
+        assert.deepEqual((await alta({ modoFechas: undefined })).cargos.map((c) => c.fecha), ['2099-04-10']);
         assert.equal((await guardar(recibo({ id: s.r, concepto: 'http_f75_orig', modoFechas: undefined, cargo: [] }))).estado, 201);
-        assert.deepEqual((await leerCargos(s.r)).map((c) => [c.fecha, c.importe]), [['2026-03-10', '33.00']]);
+        assert.deepEqual((await leerCargos(s.r)).map((c) => [c.fecha, c.importe]), [['2099-03-10', '33.00']]);
     });
 
     test('alta manual sin fechas: 400; con ellas, fecha_inicial es la primera informada de la lista y se mantiene DC-14', async () => {
         const antes = await foto();
-        for (const fechas of [[null], [null, null], [undefined], [''], ['1970-01-01']]) for (const extra of [{}, { modoFechas: undefined }, { fecha_inicial: '2026-05-05' }]) {
+        for (const fechas of [[null], [null, null], [undefined], [''], ['1970-01-01']]) for (const extra of [{}, { modoFechas: undefined }, { fecha_inicial: '2099-05-05' }]) {
             await rechaza(recibo({ ...extra, cargo: fechas.map((fecha) => cargo({ fecha })) }), FALTA_FECHA, JSON.stringify([fechas, extra]));
         }
-        for (const fechas of [['2026-12-12', '2027-01-01'], ['2027-01-01', '2026-12-12'], [null, '2027-01-01', '2026-12-12']]) {
+        for (const fechas of [['2099-12-12', '2100-01-01'], ['2100-01-01', '2099-12-12'], [null, '2100-01-01', '2099-12-12']]) {
             const r = await guardar(recibo({ cargo: fechas.map((fecha) => cargo({ fecha })) }));
             const [primera, otra] = fechas.filter(Boolean);
             assert.equal(r.estado, 400);
             assert.ok(r.cuerpo.error.startsWith('Todas las fechas de un recibo deben ser del año ' + primera.slice(0, 4) + ' (DC-14). Fuera de ese año: ' + otra + '.'), r.cuerpo.error);
         }
         assert.equal(await foto(), antes);
-        for (const [fechas, inicial] of [[['2026-09-09', '2026-02-02'], '2026-09-09'], [[null, '2026-09-09', '2026-02-02'], '2026-09-09'], [['1970-01-01', '2026-05-05'], '2026-05-05']]) {
+        for (const [fechas, inicial] of [[['2099-09-09', '2099-02-02'], '2099-09-09'], [[null, '2099-09-09', '2099-02-02'], '2099-09-09'], [['1970-01-01', '2099-05-05'], '2099-05-05']]) {
             const creado = await alta({ cargo: fechas.map((fecha) => cargo({ fecha })) });
             assert.equal(creado.inicial, inicial, JSON.stringify(fechas));
             assert.deepEqual(creado.cargos.map((c) => c.fecha), fechas.filter((f) => f && f !== '1970-01-01'));
         }
-        assert.equal((await alta({ fecha_inicial: '2026-01-02' })).inicial, '2026-01-02', 'fecha_inicial informada manda');
+        assert.equal((await alta({ fecha_inicial: '2099-01-02' })).inicial, '2099-01-02', 'fecha_inicial informada manda');
         // Edición: sin fechas no se rechaza y no cambian ni fecha_inicial ni los cargos
         const s = await sembrar();
         for (const lista of [[{ id: null, fecha: null }], [{ id: s.c, fecha: null, estado: 'pendiente', comentario: 'orig', activo: 1 }]]) {
             assert.equal((await guardar(recibo({ id: s.r, concepto: 'http_f75_orig', cargo: lista }))).estado, 201);
-            assert.equal((await leerRecibo(s.r)).inicial, '2026-03-10');
-            assert.deepEqual((await leerCargos(s.r)).map((c) => [c.fecha, c.importe, c.comentario]), [['2026-03-10', '33.00', 'orig']]);
+            assert.equal((await leerRecibo(s.r)).inicial, '2099-03-10');
+            assert.deepEqual((await leerCargos(s.r)).map((c) => [c.fecha, c.importe, c.comentario]), [['2099-03-10', '33.00', 'orig']]);
         }
     });
 
@@ -4822,7 +4822,7 @@ describe('F-87: el borrado de un recibo solo afecta a la fecha y al id pedidos',
 // F-98 (#399), DC-117. Medido antes del cambio (2026-12-30): todos los rechazos de aquí respondían 201 y dejaban dos cargos el mismo día.
 describe('F-98: un recibo no puede tener dos cargos en la misma fecha', () => {
     const q = async (sql, p) => (await banco.db.query(sql, p))[0];
-    const [ENE, FEB, MAR, ABR, MAY] = ['01', '02', '03', '04', '05'].map((mes) => `2027-${mes}-05`);
+    const [ENE, FEB, MAR, ABR, MAY] = ['01', '02', '03', '04', '05'].map((mes) => `2099-${mes}-05`);
     const REPETIDO = (fecha) => `El recibo ya tiene un cargo el ${fecha.split('-').reverse().join('/')}.`;
     let cat;
     let cta;
