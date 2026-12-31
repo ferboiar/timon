@@ -76,6 +76,9 @@ test.describe('Autenticación', () => {
         // Sin marcar «Recordarme», el token va a `sessionStorage` (`Login.vue`).
         const tokenSesion = await page.evaluate(() => sessionStorage.getItem('token'));
         expect(tokenSesion).toBeTruthy();
+
+        // La fuente de los iconos se descarga de verdad: sin ella la suite pasaba igual (S-43).
+        expect(await page.evaluate(async () => (await document.fonts.load('16px primeicons')).map((f) => f.status))).toEqual(['loaded']);
     });
 
     test('cierra sesión desde el menú de perfil', async ({ paginaAuth: page }) => {

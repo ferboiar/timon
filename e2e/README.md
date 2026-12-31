@@ -136,7 +136,7 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 | `tests/helpers/ui.mjs` | Helpers de interfaz comunes (`tarjeta`, `fila`, `abrirFila`, `confirmar`, `esperarListado`, …) |
 | `tests/helpers/api.mjs` | Utilidades de API (`origenApi`, `peticionApi`, `listadoApi`, `clienteDeEstado`, `idDeSesion`) |
 | `tests/helpers/diagnostico.mjs` | Adjuntos de fallo (`testInfo.attach`) sin secretos |
-| `tests/auth.spec.mjs` | Login incorrecto, login correcto, cierre de sesión y revocación del token anterior (S-04a); instancia única de `useAuth` con un solo intervalo (F-54) |
+| `tests/auth.spec.mjs` | Login incorrecto, login correcto con la fuente de los iconos cargada (S-43), cierre de sesión y revocación del token anterior (S-04a); instancia única de `useAuth` con un solo intervalo (F-54) |
 | `tests/cambioPasswordPropia.spec.mjs` | Cambio de la propia contraseña: usuario desechable admin, token nuevo, sesión activa y token anterior revocado (S-04a) |
 | `tests/loginLimite.spec.mjs` | Límite de intentos: cinco fallos con un usuario inexistente y 429 visible, también con acentos o un carácter invisible en el nombre (S-39); un usuario legítimo sigue entrando (S-04b, DC-63) |
 | `tests/categorias.spec.mjs` | Flujo serial sobre una sola sesión, con el límite de 30 caracteres del nombre (F-55) |
