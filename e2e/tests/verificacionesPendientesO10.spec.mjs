@@ -16,13 +16,15 @@
  * El caso de U-13 escribe recibos del año siguiente en la base del servidor: antes de escribir nada
  * exige que la base en uso termine en `_test` (`exigirBaseDePrueba`, S-27/S-29), leída de
  * `GET /api/db-config` y de `#db-database`; sobre otra base se omite con el motivo a la vista y, si
- * la API no devuelve la base, falla. `E2E_DB_CONFIG` ya no decide nada aquí. El resto no modifica
+ * la API no devuelve la base, falla. Su recibo de un año anterior se prepara en la base de pruebas
+ * (`helpers/ejercicioCerrado.mjs`, DC-119): sin `E2E_DB_CONFIG` se omite. El resto no modifica
  * datos ajenos y limpia sus datos `e2e_` en `afterEach`.
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
+import { SIN_CONEXION, pasarAlAnioAnterior } from './helpers/ejercicioCerrado.mjs';
 import { abrirAjustes, exigirBaseDePrueba, urlDe } from './helpers/timon.mjs';
 import { abrirAhorros, abrirAnticipos, abrirFila, abrirRecibos, dialogoConfirmar, fila, filas, filtrar, tarjeta } from './helpers/ui.mjs';
 
@@ -74,9 +76,9 @@ async function crearReciboMensualConPagado(page, { api, anio, concepto }) {
 }
 
 /** Crea un recibo anual con un cargo en el estado indicado (manual). */
-async function crearReciboAnual(page, { api, anio, concepto, estadoCargo = 'pendiente', fechaInicial = null }) {
+async function crearReciboAnual(page, { api, anio, concepto, estadoCargo = 'pendiente' }) {
     const { categoria, cuenta_id } = await catalogos(page, api);
-    const fecha = fechaInicial ?? `${anio}-12-31`;
+    const fecha = `${anio}-12-31`;
     const cuerpo = {
         concepto,
         periodicidad: 'anual',
@@ -318,6 +320,7 @@ test.describe('O-10: borrado de un recibo con cargos pagados en pantalla', () =>
 
 test.describe('O-10 / U-13: ejecución real desde Ajustes', () => {
     test('la vista previa de hoy habilita Generar ahora y la ejecución responde 200', async ({ paginaSesion: page }) => {
+        test.skip(!process.env.E2E_DB_CONFIG, SIN_CONEXION);
         const ubicacion = await abrirRecibos(page);
         const concepto = await nombre('e2e_gen_rec', LIMITES.recibos);
 
@@ -328,8 +331,10 @@ test.describe('O-10 / U-13: ejecución real desde Ajustes', () => {
         await abrirAjustes(page, 'Base de Datos');
         await exigirBaseDePrueba(page);
 
-        // Un recibo de hace dos años garantiza un candidato para la vista previa de hoy
-        await crearReciboAnual(page, { ...estado, concepto: estado.recibo, fechaInicial: `${Number(estado.anio) - 2}-01-15` });
+        // Un recibo del año anterior, sin el de este, garantiza un candidato para la vista previa de hoy
+        await crearReciboAnual(page, { ...estado, concepto: estado.recibo });
+        const [id] = await idsDelRecibo(page, { ...estado, concepto: estado.recibo });
+        await pasarAlAnioAnterior(id);
 
         try {
             await page.goto(urlDe('/settings'), { waitUntil: 'domcontentloaded' });

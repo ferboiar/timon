@@ -390,20 +390,20 @@ base en uso de `GET /api/db-config` y de `#db-database` y aplica la regla pura d
   pantalla y API no coinciden. `#db-database` solo contrasta: no es una señal independiente.
 
 En `configuracionBd.spec.mjs` la guarda cubre los casos que guardan o restauran configuración (`b`,
-`e`, `g3` y `h3`). Solo la guarda de U-13 dejó de depender de `E2E_DB_CONFIG` (S-29): ese caso ya no
-se omite por la variable. `g3` sigue necesitándola para decidir si se ejecuta, porque escribe en el
+`e`, `g3` y `h3`). Solo la guarda de U-13 dejó de depender de `E2E_DB_CONFIG` (S-29): su guarda no
+la mira, aunque desde DC-119 el caso la necesita para preparar su recibo. `g3` sigue necesitándola para decidir si se ejecuta, porque escribe en el
 fichero de configuración de las E2E, y la variable no dice sobre qué base se escribe. No llevan guarda
 `d` (el 413 lo corta multer antes de restaurar), `f` (solo lee y descarga), `g1` ni `h2` (sus `PUT`
 responden 400 antes de escribir).
 
 **Recibos de un año anterior: la suite escribe en la base de pruebas (DC-119).** El servidor ya no deja crearlos, tampoco
-a un administrador. Los 14 casos que los necesitan (7 de `recibosBorrado.spec.mjs` y 7 de `recibosHistoricoPagado.spec.mjs`)
+a un administrador. Los 15 casos que los necesitan (7 de `recibosBorrado.spec.mjs`, 7 de `recibosHistoricoPagado.spec.mjs` y U-13)
 crean el recibo en el año en curso por la API y `helpers/ejercicioCerrado.mjs` lo pasa al anterior con un único `UPDATE`.
 Es la única escritura directa en la base de toda la suite. Lee la conexión de `E2E_DB_CONFIG`, no la copia ni crea ningún
 fichero, y **falla sin conectar si la base no termina en `_test`** (lo prueba `backend/test/basePruebasE2E.test.mjs`).
-Sin `E2E_DB_CONFIG`, esos 14 casos se omiten con el motivo a la vista.
+Sin `E2E_DB_CONFIG`, esos 15 casos se omiten con el motivo a la vista.
 
-Por eso la línea base de omitidos es de **22** en un entorno sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR` ni `E2E_DB_CONFIG` sobre una base que no termina en `_test` (cuando el lanzador arranca los servidores publica `E2E_LOG_SERVIDOR` automáticamente, así que `g2` solo se omite si ya estaban vivos sin exportar la variable): `b`, `e`, `g2`, `g3`, `h1`, `h2`, `h3` U-13 (`verificacionesPendientesO10.spec.mjs`, que se omite por el nombre de la base y ya no por la variable) y los 14 de recibos de un año anterior. Sobre la **réplica `_test`** arrancada por el lanzador (sin `E2E_MANT_USER` ni `E2E_DB_CONFIG`), la pasada completa omite **19** casos (`b`, `g3`, `h1`, `h2` y `h3` de `configuracionBd.spec.mjs` y esos 14), ya que `e` y U-13 superan la guarda `_test` y el lanzador publica `E2E_LOG_SERVIDOR` para `g2`.
+Por eso la línea base de omitidos es de **22** en un entorno sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR` ni `E2E_DB_CONFIG` sobre una base que no termina en `_test` (cuando el lanzador arranca los servidores publica `E2E_LOG_SERVIDOR` automáticamente, así que `g2` solo se omite si ya estaban vivos sin exportar la variable): `b`, `e`, `g2`, `g3`, `h1`, `h2`, `h3` U-13 (`verificacionesPendientesO10.spec.mjs`, que se omite por el nombre de la base y, desde DC-119, también sin la variable) y los otros 14 de recibos de un año anterior. Sobre la **réplica `_test`** arrancada por el lanzador (sin `E2E_MANT_USER` ni `E2E_DB_CONFIG`), la pasada completa omite **20** casos (`b`, `g3`, `h1`, `h2` y `h3` de `configuracionBd.spec.mjs` y esos 15), ya que `e` supera la guarda `_test` y el lanzador publica `E2E_LOG_SERVIDOR` para `g2`.
 
 El volcado que descarga `f)` es una copia de los datos reales y **no llega a disco**: se queda en un
 `Buffer` en memoria y `e)` lo sube con `setInputFiles({ name, mimeType, buffer })`, igual que `d)` con

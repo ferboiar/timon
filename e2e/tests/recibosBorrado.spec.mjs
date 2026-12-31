@@ -340,19 +340,20 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         const delAnio = (anio) => filasInactivas.filter({ has: page.getByRole('cell', { name: String(anio), exact: true }) });
         await expect(delAnio(ANTES)).toHaveCount(1);
 
-        // El lápiz de cada fila edita su propio recibo y envía el mismo cargo que antes
+        // El del año anterior enseña sus datos sin dejar cambiarlos (DC-119)
         const dialogo = page.getByRole('dialog', { name: 'Detalle del recibo' });
-        for (const [anio, id] of [
-            [ANTES, viejo],
-            [ANIO, nuevo]
-        ]) {
-            await delAnio(anio).locator('button:has(.pi-pencil)').click();
-            await dialogo.locator('#importe').fill('25');
-            const [guardado] = await Promise.all([page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/recibos')), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
-            await expect(dialogo).toBeHidden();
-            const enviado = guardado.postDataJSON();
-            expect([enviado.id, enviado.importe, enviado.cargo.filter((c) => c.id).map((c) => [c.fecha, c.activo])]).toEqual([id, 25, [[`${anio}-02-10`, 0]]]);
-        }
+        await delAnio(ANTES).locator('button:has(.pi-pencil)').click();
+        await expect(dialogo.locator('#importe')).toBeDisabled();
+        await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(dialogo).toBeHidden();
+
+        // El lápiz de la otra fila edita su propio recibo y envía el mismo cargo que antes
+        await delAnio(ANIO).locator('button:has(.pi-pencil)').click();
+        await dialogo.locator('#importe').fill('25');
+        const [guardado] = await Promise.all([page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/recibos')), dialogo.getByRole('button', { name: 'Guardar' }).click()]);
+        await expect(dialogo).toBeHidden();
+        const enviado = guardado.postDataJSON();
+        expect([enviado.id, enviado.importe, enviado.cargo.filter((c) => c.id).map((c) => [c.fecha, c.activo])]).toEqual([nuevo, 25, [[`${ANIO}-02-10`, 0]]]);
 
         await papelera(delAnio(ANIO));
         await confirmar(page, `borrar el recibo «${concepto}» (${ANIO}) con sus 3 cargos?`);
