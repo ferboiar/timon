@@ -93,8 +93,8 @@ function validarCargos(cargo, esEdicion) {
         if (c === null || typeof c !== 'object' || Array.isArray(c)) {
             throw new ErrorDeNegocio('Cada elemento de cargo debe ser un objeto.', 400);
         }
-        // Al editar, el activo del primer cargo se aplica a todas las fechas del recibo, aunque él no se guarde
-        if (esEdicion && i === 0) validarActivo(c.activo);
+        // El activo del primer elemento es el del recibo (DC-118), aunque ese elemento no se guarde
+        if (i === 0) validarActivo(c.activo);
         if (c.fecha === '1970-01-01' || (!c.fecha && !(esEdicion && c.id))) return;
 
         if (esEdicion && c.id) leerEnteroPositivo(c.id, 'cargo.id');

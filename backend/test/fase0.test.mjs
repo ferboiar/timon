@@ -622,7 +622,7 @@ describe('Migración 0013: un cargo por recibo y día (F-98, DC-117)', () => {
     const indice = async () => (await db.query("SELECT NON_UNIQUE, COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'fechas_cargo' AND INDEX_NAME = 'uq_fechas_cargo_recibo_fecha' ORDER BY SEQ_IN_INDEX", [dbName]))[0].map((f) => [Number(f.NON_UNIQUE), f.COLUMN_NAME]);
     const PUESTO = [[0, 'recibo_id'], [0, 'fecha']];
     const cargos = async () => JSON.stringify((await db.query('SELECT * FROM fechas_cargo ORDER BY id'))[0]);
-    const insertar = (fecha, estado, activo = 1) => db.query("INSERT INTO fechas_cargo (recibo_id, fecha, estado, activo, comentario) VALUES (?, ?, ?, ?, '')", [recibo, fecha, estado, activo]);
+    const insertar = (fecha, estado) => db.query("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, ?, ?, '')", [recibo, fecha, estado]);
 
     before(async () => {
         sqlMigracion = await readFile(new URL('../src/db/migrations/0013_un_cargo_por_dia.sql', import.meta.url), 'utf8');
@@ -648,9 +648,9 @@ describe('Migración 0013: un cargo por recibo y día (F-98, DC-117)', () => {
         }
     });
 
-    test('rechaza un segundo cargo el mismo día en cualquier estado, activo o no', async () => {
-        for (const [estado, activo] of [['pendiente', 1], ['cargado', 1], ['rechazado', 1], ['pendiente', 0]]) {
-            await assert.rejects(() => insertar('2027-03-05', estado, activo), { code: 'ER_DUP_ENTRY' });
+    test('rechaza un segundo cargo el mismo día en cualquier estado', async () => {
+        for (const estado of ['pendiente', 'cargado', 'rechazado']) {
+            await assert.rejects(() => insertar('2027-03-05', estado), { code: 'ER_DUP_ENTRY' });
         }
     });
 
@@ -660,6 +660,72 @@ describe('Migración 0013: un cargo por recibo y día (F-98, DC-117)', () => {
         const antes = await cargos();
         await assert.rejects(() => ejecutarMigracion(db, sqlMigracion), /0013: hay recibos con dos cargos en la misma fecha/);
         assert.deepEqual([await indice(), await cargos()], [[], antes]);
+    });
+});
+
+describe('Migración 0014: «activo» pasa de los cargos al recibo (F-97, DC-118)', () => {
+    let sqlMigracion;
+    let recibos;
+    const columnas = async () => (await db.query("SELECT TABLE_NAME AS tabla, COLUMN_TYPE AS tipo, IS_NULLABLE AS nula, COLUMN_DEFAULT AS defecto FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND COLUMN_NAME = 'activo' AND TABLE_NAME IN ('recibos', 'fechas_cargo')", [dbName]))[0].map((c) => ({ ...c }));
+    const DESPUES = [{ tabla: 'recibos', tipo: 'tinyint(1)', nula: 'NO', defecto: '1' }];
+    const procedimiento = async () => (await db.query("SELECT ROUTINE_DEFINITION AS cuerpo FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ? AND ROUTINE_NAME = 'generar_recibos_anio'", [dbName]))[0][0].cuerpo;
+    const auxiliares = async () => (await db.query("SELECT COUNT(*) AS n FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ? AND ROUTINE_NAME LIKE 'timon\\_0014%'", [dbName]))[0][0].n;
+    /** Todo menos `activo`: la migración no puede cambiar nada más, tampoco quién modificó el recibo ni cuándo. */
+    const resto = async () => {
+        const lista = async (tabla) => (await db.query(`SELECT * FROM ${tabla} ORDER BY id`))[0].map((f) => Object.entries(f).filter(([campo]) => campo !== 'activo'));
+        return JSON.stringify([await lista('recibos'), await lista('fechas_cargo')]);
+    };
+    const activos = async () => (await db.query('SELECT activo FROM recibos WHERE id IN (?) ORDER BY id', [recibos]))[0].map((r) => r.activo);
+    /** Vuelve al esquema de la 0013, con el `activo` indicado en los cargos de cada recibo. */
+    const esquemaAnterior = async (porRecibo) => {
+        await db.query("ALTER TABLE fechas_cargo ADD COLUMN IF NOT EXISTS activo tinyint(1) NOT NULL DEFAULT '1' AFTER fecha");
+        await db.query('ALTER TABLE recibos DROP COLUMN IF EXISTS activo');
+        for (const [i, valores] of porRecibo.entries()) for (const [j, activo] of valores.entries()) await db.query('UPDATE fechas_cargo SET activo = ? WHERE id = (SELECT id FROM (SELECT id FROM fechas_cargo WHERE recibo_id = ? ORDER BY id LIMIT 1 OFFSET ' + j + ') x)', [activo, recibos[i]]);
+    };
+
+    before(async () => {
+        sqlMigracion = await readFile(new URL('../src/db/migrations/0014_activo_del_recibo.sql', import.meta.url), 'utf8');
+        recibos = [];
+        for (const cargos of [['cargado', 'pendiente'], ['cargado', 'rechazado'], []]) {
+            const { insertId } = (await db.query("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial, updated_at) VALUES ('zz-m14', 'mensual', 10, (SELECT MIN(id) FROM categorias), (SELECT MIN(id) FROM cuentas), 2, '2027-02-05', '2020-01-01 00:00:00')"))[0];
+            for (const [i, estado] of cargos.entries()) await db.query("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, ?, ?, '')", [insertId, `2027-0${i + 2}-05`, estado]);
+            recibos.push(insertId);
+        }
+    });
+
+    after(async () => {
+        await db.query('DELETE FROM fechas_cargo WHERE recibo_id IN (?)', [recibos]);
+        await db.query('DELETE FROM recibos WHERE id IN (?)', [recibos]);
+        await ejecutarMigracion(db, sqlMigracion);
+    });
+
+    test('desde el esquema anterior: inactivo si lo estaban todos sus cargos, activo si no tenía ninguno; repetirla no cambia nada', async () => {
+        await esquemaAnterior([[1, 1], [0, 0]]);
+        const antes = await resto();
+        for (let i = 0; i < 2; i += 1) {
+            await ejecutarMigracion(db, sqlMigracion);
+            assert.deepEqual([await columnas(), await activos(), await auxiliares()], [DESPUES, [1, 0, 1], 0]);
+            assert.equal(await resto(), antes);
+            assert.doesNotMatch(await procedimiento(), /c\.`activo`/);
+        }
+    });
+
+    test('si se cortó después de añadir la columna, repetirla rellena bien', async () => {
+        await esquemaAnterior([[1, 1], [0, 0]]);
+        await db.query("ALTER TABLE recibos ADD COLUMN activo tinyint(1) NOT NULL DEFAULT '1'");
+        await ejecutarMigracion(db, sqlMigracion);
+        assert.deepEqual([await columnas(), await activos()], [DESPUES, [1, 0, 1]]);
+    });
+
+    test('con un recibo a medias se detiene antes de tocar nada', async () => {
+        await esquemaAnterior([[1, 0], [0, 0]]);
+        const foto = async () => JSON.stringify([await columnas(), await resto(), await procedimiento(), (await db.query('SELECT id, activo FROM fechas_cargo ORDER BY id'))[0]]);
+        const antes = await foto();
+        await assert.rejects(() => ejecutarMigracion(db, sqlMigracion), /0014: hay recibos con cargos activos e inactivos/);
+        assert.equal(await foto(), antes);
+        await db.query('UPDATE fechas_cargo SET activo = 1 WHERE recibo_id = ?', [recibos[0]]);
+        await ejecutarMigracion(db, sqlMigracion);
+        assert.deepEqual(await activos(), [1, 0, 1]);
     });
 });
 
@@ -1260,7 +1326,7 @@ describe('Migración 0003: un recibo por año', () => {
     const alta = async (concepto, periodicidad, fechaInicial, fechas) => {
         const [r] = await db.execute('INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES (?, ?, ?, 1, 1, 2, ?)', [concepto, periodicidad, 20, fechaInicial]);
         for (const [fecha, estado] of fechas) {
-            await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, ?, ?, '', 1)", [r.insertId, fecha, estado]);
+            await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, ?, ?, '')", [r.insertId, fecha, estado]);
         }
         return r.insertId;
     };
@@ -1318,9 +1384,9 @@ describe('Migración 0003: un recibo por año', () => {
 
 describe('Procedimiento generar_recibos_anio (DC-17, DC-24, DC-25)', () => {
     const alta = async (concepto, periodicidad, fechaInicial, fechas, { replicar = 1, activo = 1 } = {}) => {
-        const [r] = await db.execute('INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial, replicar) VALUES (?, ?, ?, 1, 1, 2, ?, ?)', [concepto, periodicidad, 35, fechaInicial, replicar]);
+        const [r] = await db.execute('INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial, replicar, activo) VALUES (?, ?, ?, 1, 1, 2, ?, ?, ?)', [concepto, periodicidad, 35, fechaInicial, replicar, activo]);
         for (const [fecha, estado, importe] of fechas) {
-            await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, importe) VALUES (?, ?, ?, '', ?, ?)", [r.insertId, fecha, estado, activo, importe ?? null]);
+            await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, importe) VALUES (?, ?, ?, '', ?)", [r.insertId, fecha, estado, importe ?? null]);
         }
         return r.insertId;
     };
@@ -1375,8 +1441,7 @@ describe('Procedimiento generar_recibos_anio (DC-17, DC-24, DC-25)', () => {
         assert.equal(Number(pendientes.n), 4);
 
         assert.equal(await sucesor(b), undefined, 'DC-102');
-        const [[activos]] = await db.query('SELECT COUNT(*) AS n FROM fechas_cargo WHERE recibo_id = ? AND activo = 1', [a2.id]);
-        assert.equal(Number(activos.n), 4);
+        assert.equal((await db.query('SELECT activo FROM recibos WHERE id = ?', [a2.id]))[0][0].activo, 1);
 
         assert.deepEqual(await fechasDe((await sucesor(c)).id), ['2027-03-15']);
         assert.equal(await sucesor(d), undefined);
@@ -1551,7 +1616,7 @@ describe('Ajustes del sistema y zona horaria (DC-25)', () => {
 
     test('generarRecibosAnio(true) devuelve la vista previa sin escribir nada', async () => {
         const [r] = await db.execute("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES ('Antiguo', 'anual', 10, 1, 1, 2, '2020-03-01')");
-        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, '2020-03-01', 'pendiente', '', 1)", [r.insertId]);
+        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, '2020-03-01', 'pendiente', '')", [r.insertId]);
         const filas = await util.generarRecibosAnio(true);
         assert.ok(filas.some((f) => f.origen_id === r.insertId && f.anio_nuevo === 2021));
         const [[total]] = await db.query('SELECT COUNT(*) AS n FROM recibos');
@@ -1560,7 +1625,7 @@ describe('Ajustes del sistema y zona horaria (DC-25)', () => {
 
     test('con forzar se borra un cargo pagado de un mes cerrado; sin forzar, no', async () => {
         const [r] = await db.execute("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES ('Forzar', 'mensual', 10, 1, 1, 2, '2026-01-05')");
-        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, '2026-01-05', 'cargado', '', 1), (?, '2026-02-05', 'pendiente', '', 1)", [r.insertId, r.insertId]);
+        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, '2026-01-05', 'cargado', ''), (?, '2026-02-05', 'pendiente', '')", [r.insertId, r.insertId]);
         const hoy = new Date(2026, 5, 15);
         await assert.rejects(() => util.deleteRecibo(r.insertId, '2026-01-05', 'mensual', hoy), { status: 409 });
         assert.equal(await util.deleteRecibo(r.insertId, '2026-01-05', 'mensual', hoy, true), true);

@@ -293,7 +293,7 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         await registro.limpiar(clienteDePagina(page, api));
     });
 
-    /** Crea un recibo con sus cargos `[fecha, estado, activo]` y devuelve su id. */
+    /** Crea un recibo con sus cargos `[fecha, estado, activo]` y devuelve su id. Manda el `activo` del primero (DC-118). */
     const crear = async (page, concepto, periodicidad, cargos) => {
         registro.recibo(concepto);
         const categoria = (await listadoApi(page, api, '/api/categorias'))[0].nombre;
@@ -357,14 +357,18 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
     });
 
     test('Inactivos: dice por qué no se puede borrar y no envía nada', async ({ paginaSesion: page }) => {
-        const mixto = await nombre('e2e_bimestral', LIMITES.recibos);
-        await crear(page, mixto, 'bimestral', [[`${ANIO}-02-10`], [`${ANIO}-04-10`, 'pendiente', 1]]);
+        const reactivado = await nombre('e2e_bimestral', LIMITES.recibos);
+        const id = await crear(page, reactivado, 'bimestral', [[`${ANIO}-02-10`], [`${ANIO}-04-10`]]);
         const pendiente = await nombre('e2e_trimestral', LIMITES.recibos);
         await crear(page, pendiente, 'trimestral', [[`${ANTES}-03-10`], [`${ANTES}-06-10`]]);
         await recargarRecibos(page);
 
-        await papelera(enTarjeta(page, 'Inactivos', mixto));
-        await expect(page.getByText('Tiene 1 cargo activo. Edítalo y desactívalo entero antes de borrarlo.', { exact: true })).toBeVisible();
+        // Otra persona lo reactiva con la lista ya cargada
+        const { categoria, cuenta_id } = (await listadoApi(page, api, '/api/recibos')).find((r) => r.id === id);
+        const cuerpo = { id, concepto: reactivado, periodicidad: 'bimestral', importe: 10, categoria, cuenta_id, modoFechas: 'manual', cargo: [{ id: null, fecha: null, activo: 1 }] };
+        expect((await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo })).status).toBe(201);
+        await papelera(enTarjeta(page, 'Inactivos', reactivado));
+        await expect(page.getByText('Tiene 2 cargos activos. Edítalo y desactívalo entero antes de borrarlo.', { exact: true })).toBeVisible();
         await expect(dialogoConfirmar(page)).toBeHidden();
 
         // Si la consulta previa falla, tampoco se pregunta
@@ -383,19 +387,11 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
     test('Inactivos: limpiar borra lo no pagado, conserva los pagados y lo dice antes y después (F-89)', async ({ paginaSesion: page }) => {
         const concepto = await nombre('e2e_trimestral', LIMITES.recibos);
         const id = await crear(page, concepto, 'trimestral', [[`${ANIO}-03-10`, 'cargado'], [`${ANIO}-06-10`, 'cargado'], [`${ANIO}-09-10`, 'rechazado'], [`${ANIO}-12-10`]]);
-        const mixto = await nombre('e2e_bimestral', LIMITES.recibos);
-        await crear(page, mixto, 'bimestral', [
-            [`${ANIO}-02-10`, 'cargado'],
-            [`${ANIO}-04-10`, 'pendiente', 1]
-        ]);
         const c = String(ANIO).slice(-2);
         await recargarRecibos(page);
 
         const fila = enTarjeta(page, 'Inactivos', concepto);
         await expect(papeleraDe(fila)).toHaveCount(0);
-        // Uno con cargos activos no se ofrece limpiar ni se etiqueta, aunque su único inactivo esté pagado
-        await expect(enTarjeta(page, 'Inactivos', mixto)).not.toContainText('Solo pagados');
-        await expect(papeleraDe(enTarjeta(page, 'Inactivos', mixto))).toBeVisible();
         const agrupada = enTarjeta(page, 'Trimestrales', concepto);
 
         await goma(fila).click();

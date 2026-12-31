@@ -1,6 +1,6 @@
 /**
  * Recibos y Calendario: lo pagado se ve aunque el cargo esté inactivo (U-40, DC-99), y lo que deja de verse
- * deja de estar seleccionado (U-42). Editar un recibo conserva qué cargos están activos, también los ocultos (U-44).
+ * deja de estar seleccionado (U-42). Un recibo solo se activa o se desactiva con el interruptor (U-44, F-97, DC-118).
  * Un cargo pagado solo se cambia durante su mes, salvo con el interruptor de DC-21 (F-91, DC-100).
  * El interruptor vale para todos los cargos nuevos (U-37), el número de cada tarjeta cuenta recibos (U-43) y
  * «Mostrar inactivos» se deshabilita si no hay nada oculto (U-45).
@@ -8,8 +8,8 @@
  *
  * Deducciones:
  * - `src/views/pages/visibilidadRecibos.js`: regla única de `ListBills.vue` y `Calendar.vue`.
- * - `ListBills.vue`: «Mostrar inactivos» añade los inactivos sin pagar; la etiqueta «Inactivo» va en cada cargo
- *   y en el recibo si lo están todos.
+ * - `ListBills.vue`: «Mostrar inactivos» añade los inactivos sin pagar; la etiqueta «Inactivo» va en el
+ *   recibo y en cada uno de sus cargos.
  * - `Calendar.vue`: un evento por cargo no mensual y una tabla de totales por mes con su pie.
  *
  * Crea recibos `e2e_…` por API y los borra en `afterEach`. No toca ningún otro dato.
@@ -35,7 +35,7 @@ test.afterEach(async ({ paginaSesion: page }, testInfo) => {
     await registro.limpiar(clienteDePagina(page, api));
 });
 
-/** Crea un recibo de 10 € con sus cargos `[fecha, estado, activo]` y devuelve su concepto. */
+/** Crea un recibo de 10 € con sus cargos `[fecha, estado, activo]` y devuelve su concepto. Manda el `activo` del primero (DC-118). */
 async function crear(page, periodicidad, cargos) {
     const concepto = await nombre(`e2e_${periodicidad}`, LIMITES.recibos);
     registro.recibo(concepto);
@@ -69,10 +69,6 @@ test('Recibos agrupados: se ven los cargos pagados y se ocultan los demás inact
         [`${ANIO}-12-10`, 'pendiente']
     ]);
     const sinPagar = await crear(page, 'bimestral', [[`${ANIO}-02-10`, 'rechazado']]);
-    const mixto = await crear(page, 'mensual', [
-        [`${ANIO}-10-10`, 'pendiente'],
-        [`${ANIO}-11-10`, 'pendiente', 1]
-    ]);
     await recargarRecibos(page);
 
     const fila = enTarjeta(page, 'Trimestrales', pagado);
@@ -93,15 +89,6 @@ test('Recibos agrupados: se ven los cargos pagados y se ocultan los demás inact
     await expect(cargosAbiertos(page)).toHaveCount(1);
     await expect(enTarjeta(page, 'Bimestrales', sinPagar)).toHaveCount(0);
     await expect(enTarjeta(page, 'Inactivos', sinPagar)).toHaveCount(1);
-    await fila.locator('button[aria-expanded]').click();
-
-    // Con cargos activos e inactivos se ven los activos, aunque el primero sea inactivo, y el recibo no se marca
-    const filaMixta = enTarjeta(page, 'Mensuales', mixto);
-    await expect(filaMixta).toHaveCount(1);
-    await expect(etiqueta(filaMixta)).toHaveCount(0);
-    await filaMixta.locator('button[aria-expanded]').click();
-    await expect(cargosAbiertos(page)).toHaveCount(1);
-    await expect(cargosAbiertos(page)).toContainText('10/11/');
 });
 
 test('Anuales: el pagado inactivo se ve en su año y el pendiente inactivo no, tampoco como atrasado (U-40)', async ({ paginaSesion: page }) => {
@@ -202,57 +189,80 @@ const guardar = async (page) => {
 };
 const lapiz = (fila) => fila.locator('button:has(.pi-pencil)').first().click();
 
-test('Editar un recibo con cargos activos e inactivos no cambia cuáles lo están, salvo con el interruptor (U-44)', async ({ paginaSesion: page }) => {
+test('Editar un recibo no lo activa ni lo desactiva, salvo con el interruptor (U-44)', async ({ paginaSesion: page }) => {
     const cargos = [
-        [`${ANIO}-03-10`, 'cargado', 0],
-        [`${ANIO}-06-10`, 'pendiente', 0],
+        [`${ANIO}-03-10`, 'cargado', 1],
+        [`${ANIO}-06-10`, 'pendiente', 1],
         [`${ANIO}-09-10`, 'pendiente', 1]
     ];
-    const mixto = await crear(page, 'trimestral', cargos);
+    const concepto = await crear(page, 'trimestral', cargos);
     await recargarRecibos(page);
-    const fila = enTarjeta(page, 'Trimestrales', mixto);
+    const fila = enTarjeta(page, 'Trimestrales', concepto);
 
-    // Desde el recibo: el interruptor dice lo mismo que la fila, que no lleva «Inactivo»
+    // Desde el recibo
     await lapiz(fila);
     await expect(dialogoRecibo(page).getByText('Recibo activo', { exact: true })).toBeVisible();
     await dialogoRecibo(page).locator('#importe').fill('25');
     await guardar(page);
-    expect(await enBase(page, mixto)).toEqual(cargos);
+    expect(await enBase(page, concepto)).toEqual(cargos);
 
     // Desde un cargo
     await fila.locator('button[aria-expanded]').click();
-    await expect(cargosAbiertos(page)).toHaveCount(2);
+    await expect(cargosAbiertos(page)).toHaveCount(3);
     await lapiz(cargosAbiertos(page).filter({ hasText: '10/09/' }));
     await dialogoRecibo(page).locator('#comentario').fill('revisado');
     await guardar(page);
-    expect(await enBase(page, mixto)).toEqual(cargos);
+    expect(await enBase(page, concepto)).toEqual(cargos);
 
     // Al añadir una fecha
     await fila.locator('button:has(.pi-plus)').click();
     await dialogoRecibo(page).locator('#fecha input').fill(`10/12/${ANIO}`);
     await page.keyboard.press('Tab');
     await guardar(page);
-    expect(await enBase(page, mixto)).toEqual([...cargos, [`${ANIO}-12-10`, 'pendiente', 1]]);
+    expect(await enBase(page, concepto)).toEqual([...cargos, [`${ANIO}-12-10`, 'pendiente', 1]]);
 
-    // El interruptor sí se aplica a todos, también a los que no se ven
+    // El interruptor sí
     await recargarRecibos(page);
     await lapiz(fila);
     await dialogoRecibo(page).getByRole('switch').first().click();
     await guardar(page);
-    expect((await enBase(page, mixto)).map((c) => c[2])).toEqual([0, 0, 0, 0]);
+    expect((await enBase(page, concepto)).map((c) => c[2])).toEqual([0, 0, 0, 0]);
 });
 
-test('Editar un anual con cargos activos e inactivos no cambia cuáles lo están (U-44)', async ({ paginaSesion: page }) => {
+test('Un diálogo abierto antes de que otro desactive el recibo guarda lo demás y no lo reactiva (F-97)', async ({ paginaSesion: page }) => {
     const cargos = [
-        [`${ANIO}-04-10`, 'pendiente', 0],
-        [`${ANIO}-11-10`, 'pendiente', 1]
+        [`${ANIO}-06-10`, 'pendiente', 1],
+        [`${ANIO}-09-10`, 'pendiente', 1]
     ];
-    const anual = await crear(page, 'anual', cargos);
+    const inactivos = cargos.map(([fecha, estado]) => [fecha, estado, 0]);
+    const concepto = await crear(page, 'trimestral', cargos);
+    const [{ id, categoria, cuenta_id }] = (await listadoApi(page, api, '/api/recibos')).filter((r) => r.concepto === concepto);
+    /** Lo que haría otra persona desde su sesión: usar el interruptor. */
+    const otro = async (activo) => {
+        const cuerpo = { id, concepto, periodicidad: 'trimestral', importe: 10, categoria, cuenta_id, modoFechas: 'manual', cargo: [{ id: null, fecha: null, activo }] };
+        expect((await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo })).status).toBe(201);
+    };
     await recargarRecibos(page);
-    await lapiz(enTarjeta(page, 'Anuales', anual));
+    const fila = enTarjeta(page, 'Trimestrales', concepto);
+
+    // Desde el recibo
+    await lapiz(fila);
+    await expect(dialogoRecibo(page).getByText('Recibo activo', { exact: true })).toBeVisible();
+    await otro(0);
     await dialogoRecibo(page).locator('#importe').fill('25');
     await guardar(page);
-    expect(await enBase(page, anual)).toEqual(cargos);
+    expect(await enBase(page, concepto)).toEqual(inactivos);
+    await expect(enTarjeta(page, 'Inactivos', concepto)).toContainText('25,00');
+
+    // Desde un cargo
+    await otro(1);
+    await recargarRecibos(page);
+    await fila.locator('button[aria-expanded]').click();
+    await lapiz(cargosAbiertos(page).filter({ hasText: '10/09/' }));
+    await otro(0);
+    await dialogoRecibo(page).locator('#comentario').fill('revisado');
+    await guardar(page);
+    expect(await enBase(page, concepto)).toEqual(inactivos);
 });
 
 /** Alta por pantalla de un trimestral: `modo` es 'auto', 'manual' o 'sin primera' (la primera fecha vacía). */
@@ -323,13 +333,13 @@ async function numeros(page) {
     return lista;
 }
 
-test('El número de cada tarjeta cuenta recibos con algún cargo inactivo, no cargos (U-43)', async ({ paginaSesion: page }) => {
+test('El número de cada tarjeta cuenta recibos inactivos, no cargos (U-43)', async ({ paginaSesion: page }) => {
     test.skip(await conInactivosAjenos(page), AJENOS);
     const [mar, jun] = [`${ANIO}-03-10`, `${ANIO}-06-10`];
     for (const [periodicidad, cargos] of [
         ['anual', [[mar], [jun]]],
         ['trimestral', [[mar], [jun]]],
-        ['trimestral', [[mar], [jun, 1]]],
+        ['trimestral', [[mar], [jun]]],
         ['trimestral', [[mar, 1]]],
         ['bimestral', [[`${ANTES}-02-10`]]],
         ['mensual', [[mar], [jun]]]

@@ -167,7 +167,7 @@ async function insertarRecibo({ concepto, propietarioId, anio, periodicidad = 'a
 
     for (let n = 0; n < cargos; n++) {
         const mes = String(n + 1).padStart(2, '0');
-        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, ?, 'pendiente', '', 1)", [id, `${anio}-${mes}-15`]);
+        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, ?, 'pendiente', '')", [id, `${anio}-${mes}-15`]);
     }
 
     return id;
@@ -181,6 +181,7 @@ before(async () => {
 
     // Esquema anterior a la 0011: se aplica lo anterior y después se ensayan, en orden, su transición (F-63) y la de la 0012.
     const migraciones = (await readdir(new URL('../src/db/migrations/', import.meta.url))).filter((f) => f.endsWith('.sql') && f < MIGRACION_0011).sort();
+    const posteriores = (await readdir(new URL('../src/db/migrations/', import.meta.url))).filter((f) => f.endsWith('.sql') && f > MIGRACION_0012).sort();
     for (const fichero of migraciones) {
         await ejecutarMigracion(db, await readFile(new URL(`../src/db/migrations/${fichero}`, import.meta.url), 'utf8'));
     }
@@ -202,6 +203,7 @@ before(async () => {
     await db.query("INSERT INTO categorias (id, nombre, descripcion, propietario_id) VALUES (1, 'f49-general', NULL, 2)");
 
     await ensayar0012();
+    for (const fichero of posteriores) await ejecutarMigracion(db, await readFile(new URL(`../src/db/migrations/${fichero}`, import.meta.url), 'utf8'));
 
     Object.assign(process.env, {
         DB_HOST: conexion.host,
