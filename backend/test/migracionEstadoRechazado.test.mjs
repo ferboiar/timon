@@ -11,11 +11,14 @@
 // no se omite, porque una omisión no es evidencia.
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 
 import mysql from 'mysql2/promise';
 
 import { ejecutarMigracion } from '../../scripts/basePruebas.mjs';
+
+// DC-119: no se crean ni se editan recibos de un año cerrado. Con el reloj fijo, estas fechas valen cualquier año
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-15T12:00:00Z') });
 
 const base = (process.env.TEST_DB_NAME ?? 'conta_hogar_test').replace(/_test$/, '');
 const dbName = base + '_dc01_test';
@@ -188,7 +191,9 @@ describe('Atrasados con rechazado (DC-01)', () => {
     const RANGO_ATRASADOS = '1900-01-01a2025-12-31';
 
     test('el cargo rechazado de un año anterior aparece como atrasado', async () => {
-        await pushRecibo(undefined, 'zz-dc01-atrasado', 'mensual', 10, 'General', [{ fecha: '2025-05-10', estado: 'rechazado', comentario: '', activo: 1 }], 1, 1, '2025-05-10', 'manual');
+        // En la base: la aplicación no crea recibos de un año cerrado (DC-119)
+        const [{ insertId }] = await db.query("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, propietario_id, cuenta_id, fecha_inicial) VALUES ('zz-dc01-atrasado', 'mensual', 10, 1, 1, 1, '2025-05-10')");
+        await db.query("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, '2025-05-10', 'rechazado', '')", [insertId]);
 
         const atrasados = await getRecibos({ periodicidad: 'mensual', estado: 'pendiente,rechazado', fecha: RANGO_ATRASADOS });
         assert.ok(atrasados.some((fila) => fila.concepto === 'zz-dc01-atrasado'), 'un rechazado sigue debiéndose y entra en atrasados');

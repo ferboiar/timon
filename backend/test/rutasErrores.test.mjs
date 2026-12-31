@@ -491,7 +491,7 @@ describe('DC-75: guarda estática de la regla de privacidad', () => {
         assert.equal(texto.includes('WITH RECURSIVE anteriores'), true);
         assert.equal(texto.includes('posteriores (id, recibo_origen_id)'), true);
         assert.equal(/ORDER BY id FOR UPDATE/.test(texto), true, 'no bloquea en orden ascendente de id');
-        assert.equal(texto.includes('SELECT es_privado, propietario_id, importe, activo FROM recibos WHERE id = ? FOR UPDATE'), true, 'no relee la privacidad con bloqueo');
+        assert.equal(texto.includes('SELECT es_privado, propietario_id, importe, activo, concepto, periodicidad, categoria_id, cuenta_id, fecha_inicial FROM recibos WHERE id = ? FOR UPDATE'), true, 'no relee la privacidad con bloqueo');
         assert.equal(texto.includes('async function aplicarPrivacidadEnCadena'), true);
     });
 });

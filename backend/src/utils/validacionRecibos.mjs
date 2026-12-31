@@ -159,6 +159,22 @@ export function cambiaCargoPagado(guardado, nuevo, importeRecibo) {
     );
 }
 
+/**
+ * ¿Cambiaría `nuevo` los datos de un recibo guardado? (DC-119). La pantalla los reenvía todos al pagar un cargo, así que solo
+ * cuenta lo que difiere. Lo que estaba vacío se puede completar: la API lo exige y, si no, no se podría pagar.
+ */
+export function cambiaDatosRecibo(guardado, nuevo) {
+    const difiere = (campo, leer = (v) => v) => guardado[campo] !== null && leer(guardado[campo]) !== leer(nuevo[campo]);
+    return (
+        difiere('concepto', normalizarConceptoRecibo) ||
+        difiere('periodicidad') ||
+        difiere('importe', Number) ||
+        difiere('categoria_id', Number) ||
+        difiere('cuenta_id', Number) ||
+        (Boolean(nuevo.fecha_inicial) && difiere('fecha_inicial'))
+    );
+}
+
 /** Valida el id y la fecha de un borrado (F-87); sin fecha se borra el recibo entero, así que una vacía se rechaza. */
 export function validarBorradoRecibo({ id, fecha } = {}) {
     leerEnteroPositivo(id, 'id');

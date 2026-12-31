@@ -4,10 +4,13 @@
 // Requiere el servicio de docker-compose.test.yml (ver backend/test/README.md).
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { after, before, beforeEach, describe, test } from 'node:test';
+import { after, before, beforeEach, describe, mock, test } from 'node:test';
 import mysql from 'mysql2/promise';
 import { ErrorDeNegocio } from '../src/utils/errorDeNegocio.mjs';
 import { ejecutarMigracion } from '../../scripts/basePruebas.mjs';
+
+// DC-119: no se crean ni se editan recibos de un año cerrado. Con el reloj fijo, estas fechas valen cualquier año
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-15T12:00:00Z') });
 
 const dbName = process.env.TEST_DB_NAME ?? 'conta_hogar_test';
 const conexion = {

@@ -3,12 +3,15 @@
 // Negativa: usuario no admin con `permitirFueraDeAnio: true` recibe 400 de DC-14.
 // Control: un administrador con el mismo cuerpo recibe 201.
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 
 import express from 'express';
 import jwt from 'jsonwebtoken';
 
 import { abrirBaseConservada } from '../../scripts/basePruebas.mjs';
+
+// DC-119: no se crean ni se editan recibos de un año cerrado. Con el reloj fijo, estas fechas valen cualquier año
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-15T12:00:00Z') });
 
 let basePruebas;
 let servidor;

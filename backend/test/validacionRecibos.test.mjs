@@ -8,6 +8,7 @@ import {
     IMPORTE_MAXIMO_RECIBO,
     LONGITUD_MAXIMA_CONCEPTO_RECIBO,
     cambiaCargoPagado,
+    cambiaDatosRecibo,
     fechasInformadas,
     normalizarConceptoRecibo,
     validarBorradoRecibo,
@@ -291,5 +292,23 @@ describe('F-89: validarLimpieza', () => {
         for (const estado of ['', 'pagado', null, 0]) assert.match(mensaje({ cargos: [{ ...C, estado }] }), /estado del cargo/);
         for (const fecha of ['', undefined, '2026-02-31', '2026-03-10T00:00:00Z', 20260310]) assert.match(mensaje({ cargos: [{ ...C, fecha }] }), /fecha del cargo/);
         assert.match(mensaje({ id: '1x' }), /parámetro id/);
+    });
+});
+
+describe('F-92, DC-119: qué cuenta como cambio en los datos de un recibo', () => {
+    const guardado = { concepto: 'luz', periodicidad: 'mensual', importe: '50.00', categoria_id: 3, cuenta_id: 7, fecha_inicial: '2025-01-10' };
+    const enviado = { ...guardado, importe: 50 };
+
+    test('lo mismo escrito de otra forma no es un cambio', () => {
+        for (const igual of [{}, { concepto: ' LUZ ' }, { importe: '50.0' }, { cuenta_id: '7' }, { fecha_inicial: undefined }, { fecha_inicial: null }, { fecha_inicial: '' }]) assert.equal(cambiaDatosRecibo(guardado, { ...enviado, ...igual }), false, JSON.stringify(igual));
+        assert.equal(cambiaDatosRecibo({ ...guardado, concepto: 'Luz' }, enviado), false, 'guardado antes de DC-31');
+    });
+
+    test('cada campo distinto es un cambio', () => {
+        for (const otro of [{ concepto: 'gas' }, { periodicidad: 'anual' }, { importe: 50.01 }, { categoria_id: 4 }, { cuenta_id: 8 }, { fecha_inicial: '2025-01-11' }]) assert.equal(cambiaDatosRecibo(guardado, { ...enviado, ...otro }), true, JSON.stringify(otro));
+    });
+
+    test('completar lo que estaba vacío no es un cambio', () => {
+        for (const campo of Object.keys(guardado)) assert.equal(cambiaDatosRecibo({ ...guardado, [campo]: null }, enviado), false, campo);
     });
 });

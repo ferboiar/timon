@@ -30,11 +30,14 @@
 // Si el usuario de pruebas no puede crear la base, la prueba FALLA con el error real: no se omite.
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 import mysql from 'mysql2/promise';
 
 import { filtrarVisibles } from '../src/utils/autorizacion.mjs';
 import { ejecutarMigracion } from '../../scripts/basePruebas.mjs';
+
+// DC-119: no se crean ni se editan recibos de un año cerrado. Con el reloj fijo, estas fechas valen cualquier año
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-15T12:00:00Z') });
 
 const base = (process.env.TEST_DB_NAME ?? 'conta_hogar_test').replace(/_test$/, '');
 const dbName = base + '_f49_test';

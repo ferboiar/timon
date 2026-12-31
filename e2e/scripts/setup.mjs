@@ -168,7 +168,7 @@ function avisarOmitidos() {
 
     if (!process.env.E2E_MANT_USER || !process.env.E2E_MANT_PASSWORD) faltan.push('E2E_MANT_USER/E2E_MANT_PASSWORD (b, h1, h2, h3)');
     if (!process.env.E2E_LOG_SERVIDOR) faltan.push('E2E_LOG_SERVIDOR (g2)');
-    if (!process.env.E2E_DB_CONFIG) faltan.push('E2E_DB_CONFIG (g3)');
+    if (!process.env.E2E_DB_CONFIG) faltan.push('E2E_DB_CONFIG (g3 y los recibos de un año anterior)');
 
     if (faltan.length > 0) {
         console.warn(`[omitidos] faltan ${faltan.join(' · ')}: esos casos se omitirán. Revisa el escenario en e2e/README.md`);

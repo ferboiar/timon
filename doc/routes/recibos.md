@@ -67,7 +67,7 @@ Cada elemento del array `cargo` debe contener:
 | `fecha` | String | Fecha del cargo: de calendario, `YYYY-MM-DD`, entre los años 1000 y 9999 (DC-96). Un cargo sin fecha (vacía) ni `id`, o con `1970-01-01`, se ignora: no se guarda ni se validan sus demás campos, salvo el `activo` del primero. Sin fecha pero con `id`, al editar se actualiza el resto y se conserva la fecha |
 | `estado` | String | Estado del cargo: `pendiente`, `cargado` o `rechazado` (DC-01). Obligatorio con fecha, donde `''` equivale a `pendiente`; al editar sin fecha, si se omite se conserva |
 | `importe` | Number o texto decimal | Importe real del cargo: de 0 a `99999999.99` y con dos decimales como máximo. Omitido, `null` o `''` cuenta como no indicado; un texto no válido, como un espacio, responde 400 y no se toma por 0 (F-75). Al pasarlo a cargado siempre se guarda; en un cargo pendiente solo si difiere del importe del recibo (si coincide, el cargo sigue al recibo). Si no se indica, se conserva el que ya tuviera o, al pagar, el del recibo (DC-15) |
-| `comentario` | String | Comentario opcional, texto bien formado de hasta 65 535 bytes UTF-8, medidos sobre el texto tal como se guarda (F-71). `null` se guarda vacío |
+| `comentario` | String | Comentario opcional, texto bien formado de hasta 65 535 bytes UTF-8, medidos sobre el texto tal como se guarda (F-71). Al editar, omitido o `null` conserva el guardado y `''` lo borra (DC-109, F-99); en un alta se guarda vacío |
 | `activo` | Boolean/Number | Solo cuenta el del **primer elemento**, que es el del recibo (ver debajo). En los demás se valida y no tiene efecto |
 
 #### `activo` del recibo (F-97, DC-118)
@@ -129,13 +129,31 @@ Se compara lo que quedaría guardado con la fila actual, leída con bloqueo; no 
 | `estado` | El texto; con fecha, `''` es `pendiente` | `cargado`, u omitido en un elemento sin fecha |
 | `fecha` | `AAAA-MM-DD`. Con hora no llega a compararse: es un 400 de campo | La misma fecha, u omitida |
 | `importe` | El valor numérico: `10`, `'10'` y `'10.00'` son iguales. Si el guardado está vacío, se compara con el del recibo antes de editar, que es el que se ve | Omitido, `null` o `''`, que conservan el guardado (DC-15) |
-| `comentario` | El texto exacto; omitido o `null` equivale a `''` | El mismo texto. **Con fecha, omitir el comentario de un pagado que lo tiene es un cambio**, porque lo borraría. Sin fecha, omitirlo conserva el guardado; `null` lo borraría y es un cambio |
+| `comentario` | El texto exacto; `''` lo borra | El mismo texto, omitido o `null`, que conservan el guardado (DC-109, F-99) |
 
 - **Sin cambios** se admite, y el cargo conserva su importe aunque esté vacío y cambie el del recibo.
-- **No se bloquea** pagar un cargo atrasado, editar uno sin pagar, los datos del recibo, su `activo` ni añadir fechas. Un atrasado recién pagado queda protegido en el acto.
+- **No se bloquea** pagar un cargo atrasado, editar uno sin pagar ni el `activo` del recibo; tampoco, si su año no está cerrado, sus datos ni añadir fechas. Un atrasado recién pagado queda protegido en el acto.
 - **Automático** y `generar-fechas` nunca cambian un pagado, tampoco con `permitirPagados`.
 - Con `permitirPagados: true`, un administrador puede hacer cualquiera de esos cambios y queda traza.
-- **Límite conocido (`F-92`, [#389](https://github.com/ferboiar/timon/issues/389)):** el servidor no aplica `DC-20`. En un año cerrado deja cambiar los datos del recibo y añadirle cargos.
+
+#### Ejercicio cerrado (DC-20, DC-119, F-92)
+
+Un recibo es de un ejercicio cerrado si el año de su `fecha_inicial` es anterior al actual, en la zona horaria de los ajustes. No cuenta el año de sus cargos. No hay permiso que lo salte, tampoco para un administrador.
+
+| Petición sobre un año cerrado | Respuesta |
+|---|---|
+| Cambiar un cargo pendiente o rechazado: estado, importe, comentario o fecha dentro de su año | Se admite |
+| `activo` del primer elemento y `es_privado` | Se admite |
+| Un cargo pagado | Su propia regla (sección anterior) |
+| Cambiar `concepto`, `periodicidad`, `importe`, `categoria`, `cuenta_id` o `fecha_inicial` | `409` «El ejercicio AAAA está cerrado: solo se pueden cambiar los cargos sin pagar y activar o desactivar el recibo.» |
+| Un cargo sin `id`, o `modoFechas: 'auto'` | El mismo `409` |
+| Mover un cargo, pagado o no, fuera del año del recibo | Sin `permitirFueraDeAnio`, el `400` de DC-14. Con él, `409` «El ejercicio AAAA está cerrado: sus cargos no pueden pasar a otro año.» Uno que ya estaba fuera se puede devolver a su año |
+| Crear un recibo | `400` «No se puede crear un recibo de AAAA: ese ejercicio está cerrado.» |
+| Pasar a un año cerrado uno abierto (solo posible con `permitirFueraDeAnio`) | `400` «No se puede pasar el recibo a AAAA: ese ejercicio está cerrado.» |
+
+- **Los datos siguen siendo obligatorios** y se comparan con los guardados, leídos con bloqueo. Reenviarlos iguales no es un cambio: `50` y `'50.00'` lo son, y el concepto se compara normalizado. Lo que estaba vacío se puede completar.
+- **Un rechazo no escribe nada**, tampoco los cargos válidos de la misma petición.
+- **Borrar y limpiar** no cambian.
 
 ### Eliminar un recibo (DELETE /api/recibos/:id)
 
@@ -180,7 +198,7 @@ Añade, pendientes y activas, las fechas que faltan en el año en curso (DC-22).
 | 200 | `creadas` indica cuántas se han añadido; 0 si no faltaba ninguna |
 | 400 | «El parámetro id debe ser un número entero positivo». Antes la base leía `15abc` como 15 y actuaba sobre ese recibo (`F-94`) |
 | 404 | El recibo no existe o no es visible |
-| 409 | «El ejercicio de este recibo está cerrado.» |
+| 409 | «El ejercicio de este recibo está cerrado.»: el año del recibo, o el de su último cargo, es anterior al actual |
 | 409 | «El recibo está inactivo. Reactívalo para añadir fechas.» (`F-93`, DC-102) |
 | 409 | El recibo no tiene fechas de cargo |
 

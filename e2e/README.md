@@ -47,7 +47,7 @@ Para ejecutar la **suite completa**, la forma recomendada es usar la **réplica 
 cd e2e
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia (recomendado)
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias   # argumentos para Playwright
-npx playwright test --list         # los 147 tests declarados en 25 ficheros, sin ejecutarlos
+npx playwright test --list         # los 150 tests declarados en 25 ficheros, sin ejecutarlos
 ```
 
 Mientras `O-55` esté abierto, la **suite completa** se ejecuta en tres tandas, una detrás de otra y sobre el mismo commit (`DC-108`). En una sola pasada, las pruebas del final tardan alrededor del doble:
@@ -144,7 +144,7 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 | `tests/erroresConexion.spec.mjs` | Base de Datos: mensaje de usuario ante una conexión inalcanzable, sin guardar nada |
 | `tests/usuarios.spec.mjs` | Usuarios: alta `e2e_` y duplicado con el mensaje completo del servidor |
 | `tests/recibosBorrado.spec.mjs` | Recibos: el diálogo de borrado muestra el concepto del recibo (no crea ni borra datos) y la selección independiente de anuales y mensuales con el borrado múltiple desde la barra (U-22); y el borrado en «Inactivos», Anuales y recibos agrupados, con y sin el interruptor de DC-21 (U-38, U-39), y de un recibo junto con el de su año siguiente (U-41); y limpiar lo no pagado de un inactivo y reactivarlo (F-89); y mover un cargo a la fecha de otro, que se rechaza (F-98); crea y borra sus recibos `e2e_…` |
-| `tests/recibosHistoricoPagado.spec.mjs` | Recibos y Calendario: qué se ve y se suma de un recibo inactivo (U-40, DC-99) y qué queda seleccionado al ocultarlo o cambiar de año (U-42), y que un recibo solo se activa o se desactiva con el interruptor, también con un diálogo abierto antes de que otro lo desactive (U-37, U-44, F-97), y que un pagado cerrado no se cambia desde «Inactivos» ni con un diálogo antiguo, salvo con el interruptor de DC-21 (F-91); y el número de inactivos de cada tarjeta y el botón «Mostrar inactivos» (U-43, U-45); crea y borra sus recibos `e2e_…` |
+| `tests/recibosHistoricoPagado.spec.mjs` | Recibos y Calendario: qué se ve y se suma de un recibo inactivo (U-40, DC-99) y qué queda seleccionado al ocultarlo o cambiar de año (U-42), y que un recibo solo se activa o se desactiva con el interruptor, también con un diálogo abierto antes de que otro lo desactive (U-37, U-44, F-97), y que un pagado cerrado no se cambia desde «Inactivos» ni con un diálogo antiguo, salvo con el interruptor de DC-21 (F-91); y que de un año anterior no se crean ni se editan los datos, pero se pagan y se desactivan (F-92); y el número de inactivos de cada tarjeta y el botón «Mostrar inactivos» (U-43, U-45); crea y borra sus recibos `e2e_…` |
 | `tests/anticiposBorradoMultiple.spec.mjs` | Anticipos: borrado múltiple desde la barra (F-39); «No» no envía ninguna petición y conserva la selección, «Sí» borra los dos anticipos (uno con pago) con un único `DELETE /api/anticipos` y avisa «Éxito», y un 500 avisa «Error» y conserva las filas; crea y borra anticipos `e2e_f39_ant_…` |
 | `tests/anticiposFechaPropuesta.spec.mjs` | Anticipos: la fecha propuesta de un pago manual respeta la periodicidad (F-40); un anticipo trimestral con `fecha_inicio` 2027-01-31 y un pago del 2027-03-31 propone 2027-06-30 (anclaje en el día 31) en «Añadir un pago» y en «Añadirlo en un nuevo»; crea y borra un `e2e_f40_ant_…` |
 | `tests/anticiposConciliacion.spec.mjs` | Anticipos: resumen del plan al editar o cancelar un pago, advertencias que no caducan, avisos previos al cancelar y recuperar, y los cuatro 400 con el diálogo abierto (F-82, U-36, F-101, DC-98, DC-110); respuestas reales del servidor, salvo la que quita `plan`; crea y borra un `e2e_f82_ant_…` por prueba |
@@ -318,8 +318,8 @@ que **no pueden ejecutarse contra la base de desarrollo**. El procedimiento es:
 
 2. Arranca la aplicación apuntando a ese fichero, nunca al real:
    `DB_CONFIG_PATH=<ruta> npm run nas`.
-3. Ejecuta la suite con `E2E_DB_CONFIG=<ruta>` (solo lo necesita `g3`, que siembra y borra una CA en
-   ese fichero) y, si se quieren cubrir las reglas de mantenimiento, `E2E_MANT_USER` y
+3. Ejecuta la suite con `E2E_DB_CONFIG=<ruta>` (lo necesitan los recibos de un año anterior y
+   `g3`, que siembra y borra una CA en ese fichero) y, si se quieren cubrir las reglas de mantenimiento, `E2E_MANT_USER` y
    `E2E_MANT_PASSWORD`.
    Las variables que evitan omisiones son dos: `E2E_MANT_USER` y `E2E_MANT_PASSWORD` (casos `b`,
    `h1`, `h2` y `h3`). `E2E_LOG_SERVIDOR` ya no se exporta a mano: la suite publica la ruta del log
@@ -390,13 +390,20 @@ base en uso de `GET /api/db-config` y de `#db-database` y aplica la regla pura d
   pantalla y API no coinciden. `#db-database` solo contrasta: no es una señal independiente.
 
 En `configuracionBd.spec.mjs` la guarda cubre los casos que guardan o restauran configuración (`b`,
-`e`, `g3` y `h3`). Solo la guarda de U-13 dejó de depender de `E2E_DB_CONFIG` (S-29): ese caso ya no
-se omite por la variable. `g3` sigue necesitándola para decidir si se ejecuta, porque escribe en el
+`e`, `g3` y `h3`). Solo la guarda de U-13 dejó de depender de `E2E_DB_CONFIG` (S-29): su guarda no
+la mira, aunque desde DC-119 el caso la necesita para preparar su recibo. `g3` sigue necesitándola para decidir si se ejecuta, porque escribe en el
 fichero de configuración de las E2E, y la variable no dice sobre qué base se escribe. No llevan guarda
 `d` (el 413 lo corta multer antes de restaurar), `f` (solo lee y descarga), `g1` ni `h2` (sus `PUT`
 responden 400 antes de escribir).
 
-Por eso la línea base de omitidos es de **8** en un entorno sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR` ni `E2E_DB_CONFIG` sobre una base que no termina en `_test` (cuando el lanzador arranca los servidores publica `E2E_LOG_SERVIDOR` automáticamente, así que `g2` solo se omite si ya estaban vivos sin exportar la variable): `b`, `e`, `g2`, `g3`, `h1`, `h2`, `h3` y U-13 (`verificacionesPendientesO10.spec.mjs`, que se omite por el nombre de la base y ya no por la variable). Sobre la **réplica `_test`** arrancada por el lanzador (sin `E2E_MANT_USER` ni `E2E_DB_CONFIG`), la pasada completa omite **5** casos (`b`, `g3`, `h1`, `h2` y `h3` de `configuracionBd.spec.mjs`), ya que `e` y U-13 superan la guarda `_test` y el lanzador publica `E2E_LOG_SERVIDOR` para `g2`.
+**Recibos de un año anterior: la suite escribe en la base de pruebas (DC-119).** El servidor ya no deja crearlos, tampoco
+a un administrador. Los 15 casos que los necesitan (7 de `recibosBorrado.spec.mjs`, 7 de `recibosHistoricoPagado.spec.mjs` y U-13)
+crean el recibo en el año en curso por la API y `helpers/ejercicioCerrado.mjs` lo pasa al anterior con un único `UPDATE`.
+Es la única escritura directa en la base de toda la suite. Lee la conexión de `E2E_DB_CONFIG`, no la copia ni crea ningún
+fichero, y **falla sin conectar si la base no termina en `_test`** (lo prueba `backend/test/basePruebasE2E.test.mjs`).
+Sin `E2E_DB_CONFIG`, esos 15 casos se omiten con el motivo a la vista.
+
+Por eso la línea base de omitidos es de **22** en un entorno sin `E2E_MANT_USER`, `E2E_LOG_SERVIDOR` ni `E2E_DB_CONFIG` sobre una base que no termina en `_test` (cuando el lanzador arranca los servidores publica `E2E_LOG_SERVIDOR` automáticamente, así que `g2` solo se omite si ya estaban vivos sin exportar la variable): `b`, `e`, `g2`, `g3`, `h1`, `h2`, `h3` U-13 (`verificacionesPendientesO10.spec.mjs`, que se omite por el nombre de la base y, desde DC-119, también sin la variable) y los otros 14 de recibos de un año anterior. Sobre la **réplica `_test`** arrancada por el lanzador (sin `E2E_MANT_USER` ni `E2E_DB_CONFIG`), la pasada completa omite **20** casos (`b`, `g3`, `h1`, `h2` y `h3` de `configuracionBd.spec.mjs` y esos 15), ya que `e` supera la guarda `_test` y el lanzador publica `E2E_LOG_SERVIDOR` para `g2`.
 
 El volcado que descarga `f)` es una copia de los datos reales y **no llega a disco**: se queda en un
 `Buffer` en memoria y `e)` lo sube con `setInputFiles({ name, mimeType, buffer })`, igual que `d)` con

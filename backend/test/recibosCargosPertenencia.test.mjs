@@ -7,12 +7,15 @@
 // - Con fecha: la rama manual que actualiza fecha, estado y comentario se comporta igual.
 // - Control: guardar A con sus propios cargos funciona en las dos ramas.
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 
 import express from 'express';
 import jwt from 'jsonwebtoken';
 
 import { abrirBaseConservada } from '../../scripts/basePruebas.mjs';
+
+// DC-119: no se crean ni se editan recibos de un año cerrado. Con el reloj fijo, estas fechas valen cualquier año
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-15T12:00:00Z') });
 
 const PROPIETARIO = 25;
 

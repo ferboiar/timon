@@ -18,7 +18,7 @@ El componente `ListBills` permite la administración completa de recibos periód
 - Búsqueda de texto por tabla y filtro de actividad; no hay un selector específico del estado de pago
 - Selector de año en la barra superior: se muestran los cargos del año elegido (por defecto el actual) y, en el año en curso, los cargos pendientes de años anteriores marcados como «Atrasado» (DC-18)
 - Importe propio en cada fecha de cargo, editable desde el lápiz de la fecha (DC-15)
-- Ejercicio cerrado (año anterior al actual): no se puede añadir ni editar el recibo, y solo se pueden editar los cargos que siguen pendientes; los botones se ven deshabilitados (DC-20)
+- Ejercicio cerrado (recibo de un año anterior al actual): no se puede crear ni editar el recibo, y solo se pueden editar los cargos sin pagar, el activo y la privacidad (DC-20, DC-119). Cuenta el año del recibo, también si se ve como atrasado desde el año en curso
 - Un cargo pagado solo se puede editar o borrar durante el mes en que vence; fuera de él está cerrado, con el lápiz y la papelera deshabilitados (DC-21). El servidor aplica la misma regla (DC-100)
 - Al añadir fechas, generarlas o actualizar la lista se conservan los recibos expandidos; solo el cambio de año los contrae
 - Un fallo al cargar los recibos muestra un aviso con resumen «Error» y el mensaje del servidor (DC-72): con la carga inicial las tarjetas quedan vacías y, con la recarga de un cambio de año, no se conservan las filas del año anterior (U-27)
@@ -57,7 +57,7 @@ El componente `ListBills` permite la administración completa de recibos periód
 |-----------|------|-------------|
 | `billDialog` | `ref(false)` | Controla la visibilidad del diálogo principal de edición de recibos |
 | `billDialogTB` | `ref(false)` | Controla la visibilidad del diálogo del recibo trimestral, bimestral o mensual |
-| `billDialogTB_FC` | `ref(false)` | Controla la visibilidad del diálogo de una fecha de cargo (fecha, estado, comentario e importe) de trimestrales, bimestrales y mensuales |
+| `billDialogTB_FC` | `ref(false)` | Controla la visibilidad del diálogo de una fecha de cargo (fecha, estado, comentario e importe) de trimestrales, bimestrales y mensuales, y de un anual de un ejercicio cerrado, que añade los interruptores de activo y privacidad (DC-119) |
 | `deleteBillDialog` | `ref(false)` | Controla la visibilidad del diálogo de confirmación para eliminar recibos |
 | `deleteSelectedBillsDialog` | `ref(false)` | Controla la visibilidad del diálogo para eliminar recibos seleccionados |
 
@@ -138,9 +138,20 @@ Cada cargo se marca con un desplegable de tres valores: `Pendiente`, `Cargado` y
 
 ### El lápiz de «Inactivos» y los pagados (DC-100, F-91)
 
-Es la única forma de reactivar un recibo inactivo, así que no se deshabilita. Si es un anual cuyo cargo está pagado y fuera de su mes, el diálogo bloquea su fecha, su estado y su comentario y lo explica con una nota; los datos del recibo y el interruptor de activo se pueden cambiar. Con el interruptor de DC-21 activado, un administrador puede cambiarlo todo. En los agrupados, el diálogo no muestra los cargos guardados.
+Es la única forma de reactivar un recibo inactivo, así que no se deshabilita. Si es un anual cuyo cargo está pagado y fuera de su mes, el diálogo bloquea su fecha, su estado y su comentario y lo explica con una nota; el interruptor de activo se puede cambiar, y los datos del recibo, solo si su año no está cerrado. Con el interruptor de DC-21 activado, un administrador puede cambiarlo todo. En los agrupados, el diálogo no muestra los cargos guardados.
 
 Si otra persona paga un cargo atrasado mientras el diálogo está abierto, al guardar se ve el mensaje del servidor y el pago se conserva.
+
+### Recibos de un ejercicio cerrado (DC-119, F-92)
+
+| Desde | Qué se abre |
+|---|---|
+| El lápiz de un anual | El diálogo de su cargo, con los interruptores de activo y privacidad. El importe que se cambia es el del cargo, no el del recibo |
+| El lápiz de un agrupado atrasado, visto desde el año en curso | El diálogo completo, con concepto, cuenta, categoría, importe, periodicidad y modo automático deshabilitados y una nota. Viendo su propio año, el lápiz está deshabilitado |
+| El lápiz de «Inactivos» | El diálogo completo, igual que el anterior; en un anual, también su cargo |
+| «Nuevo», con una fecha de un año cerrado | Avisa y no envía nada, también con el interruptor de fechas de otro año (DC-29) |
+
+El servidor aplica la misma regla ([API de Recibos](../routes/recibos.md#ejercicio-cerrado-dc-20-dc-119-f-92)).
 
 ## Privacidad del recibo (DC-75, F-49)
 
