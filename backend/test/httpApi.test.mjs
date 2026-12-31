@@ -4603,10 +4603,12 @@ describe('F-75: validación completa de Recibos y sus cargos por HTTP', () => {
                 assert.ok((await foto()) === antes, nombre + ' ' + op + ': no cambia nada');
             }
         }
+        // `null`: un alta lo guarda vacío y una edición conserva el que había (DC-109, F-99)
+        const [{ comentario: previo }] = await leerCargos(s.r);
         for (const [op, cuerpo] of operaciones(s)) {
             assert.equal((await guardar(cuerpo({}, { comentario: null }))).estado, 201, op + ' null');
             const id = op === 'alta' ? (await q('SELECT MAX(id) AS id FROM recibos WHERE concepto = ?', [A]))[0].id : s.r;
-            assert.equal((await leerCargos(id))[0].comentario, '', op + ' null');
+            assert.ok((await leerCargos(id))[0].comentario === (op === 'alta' ? '' : previo), op + ' null');
         }
     });
 
@@ -4999,11 +5001,9 @@ describe('F-91: un cargo pagado solo cambia durante el mes en que vence', () => 
         ['importe 0', (c) => tal(c, { importe: 0 })],
         ['comentario', (c) => tal(c, { comentario: 'x' })],
         ['comentario vacío', (c) => tal(c, { comentario: '' })],
-        ['comentario null', (c) => tal(c, { comentario: null })],
-        ['comentario ausente', (c) => tal(c, { comentario: undefined })],
         ['sin fecha, estado', (c) => ({ id: c.id, estado: 'pendiente' })],
         ['sin fecha, importe', (c) => ({ id: c.id, importe: 77 })],
-        ['sin fecha, comentario null', (c) => ({ id: c.id, comentario: null })]
+        ['sin fecha, comentario vacío', (c) => ({ id: c.id, comentario: '' })]
     ];
 
     test('en un mes pasado, futuro o de otro año da 409 sin escribir nada; el permiso solo vale para un administrador', async () => {
@@ -5067,9 +5067,9 @@ describe('F-91: un cargo pagado solo cambia durante el mes en que vence', () => 
         // Sin importe guardado, uno distinto del que se veía sí es un cambio
         const s = await sembrar(['2099-03-10']);
         await rechaza(s.r, [tal(s.c[0], { importe: 99 })], { importe: 99 }, 'usuario', 'el importe nuevo del recibo');
-        // Sin comentario guardado, omitirlo no cambia nada; sin fecha, omitirlo conserva el guardado
-        for (const comentario of [undefined, null, '']) {
-            const v = await sembrar(['2099-03-10', 'cargado', 42, '']);
+        // Omitir el comentario conserva el guardado, lo haya o no (DC-109)
+        for (const [guardado, comentario] of [['', undefined], ['', null], ['', ''], ['orig', undefined], ['orig', null]]) {
+            const v = await sembrar(['2099-03-10', 'cargado', 42, guardado]);
             assert.equal((await guardar(v.r, [tal(v.c[0], { comentario })])).estado, 201);
             assert.deepEqual(await leer(v.r), v.c);
         }
@@ -5079,6 +5079,14 @@ describe('F-91: un cargo pagado solo cambia durante el mes en que vence', () => 
         // La fecha con hora no llega a compararse: es un 400 de campo
         const hora = await guardar(p.r, [tal(p.c[0], { fecha: '2099-03-10T00:00:00Z' })]);
         assert.equal(hora.estado, 400);
+    });
+
+    test('F-99: editar un cargo sin comentario, o con null, lo conserva; vacío lo borra', async () => {
+        for (const sinFecha of [{}, { fecha: undefined }]) for (const [comentario, queda] of [[undefined, 'orig'], [null, 'orig'], ['', ''], ['nuevo', 'nuevo']]) {
+            const s = await sembrar(['2099-03-10', 'pendiente']);
+            assert.equal((await guardar(s.r, [VACIO, tal(s.c[0], { importe: 7, comentario, ...sinFecha })])).estado, 201);
+            assert.deepEqual(await leer(s.r), [{ ...s.c[0], importe: '7.00', comentario: queda }], JSON.stringify([comentario, sinFecha]));
+        }
     });
 
     test('no se bloquea pagar otro cargo, editar uno sin pagar, los datos del recibo, su activo ni una fecha nueva', async () => {

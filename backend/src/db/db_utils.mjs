@@ -616,7 +616,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
 
                                 // Usar los valores existentes para los campos no proporcionados
                                 const estado = c.estado !== undefined ? c.estado : existingCargo[0].estado;
-                                const comentario = c.comentario !== undefined ? (c.comentario ?? '') : existingCargo[0].comentario;
+                                const comentario = c.comentario ?? existingCargo[0].comentario; // DC-109: solo '' lo borra
 
                                 const importeCargo = importeProtegido(existingCargo[0], { estado, comentario, importe: c.importe, fecha: existingCargo[0].fecha });
                                 // La fecha no se toca: el UPDATE no la incluye y se conserva la guardada. S-25: acotado al recibo
@@ -658,8 +658,8 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
 
                                 // Realizar la actualización
 
-                                // Asegurar que el comentario nunca sea undefined ni null
-                                const comentarioFinal = c.comentario ?? '';
+                                // DC-109: sin comentario se conserva el guardado; '' lo borra
+                                const comentarioFinal = c.comentario ?? existingCargo[0].comentario;
 
                                 // DC-15: al pagar se fija el importe del cargo; al volver a pendiente se vacía
                                 const importeCargo = importeProtegido(existingCargo[0], { estado, comentario: comentarioFinal, importe: c.importe, fecha });

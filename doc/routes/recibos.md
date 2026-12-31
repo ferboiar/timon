@@ -67,7 +67,7 @@ Cada elemento del array `cargo` debe contener:
 | `fecha` | String | Fecha del cargo: de calendario, `YYYY-MM-DD`, entre los años 1000 y 9999 (DC-96). Un cargo sin fecha (vacía) ni `id`, o con `1970-01-01`, se ignora: no se guarda ni se validan sus demás campos, salvo el `activo` del primero. Sin fecha pero con `id`, al editar se actualiza el resto y se conserva la fecha |
 | `estado` | String | Estado del cargo: `pendiente`, `cargado` o `rechazado` (DC-01). Obligatorio con fecha, donde `''` equivale a `pendiente`; al editar sin fecha, si se omite se conserva |
 | `importe` | Number o texto decimal | Importe real del cargo: de 0 a `99999999.99` y con dos decimales como máximo. Omitido, `null` o `''` cuenta como no indicado; un texto no válido, como un espacio, responde 400 y no se toma por 0 (F-75). Al pasarlo a cargado siempre se guarda; en un cargo pendiente solo si difiere del importe del recibo (si coincide, el cargo sigue al recibo). Si no se indica, se conserva el que ya tuviera o, al pagar, el del recibo (DC-15) |
-| `comentario` | String | Comentario opcional, texto bien formado de hasta 65 535 bytes UTF-8, medidos sobre el texto tal como se guarda (F-71). `null` se guarda vacío |
+| `comentario` | String | Comentario opcional, texto bien formado de hasta 65 535 bytes UTF-8, medidos sobre el texto tal como se guarda (F-71). Al editar, omitido o `null` conserva el guardado y `''` lo borra (DC-109, F-99); en un alta se guarda vacío |
 | `activo` | Boolean/Number | Solo cuenta el del **primer elemento**, que es el del recibo (ver debajo). En los demás se valida y no tiene efecto |
 
 #### `activo` del recibo (F-97, DC-118)
@@ -129,7 +129,7 @@ Se compara lo que quedaría guardado con la fila actual, leída con bloqueo; no 
 | `estado` | El texto; con fecha, `''` es `pendiente` | `cargado`, u omitido en un elemento sin fecha |
 | `fecha` | `AAAA-MM-DD`. Con hora no llega a compararse: es un 400 de campo | La misma fecha, u omitida |
 | `importe` | El valor numérico: `10`, `'10'` y `'10.00'` son iguales. Si el guardado está vacío, se compara con el del recibo antes de editar, que es el que se ve | Omitido, `null` o `''`, que conservan el guardado (DC-15) |
-| `comentario` | El texto exacto; omitido o `null` equivale a `''` | El mismo texto. **Con fecha, omitir el comentario de un pagado que lo tiene es un cambio**, porque lo borraría. Sin fecha, omitirlo conserva el guardado; `null` lo borraría y es un cambio |
+| `comentario` | El texto exacto; `''` lo borra | El mismo texto, omitido o `null`, que conservan el guardado (DC-109, F-99) |
 
 - **Sin cambios** se admite, y el cargo conserva su importe aunque esté vacío y cambie el del recibo.
 - **No se bloquea** pagar un cargo atrasado, editar uno sin pagar ni el `activo` del recibo; tampoco, si su año no está cerrado, sus datos ni añadir fechas. Un atrasado recién pagado queda protegido en el acto.
