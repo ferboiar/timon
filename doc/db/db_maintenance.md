@@ -34,6 +34,14 @@ Orden estricto: **validar → comprobar tamaño → copia previa → restaurar**
 | Retención | Se **borra tras una restauración correcta**; si falla, se **conserva** y su ruta queda en el log (sin contraseña) |
 | Trazas | `db_maintenance - copia previa: <ruta>`, `db_maintenance - restore: base <X> desde <fichero>` y `db_maintenance - restore: completada` |
 
+### Copias anteriores a una migración (S-08)
+
+Una copia lleva la estructura del día en que se hizo. Al restaurarla se pierden las migraciones posteriores, y nada lo avisa: no hay registro de cuáles están aplicadas.
+
+| Copia de `conta_hogar` anterior a | Qué se pierde | Qué hacer después de restaurar |
+|---|---|---|
+| 2026-12-30 a las 21:17 | El índice `uq_fechas_cargo_recibo_fecha`: vuelven a admitirse dos cargos el mismo día (DC-117) | Aplicar de nuevo la migración 0013 |
+
 ## Tiempos máximos y bloqueo (S-40, DC-113)
 
 | Operación | Límite | Al superarlo |

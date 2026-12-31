@@ -24,13 +24,17 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   `conta_hogar_pre_0012_20261229T034613Z.sql` (66 082 B, SHA-256 `0834008b…2256`) y ensayo de
   restauración y doble aplicación en una base `_test`; el procedimiento queda con 8 761 B, a nombre de
   `timon_admin`, y los datos no cambian.
+  La 0013 (un cargo por recibo y día, F-98) se aplicó el 2026-12-30 a las 21:17 sobre el esquema actual (exit 0),
+  con copia previa `conta_hogar_pre_0013_20261230T185110Z.sql` (66 517 B, SHA-256 `f2bcf86b…835d`) y ensayo de
+  restauración y doble aplicación en una base `_test`; solo añade el índice y los datos no cambian. Restaurar una
+  copia anterior lo elimina sin avisar (`doc/db/db_maintenance.md`).
 - Siguiente trabajo y bloqueos: hoja de ruta activa en la issue [#401](https://github.com/ferboiar/timon/issues/401) (`DC-77`). O-36 queda en observación.
 - Límites de Recibos vistos en `F-75`, sin ID ni issue:
   - Medido: una petición de más de 100 KB responde `500` antes de llegar a la ruta. Es el límite de Express, común
     a toda la API.
   - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
     pantalla siempre lo envía. En un pagado fuera de su mes ya no se pierde: `409` (`DC-100`). Anotado en `F-99` ([#405](https://github.com/ferboiar/timon/issues/405)).
-- Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). También resueltos `F-96` (`DC-104`) y `F-86` (`DC-105`). Quedan `F-97`, `F-98` y `F-92`, dentro de #401 (`DC-106`, `DC-111`). La migración 0012 (`generar_recibos_anio`) ya está aplicada en `conta_hogar` (`DC-73`). Las dependencias se intercalan.
+- Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). También resueltos `F-96` (`DC-104`) y `F-86` (`DC-105`). También `F-98` (`DC-117`) y `F-97` (`DC-118`). Queda `F-92`, dentro de #401 (`DC-106`, `DC-111`). La migración 0012 (`generar_recibos_anio`) ya está aplicada en `conta_hogar` (`DC-73`). Las dependencias se intercalan.
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
   que no había ninguno.
@@ -76,7 +80,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-71 | Estabilidad de la E2E: calentamiento en `globalSetup` con `retries` en 0; `eliminarCuenta` espera la fila; `e2e/` formateado con Prettier; el `--fix` de `lint:frontend` lo sustituye `format:frontend` (DC-76). |
 | DC-72 | Vocabulario de interfaz (`Guardar`/`Cancelar`/`Sí`/`No`, `Confirmar`, resúmenes `Éxito`/`Aviso`/`Error`) e importes de tabla con `Intl.NumberFormat('es-ES', …, EUR)` tolerando `null`; «Ahorro sugerido» en Ahorros; `Reset` suelto se conserva en inglés. |
 | DC-73 | El código que depende de una migración no se fusiona antes de que esté aplicada, o se escribe para tolerar el esquema anterior. Acordado el 2026-11-21. |
-| DC-74 | Autor por fila en subrecursos y catálogos (migración 0010, F-53): escritura directa con usuario, filas derivadas a NULL, salvo el activo masivo de `fechas_cargo`; sin backfill y con el id en la API. |
+| DC-74 | Autor por fila en subrecursos y catálogos (migración 0010, F-53): escritura directa con usuario, filas derivadas a NULL; sin backfill y con el id en la API. |
 | DC-75 | Privacidad de recibos, anticipos y ahorros: solo el propietario con escritura o un administrador; el control no se renderiza para quien no cumple y el servidor responde 403; en Recibos el cambio se aplica a todos los años del mismo recibo y, tras bloquear la cadena, se releen con bloqueo los sucesores nuevos en hasta tres pasadas (F-61); el procedimiento anual lee el origen con bloqueo compartido antes de copiarlo (migración 0011, F-63). |
 | DC-76 | Lint por capas y autoformato explícito: `lint:frontend` (`src`), `lint:e2e` (`e2e`) y `lint:backend` (`backend`, `scripts` y `dev`) son de solo lectura y `lint` los encadena; `format:frontend` aplica `--fix` solo a `src` y `e2e`; `prettier/prettier` se desactiva en `backend/**` y `scripts/**` y `_adjuntos/**` queda fuera del lint y de Prettier. Sustituye el alcance de `lint:frontend` descrito en DC-70 y DC-71. |
 | DC-77 | Hoja de ruta activa en el relevo §0: cuando una serie ordenada de iteraciones se agrupa en una issue padre con sub-issues nativas en el Project, §0 puede enlazar únicamente a esa issue padre —sin copiar su tabla, estados, ramas ni PRs—; se edita solo al activarla y al cerrarla para poner o retirar ese enlace, y el avance intermedio lo marcan los `Closes` de cada PR (precisa DC-61 y DC-69). |
@@ -101,11 +105,10 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-99 | En Recibos y en el calendario, un cargo pagado se ve y se suma siempre, aunque esté inactivo; los inactivos sin pagar solo se ven con «Mostrar inactivos» (`src/views/pages/visibilidadRecibos.js`). Modifica DC-34. |
 | DC-100 | El servidor protege los cargos pagados: solo cambian o se borran durante el mes en que vencen, salvo con el interruptor de DC-21 de un administrador; fuera de él, `409` (`doc/routes/recibos.md`). |
 | DC-101 | Limpiar un recibo inactivo borra lo no pagado y conserva siempre los pagados; deja de replicarse hasta que se reactiva en su año (`doc/routes/recibos.md`). |
-| DC-102 | Un recibo con todos sus cargos inactivos no se copia al año siguiente ni admite «Generar nuevas fechas». Reactivarlo lo devuelve a la copia anual solo si es del año en curso o posterior. Modifica DC-17 y DC-101 (`doc/db/generar_recibos_anio.md`). |
+| DC-102 | Un recibo inactivo no se copia al año siguiente ni admite «Generar nuevas fechas». Reactivarlo lo devuelve a la copia anual solo si es del año en curso o posterior. Modifica DC-17 y DC-101 (`doc/db/generar_recibos_anio.md`). |
 | DC-103 | El recibo del año nuevo toma el importe del último cargo pagado mayor que 0 o, si no hay, el del recibo. Modifica DC-15. |
-| DC-104 | Al editar, un cargo nuevo sin `activo` nace inactivo si el recibo estaba inactivo entero, y activo en los demás casos. Completa DC-102; un `activo: 1` explícito queda fuera (`F-97`). |
 | DC-105 | Un alta de recibo que no sea automática necesita al menos una fecha de cargo: `400`. |
-| DC-106 | Hoja de ruta de los inactivos: `F-97` es un límite temporal; dentro de #401 (`DC-111`), `activo` pasa a ser del recibo, sin dos cargos el mismo día, y `DC-20` obliga al servidor. |
+| DC-106 | Hoja de ruta de los inactivos, dentro de #401 (`DC-111`): fecha única (`DC-117`) y `activo` del recibo (`DC-118`), hechas; queda que `DC-20` obligue al servidor (`F-92`). |
 | DC-107 | Cada unidad de #279 empieza con un mapa de invariantes; con ella abierta, un P3 que incumpla una regla mapeada se anota en su issue. El relevo enlaza una sola issue padre cada vez. |
 | DC-108 | La E2E completa son tres tandas (`--shard=1/3`, `2/3` y `3/3`) en verde sobre el mismo commit y con el árbol limpio salvo cambios locales ajenos a la aplicación, mientras `O-55` esté abierto. Una tanda en rojo se repite entera una sola vez y el PR cuenta las dos pasadas. Precisa DC-79 y DC-92. |
 | DC-109 | Al editar por la API, omitir un campo opcional conserva lo guardado; para borrarlo se envía vacío, según el tipo de campo. Aplicada en Cuentas y Anticipos (`DC-110`); los demás dominios, con `F-99`. |
@@ -117,6 +120,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-115 | Ningún agente se salta ni desactiva los ganchos de git sin petición expresa (regla 00). En Claude Code lo bloquea además la guarda. |
 | DC-116 | El gancho de envío revisa lo que se publica y rechaza los envíos forzados, salvo `PERMITIR_FORZADO=1`, reservado al propietario. Los dos ganchos reconocen más nombres y detectan claves privadas y contraseñas de MariaDB dentro de los ficheros. |
 | DC-117 | Un recibo no puede tener dos cargos el mismo día, en ningún estado: índice único (migración 0013) y `400` al guardar. |
+| DC-118 | `activo` es del recibo (`recibos.activo`, migración 0014), no de cada cargo. Solo lo cambia el del primer elemento de `cargo`. Sustituye a DC-104 y retira la excepción de DC-74 (`doc/routes/recibos.md`). |
 
 
 

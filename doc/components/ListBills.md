@@ -217,12 +217,12 @@ Antes de enviar, `guardarRecibo()` comprueba también que todas las fechas sean 
 | Inactivo pagado | Se ve | Se ve |
 | Inactivo pendiente o rechazado, también atrasado | Oculto | Se ve |
 
-- La etiqueta «Inactivo» acompaña a cada cargo inactivo, y al recibo agrupado si lo están todos sus cargos.
+- La etiqueta «Inactivo» acompaña al recibo inactivo y a cada uno de sus cargos: `activo` es del recibo (DC-118).
 - «+» y «Generar nuevas fechas» cuentan todos los cargos, también los ocultos, para no ofrecer una fecha que ya existe.
 - Las filas agrupadas guardan todos los cargos en `cargos` y los que se ven en `bills`. Ningún diálogo se construye con ellos: el del recibo no muestra ni envía sus fechas, así que los cargos ocultos no se pierden al guardar.
-- **El interruptor de activo** se aplica a todos los cargos, también a los ocultos, y solo si se cambia (U-44). En un recibo agrupado parte de «Recibo activo» si lo está algún cargo, igual que la etiqueta. Si no se toca, la petición lleva delante un elemento vacío con `activo: null` y cada cargo conserva el suyo ([contrato](../routes/recibos.md#activo-al-editar)).
-- **Los cargos que aún no están guardados** toman el valor del interruptor, en un alta y al añadir fechas (`conActivoDelInterruptor()`, U-37). Antes nacían activos y el recibo quedaba con cargos activos e inactivos. En un alta automática la pantalla envía solo el interruptor, en un elemento sin fecha.
-- **Número de cada tarjeta**, «Recibos con cargos inactivos» (`recibosConInactivos()`, U-43): recibos distintos con algún cargo inactivo entre los que carga la tarjeta, que son los del año elegido y, en el actual, los atrasados. Cuentan los que tienen además cargos activos y los que solo tienen inactivos pagados. «Inactivos» reúne todos los años, así que los totales pueden no coincidir.
+- **El interruptor de activo** solo se envía si se cambia (U-44). Si no se toca, la petición lleva delante un elemento vacío con `activo: null` y el recibo sigue como esté en el servidor, aunque otra persona lo haya cambiado con el diálogo abierto (F-97, [contrato](../routes/recibos.md#activo-del-recibo-f-97-dc-118)).
+- **Los cargos que aún no están guardados** toman el valor del interruptor, en un alta y al añadir fechas (`conActivoDelInterruptor()`, U-37). El servidor solo usa el del primer elemento. En un alta automática la pantalla envía solo el interruptor, en un elemento sin fecha.
+- **Número de cada tarjeta**, «Recibos con cargos inactivos» (`recibosConInactivos()`, U-43): recibos inactivos distintos entre los que carga la tarjeta, que son los del año elegido y, en el actual, los atrasados. Cuentan también los que solo tienen pagados. «Inactivos» reúne todos los años, así que los totales pueden no coincidir.
 - **«Mostrar inactivos»** se habilita solo si alguna de las cuatro tarjetas tiene un cargo oculto (`hayOcultos()`, U-45). Con un único inactivo pagado el número lo cuenta y el botón queda deshabilitado, porque ya se ve.
 - La exportación CSV incluye también los que no se ven.
 
@@ -243,7 +243,6 @@ En «Inactivos», los botones dependen de lo que tenga el recibo:
 | Sin pagados | «Borrar recibo» | Igual |
 | Pagados y sin pagar | «Limpiar cargos sin pagar» | Los dos |
 | Solo pagados | Ninguno; lleva la etiqueta «Solo pagados» | «Borrar recibo» |
-| Algún cargo activo | «Borrar recibo», que explica por qué no se puede | Igual |
 
 - **Ruta:** «Limpiar» y «Borrar recibo» sin pagados usan `BillService.limpiarSinPagar` con los cargos que contó la pregunta. Si han cambiado, el servidor no escribe nada, el diálogo se cierra y la lista se recarga. «Borrar recibo» con pagados usa el borrado de siempre.
 - **Después de limpiar**, el recibo sigue en «Inactivos», porque es donde se reactiva, y en su año con la etiqueta «Inactivo» (DC-99).
@@ -259,7 +258,7 @@ Los textos y las comprobaciones están en `src/views/pages/borradoRecibos.js`, f
 | De un cargo, incluida una fila de Anuales | Ese cargo | «…borrar el cargo del 10/11/26 del recibo «X»?» |
 | De un recibo agrupado, o de «Inactivos» sin pagados | El recibo entero | «…borrar el recibo «X» (2025) con sus 3 cargos?» |
 
-- **«Inactivos»** tiene una fila por recibo, con el año de su `fecha_inicial`, y no depende del selector de año. Antes de preguntar comprueba el recibo y, si no se puede borrar, dice por qué y no envía nada: tiene cargos activos o, si no tiene pagados, hay un recibo de un año posterior.
+- **«Inactivos»** tiene una fila por recibo, con el año de su `fecha_inicial`, y no depende del selector de año. Antes de preguntar comprueba el recibo y, si no se puede borrar, dice por qué y no envía nada: alguien lo ha reactivado o, si no tiene pagados, hay un recibo de un año posterior.
 - **Interruptor de DC-21:** si se van a perder cargos pagados, el diálogo lo avisa en rojo con su número y sus meses. Vale para «Inactivos», los recibos agrupados, un cargo pagado suelto y la selección múltiple.
 - **Rechazados:** al limpiar o borrar desde «Inactivos», el diálogo los nombra en rojo, porque siguen debiéndose (DC-01).
 - **Si la consulta previa falla**, se muestra el error y no se pregunta.
