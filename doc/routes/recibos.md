@@ -147,6 +147,7 @@ Un recibo es de un ejercicio cerrado si el año de su `fecha_inicial` es anterio
 | Un cargo pagado | Su propia regla (sección anterior) |
 | Cambiar `concepto`, `periodicidad`, `importe`, `categoria`, `cuenta_id` o `fecha_inicial` | `409` «El ejercicio AAAA está cerrado: solo se pueden cambiar los cargos sin pagar y activar o desactivar el recibo.» |
 | Un cargo sin `id`, o `modoFechas: 'auto'` | El mismo `409` |
+| Mover un cargo, pagado o no, fuera del año del recibo | Sin `permitirFueraDeAnio`, el `400` de DC-14. Con él, `409` «El ejercicio AAAA está cerrado: sus cargos no pueden pasar a otro año.» Uno que ya estaba fuera se puede devolver a su año |
 | Crear un recibo | `400` «No se puede crear un recibo de AAAA: ese ejercicio está cerrado.» |
 | Pasar a un año cerrado uno abierto (solo posible con `permitirFueraDeAnio`) | `400` «No se puede pasar el recibo a AAAA: ese ejercicio está cerrado.» |
 

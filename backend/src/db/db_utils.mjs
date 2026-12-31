@@ -663,6 +663,10 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
 
                                 // DC-15: al pagar se fija el importe del cargo; al volver a pendiente se vacía
                                 const importeCargo = importeProtegido(existingCargo[0], { estado, comentario: comentarioFinal, importe: c.importe, fecha });
+                                // DC-119: ni el permiso de DC-29 saca un cargo del año de un recibo cerrado. Uno que ya estaba fuera se puede pagar o devolver a su año
+                                if (anioDelRecibo < anioActual && fecha !== existingCargo[0].fecha && anioDeFecha(fecha) !== anioDelRecibo) {
+                                    throw new ErrorDeRecibo(`El ejercicio ${anioDelRecibo} está cerrado: sus cargos no pueden pasar a otro año.`, 409);
+                                }
                                 const [updateResult] = await connection.execute('UPDATE fechas_cargo SET estado = ?, comentario = ?, importe = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [estado, comentarioFinal, importeCargo, usuarioId, c.id, id]);
                                 // Si el mismo cargo llega dos veces, vale la última
                                 if (existingCargo[0].fecha === fecha) fechasNuevas.delete(existingCargo[0].id);

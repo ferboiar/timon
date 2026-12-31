@@ -5023,14 +5023,14 @@ describe('F-91: un cargo pagado solo cambia durante el mes en que vence', () => 
 
     test('con el interruptor, un administrador hace cualquiera de esos cambios y queda traza', async () => {
         for (const [nombre, cambio, extra] of CAMBIOS) {
-            const s = await sembrar(['2020-03-10', 'cargado', 42]);
+            const s = await sembrar(['2099-03-10', 'cargado', 42]);
             const { resultado, lineas } = await conCapturaDeConsola(() => guardar(s.r, [cambio(s.c[0])], { ...extra, permitirPagados: true }, 'admin'));
             assert.equal(resultado.estado, 201, nombre + JSON.stringify(resultado));
             assert.notDeepEqual(await leer(s.r), s.c, nombre);
-            assert.ok(lineas.includes(`L recibos - edición de pagado fuera de su mes: recibo ${s.r}, cargo ${s.c[0].id} del 2020-03-10, con permitirPagados`), nombre);
+            assert.ok(lineas.includes(`L recibos - edición de pagado fuera de su mes: recibo ${s.r}, cargo ${s.c[0].id} del 2099-03-10, con permitirPagados`), nombre);
         }
         // El rol es el vigente, no el del token
-        const s = await sembrar(['2020-03-10', 'cargado', 42]);
+        const s = await sembrar(['2099-03-10', 'cargado', 42]);
         try {
             await q("UPDATE users SET rol = 'user' WHERE id = ?", [USUARIOS.admin.id]);
             await q('UPDATE recibos SET propietario_id = ? WHERE id = ?', [USUARIOS.admin.id, s.r]);
@@ -5947,6 +5947,22 @@ describe('F-92: un ejercicio cerrado solo admite cambios en los cargos sin pagar
         // Sacarlo a un año abierto tampoco: solo un administrador con el permiso de DC-29 pasa la comprobación anterior
         const s = await sembrar();
         await rechaza({ id: s.r, cargo: [VACIO], fecha_inicial: `${anio}-03-10`, ...PERMISOS }, 'admin', [409, CERRADO(ANTES)], 'pasarlo al año en curso');
+    });
+
+    test('ningún permiso saca un cargo del año de su recibo; el que ya estaba fuera se paga o vuelve a él', async () => {
+        const OTRO_ANIO = `El ejercicio ${ANTES} está cerrado: sus cargos no pueden pasar a otro año.`;
+        for (const [nombre, i] of [['pagado', 0], ['pendiente', 1], ['rechazado', 2]]) for (const fecha of [`${anio}-01-10`, `${ANTES - 1}-12-10`]) {
+            const s = await sembrar();
+            await rechaza({ id: s.r, cargo: [VACIO, tal(s.c[i], { fecha })], ...PERMISOS }, 'admin', [409, OTRO_ANIO], nombre + ' a ' + fecha);
+        }
+        // Un recibo cerrado con un cargo fechado en este año, de antes de DC-14
+        for (const [cambios, permisos, rol] of [[{ estado: 'cargado' }, PERMISOS, 'admin'], [{ estado: 'cargado', fecha: `${ANTES}-06-10` }, {}, 'usuario']]) {
+            const s = await sembrar();
+            await q('UPDATE fechas_cargo SET fecha = ? WHERE id = ?', [`${anio}-06-10`, s.c[1].id]);
+            const fuera = (await leer(s.r))[1];
+            assert.equal((await guardar({ id: s.r, cargo: [VACIO, tal(fuera, cambios)], ...permisos }, rol)).estado, 201);
+            assert.deepEqual((await leer(s.r))[1], { ...fuera, ...cambios, importe: '50.00' });
+        }
     });
 
     test('un pagado sigue con su propia regla (DC-100)', async () => {
