@@ -45,8 +45,9 @@ export default defineConfig({
             ignored: ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/coverage/**', '**/backend/**', '**/.devcontainer/**']
         },
         fs: {
-            // Permitir servir archivos desde fuera del directorio raíz
-            allow: ['..', '/workspaces/timon/doc'] // Explícitamente permitir la carpeta doc
+            allow: ['.'],
+            // Una lista propia sustituye a la de Vite: las cuatro primeras entradas son las suyas por defecto
+            deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '.db_connection*', '*.sql', '*.key', '*.cnf']
         }
     }
 });
