@@ -32,6 +32,7 @@ import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { listadoApi, peticionApi, reenviarALocal } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
+import { SIN_CONEXION, pasarAlAnioAnterior } from './helpers/ejercicioCerrado.mjs';
 import { abrirAjustes, exigirBaseDePrueba, urlDe } from './helpers/timon.mjs';
 import { abrirFila, abrirRecibos, dialogoConfirmar, filas, filtrar, permitirPagados, recargarRecibos, tarjeta } from './helpers/ui.mjs';
 
@@ -293,17 +294,24 @@ test.describe('Recibos: borrar lo que se dice y dejar la lista al día (U-38, U-
         await registro.limpiar(clienteDePagina(page, api));
     });
 
-    /** Crea un recibo con sus cargos `[fecha, estado, activo]` y devuelve su id. Manda el `activo` del primero (DC-118). */
+    /**
+     * Crea un recibo con sus cargos `[fecha, estado, activo]` y devuelve su id. Manda el `activo` del primero (DC-118).
+     * Uno del año anterior se crea en este y se pasa al suyo en la base de pruebas (DC-119).
+     */
     const crear = async (page, concepto, periodicidad, cargos) => {
+        const cerrado = cargos[0][0].startsWith(String(ANTES));
+        test.skip(cerrado && !process.env.E2E_DB_CONFIG, SIN_CONEXION);
         registro.recibo(concepto);
         const categoria = (await listadoApi(page, api, '/api/categorias'))[0].nombre;
         const cuenta_id = (await listadoApi(page, api, '/api/cuentas'))[0].id;
         const previos = new Set((await listadoApi(page, api, '/api/recibos')).map((r) => r.id));
-        const cargo = cargos.map(([fecha, estado = 'pendiente', activo = 0]) => ({ fecha, estado, comentario: '', activo }));
+        const cargo = cargos.map(([fecha, estado = 'pendiente', activo = 0]) => ({ fecha: cerrado ? ANIO + fecha.slice(4) : fecha, estado, comentario: '', activo }));
         const alta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo: { concepto, periodicidad, importe: 10, categoria, cuenta_id, modoFechas: 'manual', cargo } });
         expect(alta.status, alta.texto).toBe(201);
+        const { id } = (await listadoApi(page, api, '/api/recibos')).find((r) => !previos.has(r.id));
+        if (cerrado) await pasarAlAnioAnterior(id);
 
-        return (await listadoApi(page, api, '/api/recibos')).find((r) => !previos.has(r.id)).id;
+        return id;
     };
     const fechas = async (page, id) =>
         (await listadoApi(page, api, '/api/recibos'))

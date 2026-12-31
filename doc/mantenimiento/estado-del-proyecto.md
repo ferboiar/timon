@@ -37,7 +37,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
     a toda la API.
   - Medido: editar un cargo por la API con `fecha` y sin `comentario` lo borra; sin `fecha` lo conserva. La
     pantalla siempre lo envía. En un pagado fuera de su mes ya no se pierde: `409` (`DC-100`). Anotado en `F-99` ([#405](https://github.com/ferboiar/timon/issues/405)).
-- Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). También resueltos `F-96` (`DC-104`) y `F-86` (`DC-105`). También `F-98` (`DC-117`) y `F-97` (`DC-118`). Queda `F-92`, dentro de #401 (`DC-106`, `DC-111`). La migración 0012 (`generar_recibos_anio`) ya está aplicada en `conta_hogar` (`DC-73`). Las dependencias se intercalan.
+- Recibos: resuelto el orden acordado el 2026-12-26 (`U-40`, `F-91`, `F-89`, `F-90`, `F-88` y `F-93`; `DC-99` a `DC-103`). También resueltos `F-96` (`DC-104`) y `F-86` (`DC-105`). También `F-98` (`DC-117`), `F-97` (`DC-118`) y `F-92` (`DC-119`), dentro de #401 (`DC-106`, `DC-111`). La migración 0012 (`generar_recibos_anio`) ya está aplicada en `conta_hogar` (`DC-73`). Las dependencias se intercalan.
 - Método: antes de afirmar que no queda nada en ejecución, comprobar los procesos (`ps`) y las tareas en segundo
   plano. En `F-75` un comando de medición esperó casi dos horas una entrada que no iba a llegar y se informó de
   que no había ninguno.
@@ -111,7 +111,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-102 | Un recibo inactivo no se copia al año siguiente ni admite «Generar nuevas fechas». Reactivarlo lo devuelve a la copia anual solo si es del año en curso o posterior. Modifica DC-17 y DC-101 (`doc/db/generar_recibos_anio.md`). |
 | DC-103 | El recibo del año nuevo toma el importe del último cargo pagado mayor que 0 o, si no hay, el del recibo. Modifica DC-15. |
 | DC-105 | Un alta de recibo que no sea automática necesita al menos una fecha de cargo: `400`. |
-| DC-106 | Hoja de ruta de los inactivos, dentro de #401 (`DC-111`): fecha única (`DC-117`) y `activo` del recibo (`DC-118`), hechas; queda que `DC-20` obligue al servidor (`F-92`). |
+| DC-106 | Hoja de ruta de los inactivos, dentro de #401 (`DC-111`): fecha única (`DC-117`) y `activo` del recibo (`DC-118`), y `DC-20` en el servidor (`DC-119`), hechas. |
 | DC-107 | Cada unidad de #279 empieza con un mapa de invariantes; con ella abierta, un P3 que incumpla una regla mapeada se anota en su issue. El relevo enlaza una sola issue padre cada vez. |
 | DC-108 | La E2E completa son tres tandas (`--shard=1/3`, `2/3` y `3/3`) en verde sobre el mismo commit y con el árbol limpio salvo cambios locales ajenos a la aplicación, mientras `O-55` esté abierto. Una tanda en rojo se repite entera una sola vez y el PR cuenta las dos pasadas. Precisa DC-79 y DC-92. |
 | DC-109 | Al editar por la API, omitir un campo opcional conserva lo guardado; para borrarlo se envía vacío, según el tipo de campo. Aplicada en Cuentas y Anticipos (`DC-110`); los demás dominios, con `F-99`. |
@@ -124,6 +124,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-116 | El gancho de envío revisa lo que se publica y rechaza los envíos forzados, salvo `PERMITIR_FORZADO=1`, reservado al propietario. Los dos ganchos reconocen más nombres y detectan claves privadas y contraseñas de MariaDB dentro de los ficheros. |
 | DC-117 | Un recibo no puede tener dos cargos el mismo día, en ningún estado: índice único (migración 0013) y `400` al guardar. |
 | DC-118 | `activo` es del recibo (`recibos.activo`, migración 0014), no de cada cargo. Solo lo cambia el del primer elemento de `cargo`. Sustituye a DC-104 y retira la excepción de DC-74 (`doc/routes/recibos.md`). |
+| DC-119 | Un recibo de un año anterior no se crea ni se edita, tampoco un administrador: solo cambian sus cargos sin pagar, el activo y la privacidad (`409`; el alta, `400`). La E2E prepara los suyos escribiendo en la base `_test` (`doc/routes/recibos.md`, `e2e/README.md`). |
 
 
 

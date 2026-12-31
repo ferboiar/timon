@@ -55,6 +55,9 @@ const billDialogTB_FC = ref(false);
 // DC-100: el cargo del diálogo está pagado, fuera de su mes y sin el interruptor de DC-21
 const cargoProtegido = ref(false);
 
+// DC-119: el recibo del diálogo es de un ejercicio cerrado; sus datos se ven, pero no se cambian
+const ejercicioCerrado = ref(false);
+
 // DC-30: copia del recibo al abrir el diálogo de edición, para avisar si se guarda sin cambios
 const billOriginal = ref(null);
 
@@ -90,6 +93,9 @@ const ESTADOS_CARGO = [
 
 // DC-18: un año anterior al actual es un ejercicio cerrado: solo se pueden editar los cargos que siguen pendientes
 const anioCerrado = computed(() => selectedYear.value < currentYear.value);
+
+// DC-119: cuenta el año del recibo, no el que se mira: un atrasado se ve desde el año en curso
+const reciboCerrado = (recibo) => Number(anioDe(recibo)) < currentYear.value;
 
 // Un cargo pagado solo se puede editar o borrar durante el mes en que vence (para rectificar); después se considera cerrado.
 // Interruptor de sesión «Permitir editar/borrar recibos pagados» (Ajustes › Administrar recibos, DC-21)
@@ -500,6 +506,7 @@ function openNew(periodicity) {
     modoFechas.value = 'manual'; // F-18: cada alta empieza en modo manual y sin fecha inicial
     anioReciboGuardado.value = null;
     cargoProtegido.value = false;
+    ejercicioCerrado.value = false;
     billOriginal.value = null;
     importeAnualInvalido.value = false;
     importeAgrupadoInvalido.value = false;
@@ -618,6 +625,12 @@ async function guardarRecibo() {
         }
     }
 
+    // 4c. DC-119: no se crean recibos de un ejercicio cerrado, tampoco con el interruptor de DC-29
+    if (!bill.value.id && anioDelRecibo < currentYear.value) {
+        toast.add({ severity: 'error', summary: 'Error', detail: `No se puede crear un recibo de ${anioDelRecibo}: ese ejercicio está cerrado.`, life: 7000 });
+        return;
+    }
+
     console.log('guardarRecibo(). Recibo a guardar:', bill.value);
 
     // 5. VERIFICACIÓN FINAL antes de guardar
@@ -674,10 +687,10 @@ async function guardarRecibo() {
                 billToSave.cargo = [{ id: null, fecha: null, activo: null }, ...billToSave.cargo];
             }
 
-            // DC-75: sin control renderizado (o en el diálogo de una sola fecha de cargo) la privacidad
+            // DC-75: sin control renderizado (como en el diálogo de una sola fecha, salvo la de un anual) la privacidad
             // no viaja y el servidor conserva el valor guardado. `propietario_id` no viaja nunca.
             delete billToSave.propietario_id;
-            if (!mostrarPrivacidad.value || billDialogTB_FC.value) delete billToSave.es_privado;
+            if (!mostrarPrivacidad.value || (billDialogTB_FC.value && bill.value.periodicidad !== 'anual')) delete billToSave.es_privado;
 
             // 8. GUARDAR Y PROCESAR RESPUESTA
             console.log('ListBills. Enviando recibo para guardar:', billToSave);
@@ -778,6 +791,7 @@ function editBill(prod, openFCDialog = false) {
     };
     billOriginal.value = JSON.parse(JSON.stringify(bill.value));
     cargoProtegido.value = !puedeEditarCargo(prod);
+    ejercicioCerrado.value = reciboCerrado(prod);
 
     // Al editar, el modo de fechas es siempre manual (F-04, DC-11): el modo automático reescribe las fechas pendientes
     // a partir de fecha_inicial, así que solo se activa si el usuario lo elige en el diálogo, nunca por inferencia
@@ -1210,7 +1224,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                                     class="mr-2"
                                     :disabled="!puedeEditarCargo(anualSlotProps.data)"
                                     :class="{ 'pointer-events-none': !puedeEditarCargo(anualSlotProps.data) }"
-                                    @click="editBill(anualSlotProps.data)"
+                                    @click="editBill(anualSlotProps.data, reciboCerrado(anualSlotProps.data))"
                                 />
                                 <Button
                                     icon="pi pi-trash"
@@ -1739,14 +1753,14 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                         <div class="flex justify-between items-center mb-3">
                             <label for="concepto" class="font-bold">Concepto</label>
                         </div>
-                        <InputText id="concepto" v-model.trim="bill.concepto" required="true" autofocus :invalid="submitted && !bill.concepto" fluid />
+                        <InputText id="concepto" v-model.trim="bill.concepto" required="true" autofocus :invalid="submitted && !bill.concepto" fluid :disabled="ejercicioCerrado" />
                         <small v-if="submitted && !bill.concepto" class="text-red-500">El concepto es obligatorio.</small>
                     </div>
                     <div class="col-span-5">
                         <div class="flex justify-between items-center mb-3">
                             <label for="cuenta" class="font-bold">Cuenta</label>
                         </div>
-                        <Select id="cuenta" v-model="bill.cuenta_id" :options="cuentas" optionValue="value" optionLabel="label" fluid />
+                        <Select id="cuenta" v-model="bill.cuenta_id" :options="cuentas" optionValue="value" optionLabel="label" fluid :disabled="ejercicioCerrado" />
                         <small v-if="submitted && !bill.cuenta_id" class="text-red-500">La cuenta es obligatoria.</small>
                     </div>
                 </div>
@@ -1757,7 +1771,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                         <div class="flex gap-4">
                             <RadioButton v-model="modoFechas" value="manual" inputId="modo-manual" />
                             <label for="modo-manual">Fechas manuales</label>
-                            <RadioButton v-model="modoFechas" value="auto" inputId="modo-auto" />
+                            <RadioButton v-model="modoFechas" value="auto" inputId="modo-auto" :disabled="ejercicioCerrado" />
                             <label for="modo-auto">Generar fechas automáticamente</label>
                         </div>
                         <small class="text-gray-500 block mt-1">Modo manual: establece las fechas individualmente. Modo automático: las fechas se generan a partir de la fecha inicial según la periodicidad.</small>
@@ -1782,7 +1796,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                 <div class="grid grid-cols-12 gap-4">
                     <div class="col-span-5">
                         <label for="categoria" class="block font-bold mb-3">Categoría</label>
-                        <Select id="categoria" v-model="bill.categoria" :options="categorias" optionValue="value" optionLabel="label" fluid />
+                        <Select id="categoria" v-model="bill.categoria" :options="categorias" optionValue="value" optionLabel="label" fluid :disabled="ejercicioCerrado" />
                     </div>
                     <div class="col-span-3">
                         <label for="importe" class="block font-bold mb-3">Importe</label>
@@ -1794,12 +1808,13 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                             :max="IMPORTE_MAXIMO_RECIBO"
                             :mensajeMinimo="MENSAJE_RANGO_RECIBO"
                             :mensajeRango="MENSAJE_RANGO_RECIBO"
+                            :disabled="ejercicioCerrado"
                             @update:invalid="importeAnualInvalido = $event"
                         />
                     </div>
                     <div class="col-span-4">
                         <label for="periodicidad" class="block font-bold mb-3">Periodicidad</label>
-                        <Select id="periodicidad" v-model="bill.periodicidad" :options="periodicidad" optionValue="value" optionLabel="label" fluid />
+                        <Select id="periodicidad" v-model="bill.periodicidad" :options="periodicidad" optionValue="value" optionLabel="label" fluid :disabled="ejercicioCerrado" />
                     </div>
                 </div>
 
@@ -1815,6 +1830,8 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                 </div>
 
                 <PrivacidadToggle v-if="mostrarPrivacidad" v-model="bill.es_privado" input-id="es_privado" modulo="recibos" />
+
+                <small v-if="ejercicioCerrado" class="text-orange-500">El ejercicio está cerrado: solo se pueden cambiar los cargos sin pagar y activar o desactivar el recibo.</small>
 
                 <small v-if="cargoProtegido" class="text-orange-500"> Cargo pagado: su fecha, su estado y su comentario solo se pueden cambiar durante el mes en que vence. Un administrador puede permitirlo en Ajustes › Administrar recibos. </small>
 
@@ -1964,14 +1981,14 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                         <div class="flex justify-between items-center mb-3">
                             <label for="concepto" class="font-bold">Concepto</label>
                         </div>
-                        <InputText id="concepto" v-model.trim="bill.concepto" required="true" autofocus :invalid="submitted && !bill.concepto" fluid />
+                        <InputText id="concepto" v-model.trim="bill.concepto" required="true" autofocus :invalid="submitted && !bill.concepto" fluid :disabled="ejercicioCerrado" />
                         <small v-if="submitted && !bill.concepto" class="text-red-500">El concepto es obligatorio.</small>
                     </div>
                     <div class="col-span-5">
                         <div class="flex justify-between items-center mb-3">
                             <label for="cuenta" class="font-bold">Cuenta</label>
                         </div>
-                        <Select id="cuenta" v-model="bill.cuenta_id" :options="cuentas" optionValue="value" optionLabel="label" fluid />
+                        <Select id="cuenta" v-model="bill.cuenta_id" :options="cuentas" optionValue="value" optionLabel="label" fluid :disabled="ejercicioCerrado" />
                         <small v-if="submitted && !bill.cuenta_id" class="text-red-500">La cuenta es obligatoria.</small>
                     </div>
                 </div>
@@ -1982,7 +1999,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                         <div class="flex gap-4">
                             <RadioButton v-model="modoFechas" value="manual" inputId="modo-manual-tb" />
                             <label for="modo-manual-tb">Fechas manuales</label>
-                            <RadioButton v-model="modoFechas" value="auto" inputId="modo-auto-tb" />
+                            <RadioButton v-model="modoFechas" value="auto" inputId="modo-auto-tb" :disabled="ejercicioCerrado" />
                             <label for="modo-auto-tb">Generar fechas automáticamente</label>
                         </div>
                         <small class="text-gray-500 block mt-1">Modo manual: establece las fechas individualmente. Modo automático: las fechas se generan a partir de la fecha inicial según la periodicidad.</small>
@@ -2003,7 +2020,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                 <div class="grid grid-cols-12 gap-4">
                     <div class="col-span-5">
                         <label for="categoria" class="block font-bold mb-3">Categoría</label>
-                        <Select id="categoria" v-model="bill.categoria" :options="categorias" optionValue="value" optionLabel="label" fluid />
+                        <Select id="categoria" v-model="bill.categoria" :options="categorias" optionValue="value" optionLabel="label" fluid :disabled="ejercicioCerrado" />
                     </div>
                     <div class="col-span-3">
                         <label for="importe" class="block font-bold mb-3">Importe</label>
@@ -2015,12 +2032,13 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                             :max="IMPORTE_MAXIMO_RECIBO"
                             :mensajeMinimo="MENSAJE_RANGO_RECIBO"
                             :mensajeRango="MENSAJE_RANGO_RECIBO"
+                            :disabled="ejercicioCerrado"
                             @update:invalid="importeAgrupadoInvalido = $event"
                         />
                     </div>
                     <div class="col-span-4">
                         <label for="periodicidad" class="block font-bold mb-3">Periodicidad</label>
-                        <Select id="periodicidad" v-model="bill.periodicidad" :options="periodicidad" optionValue="value" optionLabel="label" fluid />
+                        <Select id="periodicidad" v-model="bill.periodicidad" :options="periodicidad" optionValue="value" optionLabel="label" fluid :disabled="ejercicioCerrado" />
                     </div>
                 </div>
 
@@ -2036,6 +2054,8 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                 </div>
 
                 <PrivacidadToggle v-if="mostrarPrivacidad" v-model="bill.es_privado" input-id="es_privado_tb" modulo="recibos" />
+
+                <small v-if="ejercicioCerrado" class="text-orange-500">El ejercicio está cerrado: solo se pueden cambiar los cargos sin pagar y activar o desactivar el recibo.</small>
             </div>
 
             <template #footer>
@@ -2073,6 +2093,15 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                         <small v-if="faltaImporteCargo" class="block -mt-5 text-red-500">El importe es obligatorio.</small>
                     </div>
                 </div>
+
+                <!-- DC-119: un anual solo llega aquí si su ejercicio está cerrado, y no tiene otro diálogo donde cambiar esto -->
+                <template v-if="bill.periodicidad === 'anual'">
+                    <div class="flex items-center gap-3">
+                        <ToggleSwitch id="activo_fc" :modelValue="(bill.cargo[0].activo || 0) === 1" @update:modelValue="(value) => (bill.cargo[0].activo = value ? 1 : 0)" :binary="true" />
+                        <label for="activo_fc" class="font-bold">{{ (bill.cargo[0].activo || 0) === 1 ? 'Recibo activo' : 'Recibo inactivo' }}</label>
+                    </div>
+                    <PrivacidadToggle v-if="mostrarPrivacidad" v-model="bill.es_privado" input-id="es_privado_fc" modulo="recibos" />
+                </template>
             </div>
 
             <template #footer>

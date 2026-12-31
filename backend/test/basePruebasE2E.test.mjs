@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { baseDeConfiguracion, baseDeReplica, baseDelTexto, baseEfectiva, baseEsDePrueba, esNumeroDeMigracion, rutaConfiguracionBd } from '../../e2e/tests/helpers/bases.mjs';
+import { pasarAlAnioAnterior } from '../../e2e/tests/helpers/ejercicioCerrado.mjs';
 
 // `necesitaBd` (scripts/lib/iteracion.mjs) marca como «con base» el fichero que nombre la base
 // real; se compone en dos trozos para que esta prueba, que no abre ninguna conexión, no la pida.
@@ -126,4 +127,33 @@ describe('esNumeroDeMigracion (O-25)', () => {
             assert.equal(esNumeroDeMigracion(valor), false);
         });
     }
+});
+
+// DC-119: la única escritura directa de las E2E en la base. Con una conexión simulada: aquí no se abre ninguna.
+describe('pasarAlAnioAnterior', () => {
+    const simular = (affectedRows = 2) => {
+        const hecho = [];
+        const conectar = async ({ database }) => (hecho.push('conecta ' + database), { execute: async (sql, p) => (hecho.push([sql.split(' ')[0], ...p].join(' ')), [{ affectedRows }]), end: async () => hecho.push('cierra') });
+        return { hecho, conectar };
+    };
+
+    for (const nombre of [undefined, '', REAL, REAL.toUpperCase(), REAL + ' ', REAL + '_test2', REAL + '_test_copia']) {
+        test(`se niega con ${etiqueta(nombre)} sin llegar a conectar`, async () => {
+            const { hecho, conectar } = simular();
+            await assert.rejects(pasarAlAnioAnterior(1, { DB_DATABASE: nombre }, conectar), /no es una base de pruebas/);
+            assert.deepEqual(hecho, []);
+        });
+    }
+
+    test('en una base _test hace una sola escritura, en ese recibo, y cierra', async () => {
+        const { hecho, conectar } = simular();
+        await pasarAlAnioAnterior(7, { DB_DATABASE: 'algo_test' }, conectar);
+        assert.deepEqual(hecho, ['conecta algo_test', 'UPDATE 7', 'cierra']);
+    });
+
+    test('si el recibo no está en esa base, falla y cierra', async () => {
+        const { hecho, conectar } = simular(0);
+        await assert.rejects(pasarAlAnioAnterior(7, { DB_DATABASE: 'algo_test' }, conectar), /no es la base de la aplicación/);
+        assert.equal(hecho.at(-1), 'cierra');
+    });
 });

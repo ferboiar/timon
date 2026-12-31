@@ -13,7 +13,7 @@ import { hoyEnZona } from './db_ajustes.mjs';
 import { getConnection } from './db_connection.mjs';
 import { ErrorDeNegocio } from '../utils/errorDeNegocio.mjs';
 import { esErrorDeReferencia, nombreDeIndiceDuplicado } from '../utils/catalogoErrores.mjs';
-import { cambiaCargoPagado, fechasInformadas, normalizarConceptoRecibo, validarBorradoRecibo, validarLimpieza, validarRecibo } from '../utils/validacionRecibos.mjs';
+import { cambiaCargoPagado, cambiaDatosRecibo, fechasInformadas, normalizarConceptoRecibo, validarBorradoRecibo, validarLimpieza, validarRecibo } from '../utils/validacionRecibos.mjs';
 
 const validFilters = ['periodicidad', 'fecha', 'año', 'concepto', 'categoria', 'estado', 'activo'];
 
@@ -429,9 +429,13 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
 
     // DC-14: fechas que fija el usuario (en automático las genera el servidor dentro del año de fecha_inicial)
     const fechasManuales = generarFechasAutomaticamente ? [] : fechasInformadas(cargo);
+    const hoy = await hoyEnZona(); // DC-25: el mes y el año en curso son los de la zona de los ajustes
+    const mesActual = mesDe(hoy);
+    const anioActual = hoy.getFullYear();
     if (!id) {
         const anioDelAlta = fecha_inicial ? anioDeFecha(fecha_inicial) : anioDeFecha(fechasManuales[0]);
         if (Number.isFinite(anioDelAlta)) rechazarFechasFueraDelAnio(anioDelAlta, fechasManuales);
+        if (anioDelAlta < anioActual) throw new ErrorDeNegocio(`No se puede crear un recibo de ${anioDelAlta}: ese ejercicio está cerrado.`); // DC-119
     }
 
     // Si estamos en modo automático, generar nuevas fechas
@@ -453,8 +457,6 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
 
     // DC-118: «activo» es del recibo y solo cuenta el del primer elemento; null si no llega
     const activoPedido = cargo?.[0]?.activo === undefined || cargo[0].activo === null ? null : cargo[0].activo ? 1 : 0;
-
-    const mesActual = id ? mesDe(await hoyEnZona()) : null; // DC-25: el mes en curso es el de la zona de los ajustes
 
     let connection;
     try {
@@ -483,8 +485,21 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                 // además, refresca la versión de la fila antes del UPDATE: sin ella, una modificación
                 // concurrente ya confirmada hacía que el UPDATE fallara con ER_CHECKREAD («Record has
                 // changed since last read»).
-                const [[actual]] = await connection.execute('SELECT es_privado, propietario_id, importe, activo FROM recibos WHERE id = ? FOR UPDATE', [id]);
-                const propietarioGuardado = actual?.propietario_id ?? null;
+                const [[actual]] = await connection.execute('SELECT es_privado, propietario_id, importe, activo, concepto, periodicidad, categoria_id, cuenta_id, fecha_inicial FROM recibos WHERE id = ? FOR UPDATE', [id]);
+                if (!actual) throw new ErrorDeNegocio('El recibo con el ID especificado no existe.', 404); // Borrado mientras se esperaba el bloqueo
+                const propietarioGuardado = actual.propietario_id ?? null;
+
+                // DC-20, DC-119: de un ejercicio cerrado solo cambian los cargos sin pagar, el activo y la privacidad. No hay permiso que lo salte
+                const anioDelRecibo = Number(String(actual.fecha_inicial ?? anioRecibo).slice(0, 4));
+                if (anioDelRecibo < anioActual) {
+                    const [[pedida]] = await connection.execute('SELECT id FROM categorias WHERE nombre = ?', [categoria]);
+                    const anadeCargos = cargo?.some((c) => c.fecha && c.fecha !== '1970-01-01' && !c.id);
+                    if (modoFechas === 'auto' || anadeCargos || cambiaDatosRecibo(actual, { concepto, periodicidad, importe, categoria_id: pedida?.id, cuenta_id, fecha_inicial })) {
+                        throw new ErrorDeRecibo(`El ejercicio ${anioDelRecibo} está cerrado: solo se pueden cambiar los cargos sin pagar y activar o desactivar el recibo.`, 409);
+                    }
+                } else if (fecha_inicial && anioDeFecha(fecha_inicial) < anioActual) {
+                    throw new ErrorDeNegocio(`No se puede pasar el recibo a ${anioDeFecha(fecha_inicial)}: ese ejercicio está cerrado.`);
+                }
 
                 // DC-21, DC-100: importe que se guarda en un cargo existente. Un pagado de otro mes no puede cambiar y conserva el suyo, aunque esté vacío
                 const importeProtegido = (guardado, nuevo) => {
@@ -975,7 +990,8 @@ async function completarFechasAnio(reciboId, anioActual, hoy, usuarioId = null) 
         }
 
         const ultima = cargos[cargos.length - 1];
-        if (Number(ultima.fecha.slice(0, 4)) < anioActual) {
+        const anioRecibo = Number((recibos[0].fecha_inicial ?? ultima.fecha).slice(0, 4)); // DC-119: el año es el del recibo, no el de sus cargos
+        if (Math.min(anioRecibo, Number(ultima.fecha.slice(0, 4))) < anioActual) {
             throw new ErrorDeRecibo('El ejercicio de este recibo está cerrado.', 409);
         }
         if (!recibos[0].activo) {

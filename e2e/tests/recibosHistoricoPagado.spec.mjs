@@ -12,12 +12,16 @@
  *   recibo y en cada uno de sus cargos.
  * - `Calendar.vue`: un evento por cargo no mensual y una tabla de totales por mes con su pie.
  *
- * Crea recibos `e2e_…` por API y los borra en `afterEach`. No toca ningún otro dato.
+ * De un año anterior solo cambian los cargos sin pagar, el activo y la privacidad, y no se crean (F-92, DC-119).
+ *
+ * Crea recibos `e2e_…` por API y los borra en `afterEach`. Los del año anterior se pasan a ese año en la base de
+ * pruebas (`helpers/ejercicioCerrado.mjs`); sin `E2E_DB_CONFIG`, esos casos se omiten. No toca ningún otro dato.
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
 import { listadoApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre } from './helpers/datos.mjs';
+import { SIN_CONEXION, pasarAlAnioAnterior } from './helpers/ejercicioCerrado.mjs';
 import { urlDe } from './helpers/timon.mjs';
 import { abrirRecibos, dialogoConfirmar, filas, permitirPagados, recargarRecibos, tarjeta } from './helpers/ui.mjs';
 
@@ -35,15 +39,21 @@ test.afterEach(async ({ paginaSesion: page }, testInfo) => {
     await registro.limpiar(clienteDePagina(page, api));
 });
 
-/** Crea un recibo de 10 € con sus cargos `[fecha, estado, activo]` y devuelve su concepto. Manda el `activo` del primero (DC-118). */
+/**
+ * Crea un recibo de 10 € con sus cargos `[fecha, estado, activo]` y devuelve su concepto. Manda el `activo` del primero (DC-118).
+ * Uno del año anterior se crea en este y se pasa al suyo en la base de pruebas (DC-119).
+ */
 async function crear(page, periodicidad, cargos) {
+    const cerrado = cargos[0][0].startsWith(String(ANTES));
+    test.skip(cerrado && !process.env.E2E_DB_CONFIG, SIN_CONEXION);
     const concepto = await nombre(`e2e_${periodicidad}`, LIMITES.recibos);
     registro.recibo(concepto);
     const categoria = (await listadoApi(page, api, '/api/categorias'))[0].nombre;
     const cuenta_id = (await listadoApi(page, api, '/api/cuentas'))[0].id;
-    const cargo = cargos.map(([fecha, estado, activo = 0]) => ({ fecha, estado, comentario: '', activo }));
+    const cargo = cargos.map(([fecha, estado, activo = 0]) => ({ fecha: cerrado ? ANIO + fecha.slice(4) : fecha, estado, comentario: '', activo }));
     const alta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/recibos', cuerpo: { concepto, periodicidad, importe: 10, categoria, cuenta_id, modoFechas: 'manual', cargo } });
     expect(alta.status, alta.texto).toBe(201);
+    if (cerrado) await pasarAlAnioAnterior((await listadoApi(page, api, '/api/recibos')).find((r) => r.concepto === concepto).id);
 
     return concepto;
 }
@@ -407,7 +417,17 @@ const camposCargo = (page) => {
     return [dialogo.locator('#fecha input'), dialogo.locator('#comentario'), dialogo.getByRole('combobox', { name: 'Estado del cargo 1' })];
 };
 
-test('Inactivos: de un anual pagado y cerrado se editan los datos y se reactiva, pero no el pago (F-91)', async ({ paginaSesion: page }) => {
+const NOTA_CERRADO = 'El ejercicio está cerrado: solo se pueden cambiar los cargos sin pagar y activar o desactivar el recibo.';
+/** Datos del recibo, iguales en los dos diálogos completos. */
+const camposRecibo = (page) => {
+    const dialogo = dialogoRecibo(page);
+
+    const listas = ['#cuenta', '#categoria', '#periodicidad'].map((campo) => dialogo.locator(campo).getByRole('combobox'));
+
+    return [dialogo.locator('#concepto'), dialogo.locator('#importe'), dialogo.getByRole('radio', { name: 'Generar fechas automáticamente' }), ...listas];
+};
+
+test('Inactivos: de un anual pagado de otro año no se editan ni los datos ni el pago, pero se reactiva (F-91, F-92)', async ({ paginaSesion: page }) => {
     const cerrado = await crear(page, 'anual', [[`${ANTES}-12-10`, 'cargado']]);
     const sinPagar = await crear(page, 'anual', [[`${ANTES}-12-10`, 'pendiente']]);
     await recargarRecibos(page);
@@ -415,15 +435,16 @@ test('Inactivos: de un anual pagado y cerrado se editan los datos y se reactiva,
     await lapiz(enTarjeta(page, 'Inactivos', sinPagar));
     for (const campo of camposCargo(page)) await expect(campo).toBeEnabled();
     await expect(dialogoRecibo(page).getByText(NOTA_PAGADO)).toHaveCount(0);
+    for (const campo of camposRecibo(page)) await expect(campo).toBeDisabled();
     await dialogoRecibo(page).getByRole('button', { name: 'Cancelar' }).click();
 
     const fila = enTarjeta(page, 'Inactivos', cerrado);
     await lapiz(fila);
     await expect(dialogoRecibo(page).getByText(NOTA_PAGADO)).toBeVisible();
     for (const campo of camposCargo(page)) await expect(campo).toBeDisabled();
-    await dialogoRecibo(page).locator('#importe').fill('25');
-    await guardar(page);
-    await expect(fila).toContainText('25,00');
+    for (const campo of camposRecibo(page)) await expect(campo).toBeDisabled();
+    await expect(dialogoRecibo(page).getByText(NOTA_CERRADO)).toBeVisible();
+    await dialogoRecibo(page).getByRole('button', { name: 'Cancelar' }).click();
     const pago = async () => (await listadoApi(page, api, '/api/recibos')).filter((r) => r.concepto === cerrado).map((r) => [r.fecha, r.estado, Number(r.importe_cargo), r.activo]);
     expect(await pago()).toEqual([[`${ANTES}-12-10`, 'cargado', 10, 0]]);
 
@@ -435,7 +456,7 @@ test('Inactivos: de un anual pagado y cerrado se editan los datos y se reactiva,
 
     // El alta siguiente no hereda el bloqueo
     await page.getByRole('button', { name: 'Nuevo' }).click();
-    await expect(dialogoRecibo(page).locator('#comentario')).toBeEnabled();
+    for (const campo of [dialogoRecibo(page).locator('#comentario'), ...camposRecibo(page)]) await expect(campo).toBeEnabled();
     await dialogoRecibo(page).getByRole('button', { name: 'Cancelar' }).click();
 });
 
@@ -464,4 +485,72 @@ test('Si otro paga un atrasado con el diálogo abierto, guardar avisa y no desha
     await dialogoRecibo(page).getByRole('button', { name: 'Guardar' }).click();
     await expect(page.getByText('Error al guardar el recibo: Un cargo pagado solo se puede cambiar durante el mes en que vence. Para hacerlo ahora, activa «Permitir editar/borrar recibos pagados» en Ajustes › Administrar recibos.')).toBeVisible();
     expect(await enBase(page, concepto)).toEqual([[`${ANTES}-12-10`, 'cargado', 1]]);
+});
+
+test('Un anual atrasado se paga con otro importe sin tocar el del recibo, y desde ahí se desactiva (F-92)', async ({ paginaSesion: page }) => {
+    const concepto = await crear(page, 'anual', [[`${ANTES}-12-10`, 'pendiente', 1]]);
+    const segundo = await crear(page, 'anual', [[`${ANTES}-12-10`, 'pendiente', 1]]);
+    const como = async (c) => (await listadoApi(page, api, '/api/recibos')).filter((r) => r.concepto === c).map((r) => [r.fecha, r.estado, Number(r.importe), Number(r.importe_cargo), r.activo, r.es_privado]);
+    await recargarRecibos(page);
+
+    await lapiz(enTarjeta(page, 'Anuales', concepto));
+    await expect(dialogoRecibo(page).locator('#concepto')).toHaveCount(0);
+    await dialogoRecibo(page).locator('#importe_cargo').fill('12');
+    await dialogoRecibo(page).getByRole('combobox', { name: 'Estado del cargo' }).click();
+    await page.getByRole('option', { name: 'Cargado' }).click();
+    await guardar(page);
+    await expect(enTarjeta(page, 'Anuales', concepto)).toHaveCount(0);
+    expect(await como(concepto)).toEqual([[`${ANTES}-12-10`, 'cargado', 10, 12, 1, 0]]);
+
+    await lapiz(enTarjeta(page, 'Anuales', segundo));
+    const interruptores = dialogoRecibo(page).getByRole('switch');
+    await expect(interruptores).toHaveCount(2);
+    await interruptores.nth(0).click();
+    await interruptores.nth(1).click();
+    await guardar(page);
+    expect((await como(segundo)).map((r) => r.slice(4))).toEqual([[0, 1]]);
+});
+
+test('Un agrupado atrasado enseña sus datos sin dejar cambiarlos, y sus cargos se pagan (F-92)', async ({ paginaSesion: page }) => {
+    const concepto = await crear(page, 'trimestral', [
+        [`${ANTES}-09-10`, 'pendiente', 1],
+        [`${ANTES}-12-10`, 'pendiente', 1]
+    ]);
+    await recargarRecibos(page);
+    const fila = enTarjeta(page, 'Trimestrales', concepto);
+
+    await lapiz(fila);
+    for (const campo of camposRecibo(page)) await expect(campo).toBeDisabled();
+    await expect(dialogoRecibo(page).getByText(NOTA_CERRADO)).toBeVisible();
+    await dialogoRecibo(page).getByRole('button', { name: 'Cancelar' }).click();
+
+    await fila.locator('button[aria-expanded]').click();
+    await cargosAbiertos(page).first().locator('button:has(.pi-pencil)').click();
+    await expect(dialogoRecibo(page).getByRole('switch')).toHaveCount(0);
+    await dialogoRecibo(page).getByRole('combobox', { name: 'Estado del cargo' }).click();
+    await page.getByRole('option', { name: 'Cargado' }).click();
+    await guardar(page);
+    expect((await enBase(page, concepto)).map((c) => c[1])).toEqual(['cargado', 'pendiente']);
+});
+
+test('No se crea un recibo de un año anterior: la pantalla avisa y no envía nada (F-92)', async ({ paginaSesion: page }) => {
+    const enviados = [];
+    page.on('request', (peticion) => peticion.method() === 'POST' && peticion.url().endsWith('/api/recibos') && enviados.push(peticion.url()));
+    await page.getByRole('button', { name: 'Nuevo' }).click();
+    const dialogo = dialogoRecibo(page);
+    for (const [campo, opcion] of [
+        ['#periodicidad', page.getByRole('option', { name: 'Anual' })],
+        ['#cuenta', page.getByRole('option').first()],
+        ['#categoria', page.getByRole('option').first()]
+    ]) {
+        await dialogo.locator(campo).click();
+        await opcion.click();
+    }
+    await dialogo.locator('#importe').fill('10');
+    await dialogo.locator('#fecha input').fill(`10/12/${ANTES}`);
+    await page.keyboard.press('Tab');
+    await dialogo.locator('#concepto').fill('e2e_no_se_crea');
+    await dialogo.getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.getByText(`No se puede crear un recibo de ${ANTES}: ese ejercicio está cerrado.`)).toBeVisible();
+    expect(enviados).toEqual([]);
 });

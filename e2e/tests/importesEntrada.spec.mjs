@@ -611,7 +611,7 @@ test.describe('NumpadDecimal, guardado 201 en las 4 vistas y DC-30 con cadenas D
                 importe: 1234.56,
                 periodicidad: 'anual',
                 modoFechas: 'auto',
-                fecha_inicial: '2026-05-01',
+                fecha_inicial: `${new Date().getFullYear()}-05-01`,
                 cargo: [],
                 es_privado: 0
             }

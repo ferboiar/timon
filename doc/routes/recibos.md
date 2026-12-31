@@ -132,10 +132,27 @@ Se compara lo que quedaría guardado con la fila actual, leída con bloqueo; no 
 | `comentario` | El texto exacto; omitido o `null` equivale a `''` | El mismo texto. **Con fecha, omitir el comentario de un pagado que lo tiene es un cambio**, porque lo borraría. Sin fecha, omitirlo conserva el guardado; `null` lo borraría y es un cambio |
 
 - **Sin cambios** se admite, y el cargo conserva su importe aunque esté vacío y cambie el del recibo.
-- **No se bloquea** pagar un cargo atrasado, editar uno sin pagar, los datos del recibo, su `activo` ni añadir fechas. Un atrasado recién pagado queda protegido en el acto.
+- **No se bloquea** pagar un cargo atrasado, editar uno sin pagar ni el `activo` del recibo; tampoco, si su año no está cerrado, sus datos ni añadir fechas. Un atrasado recién pagado queda protegido en el acto.
 - **Automático** y `generar-fechas` nunca cambian un pagado, tampoco con `permitirPagados`.
 - Con `permitirPagados: true`, un administrador puede hacer cualquiera de esos cambios y queda traza.
-- **Límite conocido (`F-92`, [#389](https://github.com/ferboiar/timon/issues/389)):** el servidor no aplica `DC-20`. En un año cerrado deja cambiar los datos del recibo y añadirle cargos.
+
+#### Ejercicio cerrado (DC-20, DC-119, F-92)
+
+Un recibo es de un ejercicio cerrado si el año de su `fecha_inicial` es anterior al actual, en la zona horaria de los ajustes. No cuenta el año de sus cargos. No hay permiso que lo salte, tampoco para un administrador.
+
+| Petición sobre un año cerrado | Respuesta |
+|---|---|
+| Cambiar un cargo pendiente o rechazado: estado, importe, comentario o fecha dentro de su año | Se admite |
+| `activo` del primer elemento y `es_privado` | Se admite |
+| Un cargo pagado | Su propia regla (sección anterior) |
+| Cambiar `concepto`, `periodicidad`, `importe`, `categoria`, `cuenta_id` o `fecha_inicial` | `409` «El ejercicio AAAA está cerrado: solo se pueden cambiar los cargos sin pagar y activar o desactivar el recibo.» |
+| Un cargo sin `id`, o `modoFechas: 'auto'` | El mismo `409` |
+| Crear un recibo | `400` «No se puede crear un recibo de AAAA: ese ejercicio está cerrado.» |
+| Pasar a un año cerrado uno abierto (solo posible con `permitirFueraDeAnio`) | `400` «No se puede pasar el recibo a AAAA: ese ejercicio está cerrado.» |
+
+- **Los datos siguen siendo obligatorios** y se comparan con los guardados, leídos con bloqueo. Reenviarlos iguales no es un cambio: `50` y `'50.00'` lo son, y el concepto se compara normalizado. Lo que estaba vacío se puede completar.
+- **Un rechazo no escribe nada**, tampoco los cargos válidos de la misma petición.
+- **Borrar y limpiar** no cambian.
 
 ### Eliminar un recibo (DELETE /api/recibos/:id)
 
@@ -180,7 +197,7 @@ Añade, pendientes y activas, las fechas que faltan en el año en curso (DC-22).
 | 200 | `creadas` indica cuántas se han añadido; 0 si no faltaba ninguna |
 | 400 | «El parámetro id debe ser un número entero positivo». Antes la base leía `15abc` como 15 y actuaba sobre ese recibo (`F-94`) |
 | 404 | El recibo no existe o no es visible |
-| 409 | «El ejercicio de este recibo está cerrado.» |
+| 409 | «El ejercicio de este recibo está cerrado.»: el año del recibo, o el de su último cargo, es anterior al actual |
 | 409 | «El recibo está inactivo. Reactívalo para añadir fechas.» (`F-93`, DC-102) |
 | 409 | El recibo no tiene fechas de cargo |
 
