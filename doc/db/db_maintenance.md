@@ -41,6 +41,7 @@ Una copia lleva la estructura del día en que se hizo. Al restaurarla se pierden
 | Copia de `conta_hogar` anterior a | Qué se pierde | Qué hacer después de restaurar |
 |---|---|---|
 | 2026-12-30 a las 21:17 | El índice `uq_fechas_cargo_recibo_fecha`: vuelven a admitirse dos cargos el mismo día (DC-117) | Aplicar de nuevo la migración 0013 |
+| 2026-12-31 a las 12:13 | La columna `recibos.activo`: Recibos responde `500` (DC-118) | Aplicar de nuevo la migración 0014 con la aplicación parada; antes, la 0013 si también falta |
 
 ## Tiempos máximos y bloqueo (S-40, DC-113)
 

@@ -25,9 +25,12 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   restauración y doble aplicación en una base `_test`; el procedimiento queda con 8 761 B, a nombre de
   `timon_admin`, y los datos no cambian.
   La 0013 (un cargo por recibo y día, F-98) se aplicó el 2026-12-30 a las 21:17 sobre el esquema actual (exit 0),
-  con copia previa `conta_hogar_pre_0013_20261230T185110Z.sql` (66 517 B, SHA-256 `f2bcf86b…835d`) y ensayo de
-  restauración y doble aplicación en una base `_test`; solo añade el índice y los datos no cambian. Restaurar una
-  copia anterior lo elimina sin avisar (`doc/db/db_maintenance.md`).
+  con copia previa y ensayo de restauración y doble aplicación en una base `_test`; solo añade el índice y los
+  datos no cambian. Restaurar una copia anterior lo elimina sin avisar (`doc/db/db_maintenance.md`).
+  La 0014 (`activo` pasa del cargo al recibo, F-97) se aplicó el 2026-12-31 a las 12:13 sobre el esquema actual
+  (exit 0), con copia previa y ensayo de restauración y doble aplicación en una base `_test`; los 44 recibos y los
+  139 cargos no cambian, salvo dónde se guarda `activo`. Con una copia anterior restaurada, Recibos da error hasta
+  aplicarla de nuevo (`doc/db/db_maintenance.md`).
 - Siguiente trabajo y bloqueos: hoja de ruta activa en la issue [#401](https://github.com/ferboiar/timon/issues/401) (`DC-77`). O-36 queda en observación.
 - Límites de Recibos vistos en `F-75`, sin ID ni issue:
   - Medido: una petición de más de 100 KB responde `500` antes de llegar a la ruta. Es el límite de Express, común
