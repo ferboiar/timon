@@ -68,7 +68,7 @@ describe('O-10 / U-13: ejecución real del proceso anual', () => {
         const concepto = 'zz-O10 ejecucion real';
         const [alta] = await db.query("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES (?, 'anual', 10, 1, 1, 1, '2020-03-01')", [concepto]);
         const reciboId = alta.insertId;
-        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, '2020-03-01', 'pendiente', '', 1)", [reciboId]);
+        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, '2020-03-01', 'pendiente', '')", [reciboId]);
 
         const antesLogs = await contarLogs();
         const filas = await generarRecibosAnio(false);
@@ -88,7 +88,7 @@ describe('O-10 / U-13: ejecución real del proceso anual', () => {
     test('con el bloqueo ocupado por otra conexión avisa, no escribe y no lanza', async () => {
         await db.query("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES ('zz-O10 bloqueo', 'anual', 10, 1, 1, 1, '2020-04-01')");
         const reciboId = await idDelRecibo('zz-O10 bloqueo');
-        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, '2020-04-01', 'pendiente', '', 1)", [reciboId]);
+        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, '2020-04-01', 'pendiente', '')", [reciboId]);
 
         const [[lock]] = await db.query("SELECT GET_LOCK('timon_generar_recibos', 5) AS tomado");
         assert.equal(Number(lock.tomado), 1, 'la conexión de la prueba debe tomar el bloqueo');
@@ -110,7 +110,7 @@ describe('O-10: borrado de un recibo completo con cargos pagados', () => {
         const concepto = 'zz-O10 cargos pagados';
         const [alta] = await db.query("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES (?, 'mensual', 10, 1, 1, 1, '2026-01-05')", [concepto]);
         const reciboId = alta.insertId;
-        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, '2026-01-05', 'cargado', '', 1), (?, '2026-02-05', 'pendiente', '', 1)", [reciboId, reciboId]);
+        await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, '2026-01-05', 'cargado', ''), (?, '2026-02-05', 'pendiente', '')", [reciboId, reciboId]);
 
         const hoy = new Date(2026, 5, 15);
 
@@ -132,20 +132,19 @@ describe('La generación anual y los recibos inactivos (F-90, F-95, DC-102)', ()
     const DICIEMBRE = '2026-12-15 12:00:00'; // Fecha fija: el límite es 2027 sea cual sea el día real
     const [PAGADO, PENDIENTE] = ['cargado', 'pendiente'];
     const generar = async (simular = 0, conexion = db, ahora = DICIEMBRE) => (await conexion.query('CALL generar_recibos_anio(?, 1, ?)', [simular, ahora]))[0][0];
-    /** Recibo trimestral con cargos `[estado, activo]` en enero, abril, julio y octubre. */
-    const alta = async (cargos, { anio = 2026, replicar = 1 } = {}) => {
-        const [r] = await db.query("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial, replicar) VALUES ('dc102', 'trimestral', 50, 1, 1, 1, ?, ?)", [`${anio}-01-10`, replicar]);
-        for (const [i, [estado, activo]] of cargos.entries()) await db.query("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, ?, ?, '', ?)", [r.insertId, `${anio}-${['01', '04', '07', '10'][i]}-10`, estado, activo]);
+    /** Recibo trimestral con cargos de esos estados en enero, abril, julio y octubre. */
+    const alta = async (estados, { anio = 2026, replicar = 1, activo = 1 } = {}) => {
+        const [r] = await db.query("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial, replicar, activo) VALUES ('dc102', 'trimestral', 50, 1, 1, 1, ?, ?, ?)", [`${anio}-01-10`, replicar, activo]);
+        for (const [i, estado] of estados.entries()) await db.query("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, ?, ?, '')", [r.insertId, `${anio}-${['01', '04', '07', '10'][i]}-10`, estado]);
         return r.insertId;
     };
-    /** Copias en cadena: `['2027 1111']`, con el activo de cada cargo. */
+    /** Copias en cadena: `['2027 activo 4']`, con su número de cargos. */
     const copias = async (id) => {
         const lista = [];
         for (let actual = id; ; ) {
-            const [[hijo]] = await db.query('SELECT id, YEAR(fecha_inicial) AS anio FROM recibos WHERE recibo_origen_id = ?', [actual]);
+            const [[hijo]] = await db.query('SELECT id, YEAR(fecha_inicial) AS anio, activo, (SELECT COUNT(*) FROM fechas_cargo f WHERE f.recibo_id = recibos.id) AS cargos FROM recibos WHERE recibo_origen_id = ?', [actual]);
             if (!hijo) return lista;
-            const [cargos] = await db.query('SELECT activo FROM fechas_cargo WHERE recibo_id = ? ORDER BY fecha', [hijo.id]);
-            lista.push(hijo.anio + ' ' + cargos.map((c) => c.activo).join(''));
+            lista.push(`${hijo.anio} ${hijo.activo ? 'activo' : 'inactivo'} ${hijo.cargos}`);
             actual = hijo.id;
         }
     };
@@ -154,18 +153,16 @@ describe('La generación anual y los recibos inactivos (F-90, F-95, DC-102)', ()
         for (const sql of ['DELETE FROM fechas_cargo', 'UPDATE recibos SET recibo_origen_id = NULL', 'DELETE FROM recibos', 'DELETE FROM mantenimiento_logs']) await db.query(sql);
     });
 
-    test('se copia si tiene algún cargo activo o ninguno, y la copia nace activa', async () => {
+    test('se copia si está activo, aunque no tenga cargos, y la copia nace activa', async () => {
         const casos = [];
-        for (const [nombre, cargos, replicar, esperado] of [
-            ['inactivo entero', [[PAGADO, 0], [PENDIENTE, 0]], 1, []],
-            ['inactivo con todo pagado', [[PAGADO, 0], [PAGADO, 0]], 1, []],
-            ['mixto, último inactivo', [[PAGADO, 1], [PENDIENTE, 0]], 1, ['2027 1111']],
-            ['mixto, último activo', [[PAGADO, 0], [PENDIENTE, 1]], 1, ['2027 1111']],
-            ['activo', [[PAGADO, 1], [PENDIENTE, 1]], 1, ['2027 1111']],
-            ['sin cargos', [], 1, ['2027 1111']],
-            ['activo que no se replica', [[PENDIENTE, 1]], 0, []],
-            ['mixto que no se replica', [[PENDIENTE, 1], [PENDIENTE, 0]], 0, []]
-        ]) casos.push({ nombre, esperado, id: await alta(cargos, { replicar }) });
+        for (const [nombre, estados, opciones, esperado] of [
+            ['inactivo', [PAGADO, PENDIENTE], { activo: 0 }, []],
+            ['inactivo con todo pagado', [PAGADO, PAGADO], { activo: 0 }, []],
+            ['inactivo sin cargos', [], { activo: 0 }, []],
+            ['activo', [PAGADO, PENDIENTE], {}, ['2027 activo 4']],
+            ['sin cargos', [], {}, ['2027 activo 4']],
+            ['activo que no se replica', [PENDIENTE], { replicar: 0 }, []]
+        ]) casos.push({ nombre, esperado, id: await alta(estados, opciones) });
         const esperados = casos.filter((c) => c.esperado.length).map((c) => c.id);
 
         assert.deepEqual((await generar(1)).map((f) => f.origen_id), esperados, 'vista previa');
@@ -175,9 +172,9 @@ describe('La generación anual y los recibos inactivos (F-90, F-95, DC-102)', ()
     });
 
     test('los años que faltan se crean si está activo y no si está inactivo', async () => {
-        const [activo, inactivo] = [await alta([[PAGADO, 1]], { anio: 2024 }), await alta([[PAGADO, 0]], { anio: 2024 })];
+        const [activo, inactivo] = [await alta([PAGADO], { anio: 2024 }), await alta([PAGADO], { anio: 2024, activo: 0 })];
         await generar();
-        assert.deepEqual([await copias(activo), await copias(inactivo)], [['2025 1111', '2026 1111', '2027 1111'], []]);
+        assert.deepEqual([await copias(activo), await copias(inactivo)], [['2025 activo 4', '2026 activo 4', '2027 activo 4'], []]);
     });
 
     test('si un candidato cambia durante la ejecución, manda lo último confirmado y los demás se copian igual', async () => {
@@ -196,13 +193,13 @@ describe('La generación anual y los recibos inactivos (F-90, F-95, DC-102)', ()
         try {
             for (const [nombre, cambios, copiado] of [
                 ['limpiarlo', ['UPDATE recibos SET replicar = 0 WHERE id = ?'], 0],
-                ['desactivarlo', ['UPDATE recibos SET importe = 51 WHERE id = ?', 'UPDATE fechas_cargo SET activo = 0 WHERE recibo_id = ?'], 0],
-                ['desactivar un solo cargo', ['UPDATE fechas_cargo SET activo = 0 WHERE recibo_id = ? ORDER BY id LIMIT 1'], 1],
+                ['desactivarlo', ['UPDATE recibos SET activo = 0 WHERE id = ?'], 0],
+                ['cambiarle el importe', ['UPDATE recibos SET importe = 51 WHERE id = ?'], 1],
                 ['borrarlo', ['DELETE FROM fechas_cargo WHERE recibo_id = ?', 'DELETE FROM recibos WHERE id = ?'], 0]
             ]) for (const momento of ['antes de llegar a él', 'mientras espera su bloqueo']) {
                 const etiqueta = nombre + ', ' + momento;
                 await db.query('UPDATE recibos SET replicar = 0');
-                const [primero, objetivo, resto] = [await alta([[PENDIENTE, 1]]), await alta([[PAGADO, 1], [PENDIENTE, 1]]), await alta([[PENDIENTE, 1]])];
+                const [primero, objetivo, resto] = [await alta([PENDIENTE]), await alta([PAGADO, PENDIENTE]), await alta([PENDIENTE])];
 
                 await tapon.beginTransaction();
                 await tapon.query('SELECT id FROM recibos WHERE id = ? FOR UPDATE', [primero]);

@@ -133,7 +133,7 @@ describe('Migración 0009: ENUM de fechas_cargo (DC-01)', () => {
         const [recibo] = await db.execute(
             "INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, propietario_id, cuenta_id, fecha_inicial) VALUES ('zz-dc01-estado', 'mensual', 10, 1, 1, 1, '2026-05-10')"
         );
-        const [cargo] = await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, '2026-05-10', 'pendiente', '', 1)", [recibo.insertId]);
+        const [cargo] = await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, '2026-05-10', 'pendiente', '')", [recibo.insertId]);
 
         await db.execute("UPDATE fechas_cargo SET estado = 'rechazado' WHERE id = ?", [cargo.insertId]);
         const [[rechazado]] = await db.query('SELECT estado FROM fechas_cargo WHERE id = ?', [cargo.insertId]);

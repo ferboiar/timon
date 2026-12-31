@@ -2,7 +2,7 @@
 // =================================================================
 // Comprueba el paso del esquema anterior (0001…0009) al nuevo, la repetibilidad, la definición
 // exacta de columna, índice y FK (SET NULL) en las cinco tablas, el autor de usuario en las
-// escrituras directas, NULL en las derivadas, la excepción del activo masivo de fechas_cargo,
+// escrituras directas, NULL en las derivadas, el activo, que solo cambia el autor del recibo (DC-118),
 // el borrado del usuario que editó filas ajenas y la lectura por la API.
 //
 // Se aplica todo menos la 0010 para ensayar la transición, como migracionEstadoRechazado.test.mjs.
@@ -246,7 +246,7 @@ describe('Escrituras del sistema (DC-74)', () => {
         assert.equal(Number(resto.conAutor), 0);
     });
 
-    test('el cambio masivo de activo propaga el usuario a todas las fechas', async () => {
+    test('activar o desactivar cambia el autor del recibo y no el de sus fechas (DC-118)', async () => {
         const autor = await crearUsuario('f53_autor_activo_a');
         const autorEdit = await crearUsuario('f53_autor_activo_b');
 
@@ -255,9 +255,11 @@ describe('Escrituras del sistema (DC-74)', () => {
 
         await pushRecibo(reciboId, 'f53-recibo-activo', 'mensual', 10, 'general', [{ activo: 0 }], 2, 1, '2026-01-15', 'auto', false, null, autorEdit);
 
-        const [[filas]] = await db.query('SELECT COUNT(*) AS total, SUM(modificado_por = ?) AS conAutor FROM fechas_cargo WHERE recibo_id = ?', [autorEdit, reciboId]);
+        const [[filas]] = await db.query('SELECT COUNT(*) AS total, SUM(modificado_por = ?) AS conAutor FROM fechas_cargo WHERE recibo_id = ?', [autor, reciboId]);
         assert.ok(Number(filas.total) >= 12);
         assert.equal(Number(filas.conAutor), Number(filas.total));
+        const [[recibo]] = await db.query('SELECT activo, modificado_por FROM recibos WHERE id = ?', [reciboId]);
+        assert.deepEqual({ ...recibo }, { activo: 0, modificado_por: autorEdit });
     });
 });
 
@@ -396,8 +398,7 @@ describe('Escrituras de edición y de recibo existente (DC-74)', () => {
         const reciboId = await idPorConcepto('recibos', 'concepto', 'f53-rec-man');
         const [[cargo]] = await db.query('SELECT id FROM fechas_cargo WHERE recibo_id = ?', [reciboId]);
 
-        // 464 + 516: el primer cargo va sin activo para que no se ejecute el UPDATE masivo (523);
-        // el segundo es nuevo y lo inserta la rama 516.
+        // El primero ya existe y va sin fecha; el segundo es nuevo
         await pushRecibo(reciboId, 'f53-rec-man', 'mensual', 10, 'general', [
             { id: cargo.id, estado: 'cargado', comentario: 'edicion estado' },
             { fecha: '2026-03-10', estado: 'pendiente', comentario: 'nuevo', activo: 1 }
@@ -408,7 +409,7 @@ describe('Escrituras de edición y de recibo existente (DC-74)', () => {
         const [[nuevo]] = await db.query("SELECT modificado_por FROM fechas_cargo WHERE recibo_id = ? AND DATE_FORMAT(fecha, '%Y-%m-%d') = '2026-03-10'", [reciboId]);
         assert.equal(Number(nuevo.modificado_por), autorB);
 
-        // 503: estado, comentario y fecha; el activo del primer cargo activa además el UPDATE masivo (523)
+        // Estado, comentario y fecha
         await pushRecibo(reciboId, 'f53-rec-man', 'mensual', 10, 'general', [{ id: cargo.id, fecha: '2026-02-10', estado: 'pendiente', comentario: 'edicion fecha', activo: 1 }], 2, 1, undefined, 'manual', false, null, autorC, true); // DC-100: enero puede no ser el mes en curso
 
         const [[fila]] = await db.query("SELECT modificado_por, DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha FROM fechas_cargo WHERE id = ?", [cargo.id]);

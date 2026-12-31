@@ -41,8 +41,8 @@ describe('generarFechasFuturas: secuencia anclada (F-12, DC-16)', () => {
 
     test('cada elemento conserva la forma esperada por pushRecibo', () => {
         const [primera, segunda] = generarFechasFuturas('2026-03-15', 'mensual', 2);
-        assert.deepEqual(primera, { fecha: '2026-03-15', estado: 'pendiente', comentario: '', activo: 1 });
-        assert.deepEqual(segunda, { fecha: '2026-04-15', estado: 'pendiente', comentario: '', activo: 1 });
+        assert.deepEqual(primera, { fecha: '2026-03-15', estado: 'pendiente', comentario: '' });
+        assert.deepEqual(segunda, { fecha: '2026-04-15', estado: 'pendiente', comentario: '' });
         assert.deepEqual(generarFechasFuturas('2026-03-15', 'mensual', 0), []);
     });
 

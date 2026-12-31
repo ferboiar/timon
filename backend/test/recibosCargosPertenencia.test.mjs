@@ -41,9 +41,9 @@ before(async () => {
     const [b] = await db.execute("INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, cuenta_id, propietario_id, fecha_inicial) VALUES ('s25 recibo b', 'anual', 50, 1, 1, ?, '2026-02-20')", [PROPIETARIO]);
     reciboB = Number(b.insertId);
 
-    const [ca] = await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, '2026-03-10', 'pendiente', 'A original', 1)", [reciboA]);
+    const [ca] = await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, '2026-03-10', 'pendiente', 'A original')", [reciboA]);
     cargoA = Number(ca.insertId);
-    const [cb] = await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, '2026-05-10', 'pendiente', 'B original', 1)", [reciboB]);
+    const [cb] = await db.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, '2026-05-10', 'pendiente', 'B original')", [reciboB]);
     cargoB = Number(cb.insertId);
 
     Object.assign(process.env, basePruebas.entorno, {
@@ -79,12 +79,12 @@ function textoFecha(valor) {
 }
 
 async function leerCargo(id) {
-    const [[fila]] = await db.execute('SELECT recibo_id, fecha, estado, comentario, activo, importe, modificado_por FROM fechas_cargo WHERE id = ?', [id]);
+    const [[fila]] = await db.execute('SELECT recibo_id, fecha, estado, comentario, importe, modificado_por FROM fechas_cargo WHERE id = ?', [id]);
     return fila;
 }
 
 async function leerRecibo(id) {
-    const [[fila]] = await db.execute('SELECT concepto, importe, modificado_por FROM recibos WHERE id = ?', [id]);
+    const [[fila]] = await db.execute('SELECT concepto, importe, activo, modificado_por FROM recibos WHERE id = ?', [id]);
     return fila;
 }
 
@@ -109,12 +109,12 @@ async function assertNadaEscrito() {
     assert.equal(textoFecha(ajeno.fecha), '2026-05-10');
     assert.equal(ajeno.estado, 'pendiente');
     assert.equal(ajeno.comentario, 'B original');
-    assert.equal(Number(ajeno.activo), 1);
     assert.equal(ajeno.modificado_por, null);
 
     const recibo = await leerRecibo(reciboA);
     assert.equal(recibo.concepto, 's25 recibo a', 'el UPDATE de A ya ejecutado debe revertirse');
     assert.equal(Number(recibo.importe), 50);
+    assert.equal(recibo.activo, 1);
     assert.equal(recibo.modificado_por, null);
 }
 

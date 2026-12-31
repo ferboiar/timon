@@ -34,9 +34,9 @@ Esta ruta permite obtener todos los recibos o filtrarlos según diversos criteri
 - `concepto`: Filtrar por concepto del recibo
 - `categoria`: Filtrar por categoría asociada
 - `estado`: Filtrar por uno o varios estados de cargo separados por comas (`pendiente`, `cargado`, `rechazado`), validados contra el ENUM. Los atrasados piden `pendiente,rechazado`, porque un rechazado sigue debiéndose (DC-01)
-- `activo`: Filtrar por estado de actividad (1 activo, 0 inactivo)
+- `activo`: Filtrar por el estado del recibo (1 activo, 0 inactivo)
 
-La respuesta es un array de objetos con los datos de los recibos y sus fechas de cargo correspondientes. Cada objeto incluye `importe` (el del recibo) e `importe_cargo` (el real del cargo, vacío si está pendiente), y `recibo_activo` (1 si el recibo tiene algún cargo activo, aunque el filtro no lo devuelva; F-89). Las columnas `DATE` (`fecha_inicial` del recibo y `fecha` del cargo) se devuelven como texto `YYYY-MM-DD` (F-13, DC-05).
+La respuesta es un array de objetos con los datos de los recibos y sus fechas de cargo correspondientes. Cada objeto incluye `importe` (el del recibo) e `importe_cargo` (el real del cargo, vacío si está pendiente), y `activo` (1 o 0): es del recibo, igual en todas sus filas (DC-118). `recibo_activo` repite ese valor. Las columnas `DATE` (`fecha_inicial` del recibo y `fecha` del cargo) se devuelven como texto `YYYY-MM-DD` (F-13, DC-05).
 
 ### Crear o actualizar un recibo (POST /api/recibos)
 
@@ -64,45 +64,27 @@ Cada elemento del array `cargo` debe contener:
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | `id` | Number | ID de la fecha de cargo, entero positivo (solo para actualización: en el alta se ignora) |
-| `fecha` | String | Fecha del cargo: de calendario, `YYYY-MM-DD`, entre los años 1000 y 9999 (DC-96). Un cargo sin fecha (vacía) ni `id`, o con `1970-01-01`, se ignora: no se guarda ni se validan sus demás campos, salvo el `activo` del primero al editar y en el alta automática. Sin fecha pero con `id`, al editar se actualiza el resto y se conserva la fecha |
+| `fecha` | String | Fecha del cargo: de calendario, `YYYY-MM-DD`, entre los años 1000 y 9999 (DC-96). Un cargo sin fecha (vacía) ni `id`, o con `1970-01-01`, se ignora: no se guarda ni se validan sus demás campos, salvo el `activo` del primero. Sin fecha pero con `id`, al editar se actualiza el resto y se conserva la fecha |
 | `estado` | String | Estado del cargo: `pendiente`, `cargado` o `rechazado` (DC-01). Obligatorio con fecha, donde `''` equivale a `pendiente`; al editar sin fecha, si se omite se conserva |
 | `importe` | Number o texto decimal | Importe real del cargo: de 0 a `99999999.99` y con dos decimales como máximo. Omitido, `null` o `''` cuenta como no indicado; un texto no válido, como un espacio, responde 400 y no se toma por 0 (F-75). Al pasarlo a cargado siempre se guarda; en un cargo pendiente solo si difiere del importe del recibo (si coincide, el cargo sigue al recibo). Si no se indica, se conserva el que ya tuviera o, al pagar, el del recibo (DC-15) |
 | `comentario` | String | Comentario opcional, texto bien formado de hasta 65 535 bytes UTF-8, medidos sobre el texto tal como se guarda (F-71). `null` se guarda vacío |
-| `activo` | Boolean/Number | Estado de actividad (1 activo, 0 inactivo). En el alta manual, cada cargo guarda el suyo; omitido o `null`, 1. En el alta automática y al editar, ver debajo |
+| `activo` | Boolean/Number | Solo cuenta el del **primer elemento**, que es el del recibo (ver debajo). En los demás se valida y no tiene efecto |
 
-#### `activo` en el alta automática (U-37)
+#### `activo` del recibo (F-97, DC-118)
 
-Los cargos los genera el servidor; de `cargo` solo cuenta el `activo` del **primer elemento**:
+Es del recibo (`recibos.activo`), no de cada cargo. Lo decide el **primer elemento** de `cargo`, aunque no lleve `id` ni fecha y no se guarde:
 
-| Primer elemento | Cargos generados |
-|---|---|
-| No hay, o `activo` omitido o `null` | Todos nacen activos |
-| `activo` 0, 1 o booleano | Todos toman ese valor |
-| Cualquier otro `activo` | `400`, «El campo activo del cargo debe ser 0 o 1.», sin escribir nada |
+| Primer elemento | En un alta, manual o automática | Al editar |
+|---|---|---|
+| `activo` 0, 1 o booleano | El recibo nace así | El recibo pasa a ese valor |
+| No hay, o `activo` omitido o `null` | Nace activo | No cambia |
+| Cualquier otro `activo` | `400`, «El campo activo del cargo debe ser 0 o 1.», sin escribir nada | Igual |
 
-Ese elemento no crea ningún cargo. La pantalla envía `[{ id: null, fecha: null, activo }]`. Hasta `U-37` el `activo` se ignoraba, y todos nacían activos.
+El `activo` de los demás elementos **no tiene efecto**: se valida y la petición responde `201`. Así, guardar un formulario abierto antes de que otra persona desactivara el recibo guarda lo demás y no lo reactiva. Hasta `F-97`, cada cargo tenía el suyo y ese guardado reactivaba el recibo entero o a medias, sin aplicar DC-102.
 
-#### `activo` al editar
+La pantalla depende de que el primero pueda ir sin `activo`: si no se toca el interruptor, envía delante `{ id: null, fecha: null, activo: null }` (`U-44`). En un alta automática envía solo ese elemento, con el valor del interruptor (`U-37`). Lo fijan pruebas en `backend/test/httpApi.test.mjs`.
 
-Depende del **primer elemento** de `cargo`, aunque no lleve `id` ni fecha y no se guarde:
-
-| Primer elemento | Efecto |
-|---|---|
-| `activo` con valor | Se aplica a **todos** los cargos del recibo, también a los que no se envían |
-| `activo` omitido o `null` | Cada cargo guardado conserva el suyo. Los demás elementos solo cambian su propio cargo |
-
-Un cargo **nuevo** toma el `activo` que lleve. Si no lleva ninguno (omitido o `null`), depende de cómo estaba el recibo antes de guardar (`F-96`, DC-104):
-
-| Recibo | Cargo nuevo sin `activo` |
-|---|---|
-| Con todos sus cargos inactivos | Nace inactivo: el recibo sigue inactivo |
-| Activo, con cargos activos e inactivos, o sin cargos | Nace activo |
-
-**Límite (`F-97`, [#397](https://github.com/ferboiar/timon/issues/397)):** un `activo: 1` explícito en un cargo nuevo o guardado que no va el primero deja el recibo con cargos activos e inactivos, y no se aplica la regla de reactivación de DC-102. Para reactivarlo hay que enviar `activo: 1` en el primer elemento.
-
-La pantalla depende de que el primero pueda ir sin `activo`: si no se toca el interruptor, envía delante `{ id: null, fecha: null, activo: null }` (`U-44`). Lo fija una prueba en `backend/test/httpApi.test.mjs`.
-
-Hasta `F-91`, un primer elemento con fecha y sin `activo` valía 1 y reactivaba todos los cargos del recibo. En cualquier posición, un cargo con fecha y sin `activo` también se reactivaba.
+Activar o desactivar cambia el autor del recibo, no el de sus cargos.
 
 #### Modo de fechas (`modoFechas`)
 
@@ -112,15 +94,15 @@ Hasta `F-91`, un primer elemento con fecha y sin `activo` valía 1 y reactivaba 
 
 La respuesta 201 incluye, además de `message`, `fechasReescritas` y `fechasConservadas`: ambos valen 0 salvo en modo automático sobre un recibo con fechas.
 
-Al reactivar un recibo que tenía **todos** sus cargos inactivos, incluye además `replica` (DC-101, DC-102):
+Al reactivar un recibo inactivo, incluye además `replica` (DC-101, DC-102):
 
-| Recibo inactivo entero, al que se envía `activo` 1 | `replicar` | `replica` |
+| Recibo inactivo, al que se envía `activo` 1 | `replicar` | `replica` |
 |---|---|---|
 | Del año en curso o posterior | Pasa a 1 | `true` |
 | De un año anterior | Pasa a 0: copiarlo crearía cargos atrasados | `false` |
 | Con un recibo posterior, de cualquier año | No cambia: la serie sigue por el otro | No aparece |
 
-En cualquier otra edición (sin `activo` en el primer elemento o con algún cargo ya activo) no cambia nada y `replica` no aparece. Queda traza: `recibos - reactivación: recibo N de AAAA, vuelve a replicarse` o `sigue sin replicarse`.
+En cualquier otra edición (sin `activo` en el primer elemento o con el recibo ya activo) no cambia nada y `replica` no aparece. Cada cambio de `activo` deja traza: `recibos - activo: recibo N pasa a activo` o `a inactivo`. Al reactivarlo, además, `recibos - reactivación: recibo N de AAAA, vuelve a replicarse` o `sigue sin replicarse`.
 
 #### Año del recibo (DC-14, DC-29)
 
@@ -199,7 +181,7 @@ Añade, pendientes y activas, las fechas que faltan en el año en curso (DC-22).
 | 400 | «El parámetro id debe ser un número entero positivo». Antes la base leía `15abc` como 15 y actuaba sobre ese recibo (`F-94`) |
 | 404 | El recibo no existe o no es visible |
 | 409 | «El ejercicio de este recibo está cerrado.» |
-| 409 | «El recibo está inactivo. Reactívalo para añadir fechas.»: todos sus cargos están inactivos (`F-93`, DC-102) |
+| 409 | «El recibo está inactivo. Reactívalo para añadir fechas.» (`F-93`, DC-102) |
 | 409 | El recibo no tiene fechas de cargo |
 
 Un rechazo no escribe nada. Trazas: `recibos - generar-fechas: recibo N, M fecha(s) añadidas` y `recibos - generar-fechas rechazada: motivo`.
@@ -229,7 +211,7 @@ Errores, en el campo `error` y en este orden (DC-91):
 | 400 | `id` no válido; `cargos` vacío, repetido o con un `id`, `estado` o `fecha` no válidos |
 | 404 / 403 | El recibo no existe, o no se puede borrar por ser privado de otro |
 | 409 | «El recibo ha cambiado. Revisa los cargos y vuelve a intentarlo.» |
-| 409 | «El recibo tiene cargos activos. Desactívalo entero antes de limpiarlo.» |
+| 409 | «El recibo tiene cargos activos. Desactívalo entero antes de limpiarlo.»: el recibo está activo |
 | 409 | «El recibo no tiene cargos sin pagar: no hay nada que limpiar.» |
 | 409 | «No se puede borrar un recibo que tiene recibos de años posteriores.», si no tiene pagados |
 
@@ -295,7 +277,7 @@ La pantalla no envía ninguno. Medido antes y después en `conta_hogar_http_test
 | `cargo[].fecha` | `'2026/03/05'`, `'2026-3-5'`, con espacios o con hora, el número `20260305` y los años anteriores a 1000 |
 | `cuenta_id`, `id` y `cargo[].id` | `'1.0'` y `'01'`; en `cuenta_id`, también `true` |
 | `cargo[].comentario` | Números, booleanos, listas y objetos; sustitutos UTF-16 sueltos |
-| `cargo[].activo` | `'0'`, `'1'`, `''`, `'true'`, `'false'` y cualquier otro valor que no sea 0, 1, booleano o `null`. `'0'` se guardaba como 1 en modo manual, pero como 0 al editar en automático: también ahí deja de admitirse. En el alta automática se ignoraba hasta `U-37` |
+| `cargo[].activo` | `'0'`, `'1'`, `''`, `'true'`, `'false'` y cualquier otro valor que no sea 0, 1, booleano o `null`. `'0'` se guardaba como 1 en modo manual, pero como 0 al editar en automático: también ahí deja de admitirse. En el alta automática se ignoraba hasta `U-37`, y en el primer elemento sin fecha de un alta manual, hasta `F-97` |
 | `modoFechas` | Valores distintos de `auto` y `manual` (se trataban como ausentes) |
 | `cargo` | Una lista dentro de la lista; `''` al editar sin `modoFechas` |
 

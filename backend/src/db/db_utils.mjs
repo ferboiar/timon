@@ -39,8 +39,8 @@ async function getRecibos(filters) {
     try {
         connection = await getConnection();
         let query = `
-            SELECT r.*, c.nombre AS categoria, fc.id AS fc_id, fc.recibo_id, fc.fecha, fc.estado, fc.activo, fc.comentario, fc.importe AS importe_cargo, fc.modificado_por AS cargo_modificado_por,
-                   EXISTS (SELECT 1 FROM fechas_cargo fa WHERE fa.recibo_id = r.id AND fa.activo = 1) AS recibo_activo
+            SELECT r.*, c.nombre AS categoria, fc.id AS fc_id, fc.recibo_id, fc.fecha, fc.estado, fc.comentario, fc.importe AS importe_cargo, fc.modificado_por AS cargo_modificado_por,
+                   r.activo AS recibo_activo
             FROM recibos r
             LEFT JOIN fechas_cargo fc ON r.id = fc.recibo_id
             LEFT JOIN categorias c ON r.categoria_id = c.id
@@ -76,7 +76,7 @@ async function getRecibos(filters) {
                 } else if (key === 'activo') {
                     // Convertir el valor a 1 o 0, independientemente de si viene como string, boolean o number
                     const numericValue = value === true || value === 'true' || value === 1 || value === '1' ? 1 : 0;
-                    query += ' AND fc.activo = ?';
+                    query += ' AND r.activo = ?';
                     params.push(numericValue);
                 } else if (key === 'estado') {
                     // DC-01: la lista se valida contra el ENUM vivo y viaja como parámetros, nunca interpolada
@@ -157,7 +157,7 @@ function generarFechasFuturas(fechaInicial, periodicidad, cantidad) {
         const mesCargo = (mesesDesdeEnero % 12) + 1;
         const ultimoDia = new Date(Date.UTC(anioCargo, mesCargo, 0)).getUTCDate();
         const diaCargo = Math.min(dia, ultimoDia);
-        fechas.push({ fecha: anioCargo + '-' + dosCifras(mesCargo) + '-' + dosCifras(diaCargo), estado: 'pendiente', comentario: '', activo: 1 });
+        fechas.push({ fecha: anioCargo + '-' + dosCifras(mesCargo) + '-' + dosCifras(diaCargo), estado: 'pendiente', comentario: '' });
     }
     return fechas;
 }
@@ -185,7 +185,7 @@ function generarFechasDelAnio(fechaInicial, periodicidad) {
         const mesCargo = mesesDesdeEnero + 1;
         const ultimoDia = new Date(Date.UTC(anio, mesCargo, 0)).getUTCDate();
         const diaCargo = Math.min(dia, ultimoDia);
-        fechas.push({ fecha: `${anio}-${dosCifras(mesCargo)}-${dosCifras(diaCargo)}`, estado: 'pendiente', comentario: '', activo: 1 });
+        fechas.push({ fecha: `${anio}-${dosCifras(mesCargo)}-${dosCifras(diaCargo)}`, estado: 'pendiente', comentario: '' });
     }
     return fechas;
 }
@@ -448,10 +448,11 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
             if (c.estado && !validEstados.includes(c.estado)) {
                 throw new ErrorDeNegocio(`El estado del cargo debe ser uno de los siguientes: ${validEstados.join(', ')}.`);
             }
-            // Convertir a 1 o 0. Si no llega, uno guardado conserva el suyo (F-91) y el de uno nuevo se decide al insertarlo
-            if (c.activo !== undefined && c.activo !== null) c.activo = c.activo ? 1 : 0;
         }
     }
+
+    // DC-118: «activo» es del recibo y solo cuenta el del primer elemento; null si no llega
+    const activoPedido = cargo?.[0]?.activo === undefined || cargo[0].activo === null ? null : cargo[0].activo ? 1 : 0;
 
     const mesActual = id ? mesDe(await hoyEnZona()) : null; // DC-25: el mes en curso es el de la zona de los ajustes
 
@@ -482,7 +483,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                 // además, refresca la versión de la fila antes del UPDATE: sin ella, una modificación
                 // concurrente ya confirmada hacía que el UPDATE fallara con ER_CHECKREAD («Record has
                 // changed since last read»).
-                const [[actual]] = await connection.execute('SELECT es_privado, propietario_id, importe FROM recibos WHERE id = ? FOR UPDATE', [id]);
+                const [[actual]] = await connection.execute('SELECT es_privado, propietario_id, importe, activo FROM recibos WHERE id = ? FOR UPDATE', [id]);
                 const propietarioGuardado = actual?.propietario_id ?? null;
 
                 // DC-21, DC-100: importe que se guarda en un cargo existente. Un pagado de otro mes no puede cambiar y conserva el suyo, aunque esté vacío
@@ -494,9 +495,6 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                     }
                     return importeDelCargo(nuevo.estado, guardado, nuevo, importe);
                 };
-
-                // DC-102: antes de escribir, ¿está inactivo entero y es el último de su serie?
-                const [[previo]] = await connection.execute('SELECT EXISTS (SELECT 1 FROM recibos s WHERE s.recibo_origen_id = r.id) AS con_posterior, MAX(fc.activo) AS activo FROM recibos r JOIN fechas_cargo fc ON fc.recibo_id = r.id WHERE r.id = ? GROUP BY r.id', [id]);
 
                 let cambiaPrivacidad = false;
                 if (valorPrivado !== null) {
@@ -582,7 +580,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                     } else {
                         // Si no hay fechas existentes, crear nuevas
                         for (const c of fechasCargo) {
-                            await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, modificado_por) VALUES (?, ?, ?, ?, ?, ?)', [id, c.fecha, c.estado, c.comentario || '', c.activo, usuarioId]);
+                            await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, modificado_por) VALUES (?, ?, ?, ?, ?)', [id, c.fecha, c.estado, c.comentario || '', usuarioId]);
                         }
                     }
                 } else {
@@ -604,11 +602,10 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                                 // Usar los valores existentes para los campos no proporcionados
                                 const estado = c.estado !== undefined ? c.estado : existingCargo[0].estado;
                                 const comentario = c.comentario !== undefined ? (c.comentario ?? '') : existingCargo[0].comentario;
-                                const activo = c.activo ?? existingCargo[0].activo;
 
                                 const importeCargo = importeProtegido(existingCargo[0], { estado, comentario, importe: c.importe, fecha: existingCargo[0].fecha });
                                 // La fecha no se toca: el UPDATE no la incluye y se conserva la guardada. S-25: acotado al recibo
-                                await connection.execute('UPDATE fechas_cargo SET estado = ?, comentario = ?, activo = ?, importe = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [estado, comentario, activo, importeCargo, usuarioId, c.id, id]);
+                                await connection.execute('UPDATE fechas_cargo SET estado = ?, comentario = ?, importe = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [estado, comentario, importeCargo, usuarioId, c.id, id]);
                             } catch (error) {
                                 if (!(error instanceof ErrorDeNegocio)) console.error('API: ERROR en actualización parcial:', error.message);
                                 throw error;
@@ -635,7 +632,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
 
                         if (c.id) {
                             try {
-                                // Actualizar si existe, incluyendo activo. S-25: acotada al recibo que se guarda
+                                // Actualizar si existe. S-25: acotada al recibo que se guarda
                                 const [existingCargo] = await connection.execute('SELECT * FROM fechas_cargo WHERE id = ? AND recibo_id = ? FOR UPDATE', [c.id, id]);
 
                                 if (existingCargo.length === 0) {
@@ -651,7 +648,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
 
                                 // DC-15: al pagar se fija el importe del cargo; al volver a pendiente se vacía
                                 const importeCargo = importeProtegido(existingCargo[0], { estado, comentario: comentarioFinal, importe: c.importe, fecha });
-                                const [updateResult] = await connection.execute('UPDATE fechas_cargo SET estado = ?, comentario = ?, activo = ?, importe = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [estado, comentarioFinal, c.activo ?? existingCargo[0].activo, importeCargo, usuarioId, c.id, id]);
+                                const [updateResult] = await connection.execute('UPDATE fechas_cargo SET estado = ?, comentario = ?, importe = ?, modificado_por = ? WHERE id = ? AND recibo_id = ?', [estado, comentarioFinal, importeCargo, usuarioId, c.id, id]);
                                 // Si el mismo cargo llega dos veces, vale la última
                                 if (existingCargo[0].fecha === fecha) fechasNuevas.delete(existingCargo[0].id);
                                 else fechasNuevas.set(existingCargo[0].id, fecha);
@@ -665,24 +662,25 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                                 throw error; // Re-lanzar para manejo en nivel superior
                             }
                         } else {
-                            // Insertar si no existe. Sin `activo` nace como el recibo antes de guardar: inactivo solo si lo estaba entero (DC-104)
-                            altas.push([id, fecha, estado, c.comentario || '', c.activo ?? (previo?.activo === 0 ? 0 : 1), importeDelCargo(estado, null, c, importe), usuarioId]);
+                            // Insertar si no existe
+                            altas.push([id, fecha, estado, c.comentario || '', importeDelCargo(estado, null, c, importe), usuarioId]);
                         }
                     }
                 }
 
                 await cambiarFechasDeCargos(connection, id, fechasNuevas, usuarioId);
                 for (const alta of altas) {
-                    await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?)', alta);
+                    await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?)', alta);
                 }
 
-                // Actualizar el valor de activo para todas las fechas de cargo del recibo
-                const activoDelRecibo = cargo?.[0]?.activo;
-                if (activoDelRecibo !== undefined && activoDelRecibo !== null) {
-                    await connection.execute('UPDATE fechas_cargo SET activo = ?, modificado_por = ? WHERE recibo_id = ?', [activoDelRecibo, usuarioId, id]);
+                // Sin un valor pedido, el recibo sigue como estuviera, aunque el formulario sea anterior al cambio (F-97)
+                if (activoPedido !== null && activoPedido !== actual.activo) {
+                    await connection.execute('UPDATE recibos SET activo = ? WHERE id = ?', [activoPedido, id]);
+                    console.log(`recibos - activo: recibo ${id} pasa a ${activoPedido ? 'activo' : 'inactivo'}`);
 
-                    // DC-102: un recibo inactivo entero no se copiaba. Al reactivarlo vuelve a copiarse, salvo que sea de un año anterior: nacerían cargos atrasados
-                    if (activoDelRecibo && previo?.activo === 0 && !previo.con_posterior) {
+                    // DC-102: un recibo inactivo no se copiaba. Al reactivarlo vuelve a copiarse, salvo que sea de un año anterior: nacerían cargos atrasados
+                    const [posteriores] = await connection.execute('SELECT id FROM recibos WHERE recibo_origen_id = ?', [id]);
+                    if (activoPedido && posteriores.length === 0) {
                         resultadoFechas.replica = anioRecibo >= Number(mesActual.slice(0, 4));
                         await connection.execute('UPDATE recibos SET replicar = ? WHERE id = ?', [resultadoFechas.replica ? 1 : 0, id]);
                         console.log(`recibos - reactivación: recibo ${id} de ${anioRecibo}, ${resultadoFechas.replica ? 'vuelve a replicarse' : 'sigue sin replicarse'}`);
@@ -693,9 +691,9 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
             }
         } else {
             // Insertar nuevo recibo
-            let query = 'INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, propietario_id, cuenta_id, es_privado, modificado_por';
-            let valuesPart = 'VALUES (?, ?, ?, (SELECT id FROM categorias WHERE nombre = ?), ?, ?, COALESCE(?, 0), ?';
-            let params = [concepto, periodicidad, importe, categoria, propietarioId, cuenta_id, valorPrivado, usuarioId];
+            let query = 'INSERT INTO recibos (concepto, periodicidad, importe, categoria_id, propietario_id, cuenta_id, es_privado, modificado_por, activo';
+            let valuesPart = 'VALUES (?, ?, ?, (SELECT id FROM categorias WHERE nombre = ?), ?, ?, COALESCE(?, 0), ?, ?';
+            let params = [concepto, periodicidad, importe, categoria, propietarioId, cuenta_id, valorPrivado, usuarioId, activoPedido ?? 1];
 
             // Si se proporcionó fecha_inicial, incluirla en la consulta
             if (fecha_inicial) {
@@ -720,11 +718,10 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
             if (modoFechas === 'auto' && fecha_inicial) {
                 // Generar las nuevas fechas
                 const fechasAutomaticas = generarFechasDelAnio(fecha_inicial, periodicidad); // DC-16
-                const activo = cargo?.[0]?.activo ?? 1; // U-37: el del primer elemento, como al editar; sin él nacen activos
 
                 // Insertar las fechas generadas automáticamente
                 for (const c of fechasAutomaticas) {
-                    await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, modificado_por) VALUES (?, ?, ?, ?, ?, ?)', [newReciboId, c.fecha, c.estado, c.comentario, activo, usuarioId]);
+                    await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, modificado_por) VALUES (?, ?, ?, ?, ?)', [newReciboId, c.fecha, c.estado, c.comentario, usuarioId]);
                 }
             } else if (cargo && cargo.length > 0) {
                 // Insertar fechas de cargo proporcionadas manualmente
@@ -746,7 +743,7 @@ async function pushRecibo(id, concepto, periodicidad, importe, categoria, cargo,
                         continue; // Ignorar fechas inválidas
                     }
 
-                    await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?, ?)', [newReciboId, fecha, estado, c.comentario || '', c.activo ?? 1, importeDelCargo(estado, null, c, importe), usuarioId]);
+                    await connection.execute('INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, importe, modificado_por) VALUES (?, ?, ?, ?, ?, ?)', [newReciboId, fecha, estado, c.comentario || '', importeDelCargo(estado, null, c, importe), usuarioId]);
                 }
             }
         }
@@ -867,7 +864,7 @@ async function deleteRecibo(id, fecha, periodicidad, hoy, forzar = false, usuari
  * - Solo actúa si `cargos` (id, estado y fecha de todos los del recibo) coincide con lo guardado: es lo que anunció el aviso.
  * - El recibo que se conserva queda con replicar = 0, para que la generación anual no lo copie.
  * @returns {{borrados: number, conservados: number, fechasConservadas: string[], reciboEliminado: boolean}}
- * @throws {Error} - Con status 404 si no existe, o 409 si ha cambiado, tiene cargos activos, no hay nada que limpiar o tendría que borrarse y tiene uno posterior
+ * @throws {Error} - Con status 404 si no existe, o 409 si ha cambiado, está activo, no hay nada que limpiar o tendría que borrarse y tiene uno posterior
  */
 async function limpiarSinPagar(id, cargos, usuarioId = null) {
     validarLimpieza({ id, cargos });
@@ -877,12 +874,12 @@ async function limpiarSinPagar(id, cargos, usuarioId = null) {
         connection = await getConnection();
         await connection.beginTransaction();
 
-        const [[recibo]] = await connection.execute('SELECT recibo_origen_id FROM recibos WHERE id = ? FOR UPDATE', [id]);
+        const [[recibo]] = await connection.execute('SELECT recibo_origen_id, activo FROM recibos WHERE id = ? FOR UPDATE', [id]);
         if (!recibo) throw new ErrorDeRecibo('No se ha encontrado el registro.', 404);
 
-        const [actuales] = await connection.execute('SELECT id, fecha, estado, activo FROM fechas_cargo WHERE recibo_id = ? ORDER BY fecha, id FOR UPDATE', [id]);
+        const [actuales] = await connection.execute('SELECT id, fecha, estado FROM fechas_cargo WHERE recibo_id = ? ORDER BY fecha, id FOR UPDATE', [id]);
         if (huella(actuales) !== huella(cargos)) throw new ErrorDeRecibo('El recibo ha cambiado. Revisa los cargos y vuelve a intentarlo.', 409);
-        if (actuales.some((c) => c.activo)) throw new ErrorDeRecibo('El recibo tiene cargos activos. Desactívalo entero antes de limpiarlo.', 409);
+        if (recibo.activo) throw new ErrorDeRecibo('El recibo tiene cargos activos. Desactívalo entero antes de limpiarlo.', 409);
 
         const pagados = actuales.filter((c) => c.estado === 'cargado');
         const sinPagar = actuales.filter((c) => c.estado !== 'cargado');
@@ -943,15 +940,15 @@ function fechasFaltantes(fechaInicial, periodicidad, fechasExistentes, anioActua
         const mes = (indice % 12) + 1;
         const ultimoDia = new Date(Date.UTC(anioActual, mes, 0)).getUTCDate();
         const fecha = anioActual + '-' + dosCifras(mes) + '-' + dosCifras(Math.min(diaAncla, ultimoDia));
-        fechas.push({ fecha, estado: 'pendiente', comentario: '', activo: 1, generable: indice > indiceUltimo || fecha > hoyTexto });
+        fechas.push({ fecha, estado: 'pendiente', comentario: '', generable: indice > indiceUltimo || fecha > hoyTexto });
     }
     return fechas;
 }
 
 /**
  * Añade a un recibo las fechas generables que le faltan (botón «Generar nuevas fechas»): las posteriores a su último cargo y los
- * huecos intermedios cuya fecha aún no ha llegado. Nunca toca ejercicios cerrados ni fechas existentes. Un recibo con todos
- * sus cargos inactivos no admite fechas; si tiene alguno activo, las nuevas nacen activas (DC-102).
+ * huecos intermedios cuya fecha aún no ha llegado. Nunca toca ejercicios cerrados ni fechas existentes. Un recibo
+ * inactivo no admite fechas (DC-102).
  * @param {number|string} reciboId - ID del recibo
  * @param {number} [anioActual] - Año en curso en la zona horaria de los ajustes (parámetro para poder probar el cierre de ejercicio)
  * @param {Date} [hoy] - Fecha de hoy (parámetro para poder probarlo)
@@ -967,12 +964,12 @@ async function completarFechasAnio(reciboId, anioActual, hoy, usuarioId = null) 
 
         hoy = hoy ?? (await hoyEnZona());
         anioActual = anioActual ?? hoy.getFullYear();
-        const [recibos] = await connection.execute("SELECT periodicidad, DATE_FORMAT(fecha_inicial, '%Y-%m-%d') AS fecha_inicial FROM recibos WHERE id = ? FOR UPDATE", [reciboId]);
+        const [recibos] = await connection.execute("SELECT periodicidad, DATE_FORMAT(fecha_inicial, '%Y-%m-%d') AS fecha_inicial, activo FROM recibos WHERE id = ? FOR UPDATE", [reciboId]);
         if (recibos.length === 0) {
             throw new ErrorDeRecibo('Recibo no encontrado.', 404);
         }
 
-        const [cargos] = await connection.execute("SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, activo FROM fechas_cargo WHERE recibo_id = ? AND fecha IS NOT NULL ORDER BY fecha ASC", [reciboId]);
+        const [cargos] = await connection.execute("SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha FROM fechas_cargo WHERE recibo_id = ? AND fecha IS NOT NULL ORDER BY fecha ASC", [reciboId]);
         if (cargos.length === 0) {
             throw new ErrorDeRecibo('El recibo no tiene fechas de cargo: usa el modo automático con una fecha inicial.', 409);
         }
@@ -981,13 +978,13 @@ async function completarFechasAnio(reciboId, anioActual, hoy, usuarioId = null) 
         if (Number(ultima.fecha.slice(0, 4)) < anioActual) {
             throw new ErrorDeRecibo('El ejercicio de este recibo está cerrado.', 409);
         }
-        if (!cargos.some((c) => c.activo)) {
+        if (!recibos[0].activo) {
             throw new ErrorDeRecibo('El recibo está inactivo. Reactívalo para añadir fechas.', 409);
         }
 
         const faltantes = fechasFaltantes(recibos[0].fecha_inicial ?? cargos[0].fecha, recibos[0].periodicidad, cargos.map((c) => c.fecha), anioActual, hoy).filter((f) => f.generable);
         for (const f of faltantes) {
-            await connection.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario, activo) VALUES (?, ?, 'pendiente', '', 1)", [reciboId, f.fecha]);
+            await connection.execute("INSERT INTO fechas_cargo (recibo_id, fecha, estado, comentario) VALUES (?, ?, 'pendiente', '')", [reciboId, f.fecha]);
         }
         if (faltantes.length > 0) {
             await connection.execute('UPDATE recibos SET modificado_por = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [usuarioId, reciboId]);
