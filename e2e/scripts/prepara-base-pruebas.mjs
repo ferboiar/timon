@@ -44,6 +44,11 @@ const RUTA_ENV_PRUEBAS = path.join(RAIZ, 'backend/test/.env.test');
 const RUTA_ENV_E2E = path.join(RAIZ, 'e2e/.env');
 const RUTA_CONFIG = process.argv[2] || path.join(RAIZ, 'e2e/.runtime-db-connection');
 
+// Seguridad: este script recrea la base, así que solo puede tocar una base de pruebas. Va antes de leer credenciales.
+if (!BASE.endsWith('_test')) {
+    throw new Error('La base debe terminar en _test (recibido: ' + BASE + '). No se toca nada.');
+}
+
 const pruebas = leerEnv(RUTA_ENV_PRUEBAS);
 const e2e = leerEnv(RUTA_ENV_E2E);
 const conexion = {
@@ -52,11 +57,6 @@ const conexion = {
     user: pruebas.TEST_DB_USER,
     password: pruebas.TEST_DB_PASSWORD
 };
-
-// Seguridad: este script recrea la base, así que solo puede tocar una base de pruebas
-if (!BASE.endsWith('_test')) {
-    throw new Error('La base debe terminar en _test (recibido: ' + BASE + '). No se toca nada.');
-}
 
 if (!conexion.host || !conexion.user) throw new Error('Faltan TEST_DB_* en backend/test/.env.test');
 if (!e2e.E2E_USER || !e2e.E2E_PASSWORD) throw new Error('Faltan E2E_USER y E2E_PASSWORD en e2e/.env');
