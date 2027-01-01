@@ -353,7 +353,7 @@ node e2e/scripts/replica.mjs migrar 0011    # una migración concreta, con su DE
 E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection node e2e/scripts/sembrar-usuarios.mjs
 node e2e/scripts/replica.mjs restos         # antes de lanzar la pasada: debe confirmar plantel 7/7
 node e2e/scripts/replica.mjs estado         # solo lectura: también con una pasada en marcha
-node e2e/scripts/replica.mjs eliminar       # DROP + SCHEMATA = 0 + borra el fichero de credenciales
+node e2e/scripts/replica.mjs eliminar       # DROP + SCHEMATA = 0 + borra el fichero de credenciales y su copia
 ```
 
 - `replica.mjs crear` no siembra el plantel fijo de F4: tras `migrar 0011` hay que ejecutar `sembrar-usuarios.mjs` contra la réplica y verificar con `replica.mjs restos` que da plantel `7/7` antes de lanzar la pasada.
@@ -372,7 +372,8 @@ node e2e/scripts/replica.mjs eliminar       # DROP + SCHEMATA = 0 + borra el fic
   relevante es que ninguna sesión sea de la suite, que apunta a la réplica.
 - `eliminar` informa antes de borrar el fichero de credenciales (por eso puede decir «existe»): la
   comprobación posterior es el `estado`. No para ningún servidor; solo avisa si 5173 o 3000
-  siguen en escucha.
+  siguen en escucha. Borra también `/tmp/timon-e2e-db-connection.backup`, la copia que deja la aplicación al
+  guardar la conexión (S-44). Solo conoce esa ruta: si preparaste la base con otra, borra a mano su fichero y su `.backup`.
 
 Los casos de la pestaña Base de Datos y el resto de la receta (servidores con `DB_CONFIG_PATH`,
 suite con `E2E_DB_CONFIG`) no cambian.
