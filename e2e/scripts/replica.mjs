@@ -9,12 +9,11 @@ import mysql from 'mysql2/promise';
 import { clasificarNombre, usuariosProtegidos } from '../tests/helpers/datos.mjs';
 import { baseDeReplica, esNumeroDeMigracion } from '../tests/helpers/bases.mjs';
 import { borrarConexion, ejecutarMigracion, leerEnv } from './base-pruebas.mjs';
-import { RAIZ_REPO, cargarEnv } from './entorno.mjs';
+import { BASE_REPLICA, CONEXION_REPLICA as RUTA_CONFIG, RAIZ_REPO, cargarEnv } from './entorno.mjs';
 import { estadoServidores } from './servidores.mjs';
 import { conTiempo } from './tiempo.mjs';
 
-const BASE = process.env.E2E_TEST_DB_NAME ?? 'conta_hogar_e2e_test',
-    RUTA_CONFIG = '/tmp/timon-e2e-db-connection';
+const BASE = process.env.E2E_TEST_DB_NAME ?? BASE_REPLICA;
 
 async function conAdmin(fn) {
     const pruebas = leerEnv(path.join(RAIZ_REPO, 'backend/test/.env.test'));

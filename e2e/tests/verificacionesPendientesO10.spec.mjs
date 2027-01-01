@@ -354,8 +354,15 @@ test.describe('O-10 / U-13: ejecución real desde Ajustes', () => {
 
             await dialogo.getByRole('button', { name: 'Sí' }).click();
 
-            expect((await ejecucion).status()).toBe(200);
+            const respuesta = await ejecucion;
+
+            expect(respuesta.status()).toBe(200);
             await expect(page.getByText(/Recibos generados|Sin altas/)).toBeVisible();
+
+            // O-58: se copian todos los pendientes, no solo el de esta prueba. Se retiran las copias de otros recibos e2e_
+            for (const { nuevo_id, concepto: copiado } of (await respuesta.json()).filas) {
+                if (copiado.startsWith('e2e_')) registro.recibo(nuevo_id);
+            }
         } finally {
             await registro.limpiar(clienteDePagina(page, estado.api));
         }

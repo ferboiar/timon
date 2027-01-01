@@ -100,9 +100,26 @@ export function credenciales() {
     return { usuario, password };
 }
 
+/** Réplica de pruebas y su fichero de conexión: los crea y los borra `replica.mjs`. */
+export const BASE_REPLICA = 'conta_hogar_e2e_test';
+export const CONEXION_REPLICA = '/tmp/timon-e2e-db-connection';
+
+/**
+ * Fija la réplica si el entorno no elige base (O-54, DC-59) y dice si lo ha hecho. Va antes de `cargarEnv()`: `e2e/.env` no la cambia.
+ */
+export function usarReplicaPorDefecto(env = process.env) {
+    if (env.E2E_BASES_PERMITIDAS || env.DB_CONFIG_PATH) return false;
+
+    env.E2E_BASES_PERMITIDAS = BASE_REPLICA;
+    env.DB_CONFIG_PATH = CONEXION_REPLICA;
+    env.E2E_DB_CONFIG ||= CONEXION_REPLICA;
+
+    return true;
+}
+
 /** Bases de datos sobre las que se permite ejecutar la suite. */
 export function basesPermitidas() {
-    const lista = process.env.E2E_BASES_PERMITIDAS || 'conta_hogar';
+    const lista = process.env.E2E_BASES_PERMITIDAS || BASE_REPLICA;
     return lista
         .split(',')
         .map((base) => base.trim())
