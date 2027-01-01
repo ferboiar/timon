@@ -326,7 +326,7 @@ que **no pueden ejecutarse contra la base de desarrollo**. El procedimiento es:
    que crea y `g2` lo lee de ahí (F1). Sin las de mantenimiento, esos casos de
    `configuracionBd.spec.mjs` se omiten sin fallar; el arranque imprime `[omitidos]` con lo que
    falta.
-4. La suite del backend (`npm run test:backend:local`) **borra `conta_hogar_test`** al terminar (la recrea y borra `fase0`): vuelve a ejecutar el paso 1 antes de la siguiente tanda. Por el contrario, las **10 bases conservadas de DC-90** (`TEST_DB_CONSERVAR=1`: `conta_hogar_http_test` y los 9 tests del Grupo A) permanecen en el servidor para reutilizarse y **no deben borrarse**, mientras que la réplica E2E (`conta_hogar_e2e_test`) se elimina siempre al terminar cada pasada.
+4. La suite del backend (`npm run test:backend:local`) **borra `conta_hogar_test`** al terminar (la recrea y borra `fase0`): vuelve a ejecutar el paso 1 antes de la siguiente tanda. Por el contrario, las **11 bases conservadas de DC-90** (`TEST_DB_CONSERVAR=1`: `conta_hogar_http_test` y los 10 tests del Grupo A) permanecen en el servidor para reutilizarse y **no deben borrarse**, mientras que la réplica E2E (`conta_hogar_e2e_test`) se elimina siempre al terminar cada pasada.
 
    **No lances la suite del backend con un servidor e2e vivo ni con un clon a medio cargar**:
    los fallos de esquema que aparecen así no son defectos del código. Para el servidor y
