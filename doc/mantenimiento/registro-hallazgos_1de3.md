@@ -4,7 +4,9 @@ Parte 1 de 3 del [registro de hallazgos](./registro-hallazgos.md): secciones 1 a
 
 ## 1. Método
 
-Revisión estática de backend, frontend y documentación, contrastada con el volcado de la BD viva y con pruebas puntuales contra MariaDB. Certeza: Confirmado (leído en código o esquema, o reproducido) o Probable (depende de entorno o driver; reproducir con un test). Severidad: Crítico (rompe un flujo o pierde datos), Alto, Medio, Bajo.
+Revisión estática de backend, frontend y documentación, contrastada con el volcado de la BD viva y con pruebas puntuales contra MariaDB. Severidad: Crítico (rompe un flujo o pierde datos), Alto, Medio, Bajo.
+
+Estado (última columna de F, S, O, U y D): con «Corregido», «Cerrado», «Verificado» o «Mitigado» no queda nada pendiente. Con cualquier otro, el hallazgo sigue abierto, aplazado o en observación, y la fila lo explica. «Confirmado» es un fallo leído en código o esquema, o reproducido; «Probable», uno que depende del entorno o del driver y falta reproducir. Las filas de U y D sin estado son anteriores a esa columna: vale su texto.
 
 ## 2. Decisiones
 
