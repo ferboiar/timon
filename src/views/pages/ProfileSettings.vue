@@ -1,5 +1,6 @@
 <script setup>
 import { useAuth } from '@/composables/useAuth';
+import { useEnvioUnico } from '@/composables/useEnvioUnico';
 import { useTheme } from '@/composables/useTheme';
 import { useLayout } from '@/layout/composables/layout';
 import { DbConfigService } from '@/service/DbConfigService';
@@ -436,6 +437,10 @@ async function changePassword() {
         console.error('Error al cambiar la contraseña:', error);
     }
 }
+
+// U-49: un segundo clic mientras guarda enviaría otra petición
+const [guardandoUsuario, guardarUsuario] = useEnvioUnico(saveUser);
+const [cambiandoPassword, cambiarPassword] = useEnvioUnico(changePassword);
 
 async function deleteUser() {
     try {
@@ -970,7 +975,7 @@ onMounted(() => {
 
         <template #footer>
             <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-            <Button label="Guardar" icon="pi pi-check" @click="saveUser" :disabled="isSaveDisabled" />
+            <Button label="Guardar" icon="pi pi-check" @click="guardarUsuario" :disabled="isSaveDisabled || guardandoUsuario" :loading="guardandoUsuario" />
         </template>
     </Dialog>
 
@@ -993,7 +998,7 @@ onMounted(() => {
 
         <template #footer>
             <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-            <Button label="Guardar" icon="pi pi-check" @click="changePassword" :disabled="isPasswordChangeDisabled" />
+            <Button label="Guardar" icon="pi pi-check" @click="cambiarPassword" :disabled="isPasswordChangeDisabled || cambiandoPassword" :loading="cambiandoPassword" />
         </template>
     </Dialog>
 

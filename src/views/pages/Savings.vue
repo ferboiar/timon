@@ -1,6 +1,7 @@
 <script setup>
 import ImporteInput from '@/components/ImporteInput.vue';
 import { SavService } from '@/service/SavService';
+import { useEnvioUnico } from '@/composables/useEnvioUnico';
 import { usePrivacidad } from '@/composables/usePrivacidad';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
@@ -170,6 +171,9 @@ async function saveSaving() {
         console.error('Error al guardar el ahorro:', error);
     }
 }
+
+// U-49: un segundo clic mientras guarda crearía otro registro
+const [guardandoAhorro, guardarAhorro] = useEnvioUnico(saveSaving);
 
 function editSaving(sav) {
     saving.value = {
@@ -623,7 +627,7 @@ onMounted(async () => {
 
         <template #footer>
             <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-            <Button label="Guardar" icon="pi pi-check" @click="saveSaving" :disabled="!isFormValid" />
+            <Button label="Guardar" icon="pi pi-check" @click="guardarAhorro" :disabled="!isFormValid || guardandoAhorro" :loading="guardandoAhorro" />
         </template>
     </Dialog>
 

@@ -3,6 +3,7 @@ import ImporteInput from '@/components/ImporteInput.vue';
 import { AccService } from '@/service/AccService'; // Importar el servicio de cuentas
 import { BillService } from '@/service/BillService';
 import { CatsService } from '@/service/CatsService'; // Importar CatsService
+import { useEnvioUnico } from '@/composables/useEnvioUnico';
 import { usePrivacidad } from '@/composables/usePrivacidad';
 import { permitirEditarPagados, permitirFechasFueraDeAnio } from '@/composables/useAjustesSesion';
 import { anioEnCurso, cargarZonaHoraria, fechaDeCalendario, hoyEnZona } from '@/composables/useZonaHoraria';
@@ -521,6 +522,9 @@ function hideDialog() {
     billDialogTB_FC.value = false;
     submitted.value = false;
 }
+
+// U-49: un segundo clic mientras guarda crearía otro registro
+const [guardandoRecibo, enviarRecibo] = useEnvioUnico(guardarRecibo);
 
 async function guardarRecibo() {
     if (billDialog.value && importeAnualInputRef.value && !importeAnualInputRef.value.confirmar()) return;
@@ -1973,7 +1977,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
 
             <template #footer>
                 <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeAnualInvalido || !!errorConcepto || !!errorComentario" />
+                <Button label="Guardar" icon="pi pi-check" @click="enviarRecibo" :disabled="importeAnualInvalido || !!errorConcepto || !!errorComentario || guardandoRecibo" :loading="guardandoRecibo" />
             </template>
         </Dialog>
 
@@ -2064,7 +2068,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
 
             <template #footer>
                 <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeAgrupadoInvalido || !!errorConcepto" />
+                <Button label="Guardar" icon="pi pi-check" @click="enviarRecibo" :disabled="importeAgrupadoInvalido || !!errorConcepto || guardandoRecibo" :loading="guardandoRecibo" />
             </template>
         </Dialog>
 
@@ -2111,7 +2115,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
 
             <template #footer>
                 <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeCargoInvalido || faltaImporteCargo || !!errorComentario" />
+                <Button label="Guardar" icon="pi pi-check" @click="enviarRecibo" :disabled="importeCargoInvalido || faltaImporteCargo || !!errorComentario || guardandoRecibo" :loading="guardandoRecibo" />
             </template>
         </Dialog>
 

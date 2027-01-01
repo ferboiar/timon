@@ -2,6 +2,7 @@
 import ImporteInput from '@/components/ImporteInput.vue';
 import { AccService } from '@/service/AccService'; // Importar AccService
 import { AdvService } from '@/service/AdvService';
+import { useEnvioUnico } from '@/composables/useEnvioUnico';
 import { usePrivacidad } from '@/composables/usePrivacidad';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
@@ -386,6 +387,10 @@ function editPago(p) {
     pagoImporteInvalido.value = false;
     advancePagoDialog.value = true;
 }
+
+// U-49: un segundo clic mientras guarda crearía otro registro
+const [guardandoAnticipo, guardarAnticipo] = useEnvioUnico(saveAdvance);
+const [guardandoPago, guardarPago] = useEnvioUnico(savePago);
 
 const isReplacingPayment = ref(false); // Bandera para indicar si se está reemplazando un pago
 
@@ -924,8 +929,10 @@ async function handleCreatePaymentPlan() {
                 <Button
                     label="Guardar"
                     icon="pi pi-check"
-                    @click="saveAdvance"
+                    @click="guardarAnticipo"
+                    :loading="guardandoAnticipo"
                     :disabled="
+                        guardandoAnticipo ||
                         advance.concepto.trim() === '' ||
                         !!errorConcepto ||
                         !!errorDescripcion ||
@@ -1002,7 +1009,7 @@ async function handleCreatePaymentPlan() {
                     <p v-if="avisoPrevioPago" class="text-red-500 mb-2 font-bold text-sm">{{ avisoPrevioPago }}</p>
                     <div class="flex justify-end">
                         <Button label="Cancelar" icon="pi pi-times" text @click="advancePagoDialog = false" />
-                        <Button label="Guardar" icon="pi pi-check" @click="savePago" :disabled="!isPagoFormValid || !pago.cuenta_destino_id" />
+                        <Button label="Guardar" icon="pi pi-check" @click="guardarPago" :disabled="!isPagoFormValid || !pago.cuenta_destino_id || guardandoPago" :loading="guardandoPago" />
                     </div>
                 </div>
             </template>

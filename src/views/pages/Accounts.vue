@@ -1,5 +1,6 @@
 <script setup>
 import ImporteInput from '@/components/ImporteInput.vue';
+import { useEnvioUnico } from '@/composables/useEnvioUnico';
 import { AccService } from '@/service/AccService';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv, ibanSeguro } from '@/utils/csv';
@@ -125,6 +126,9 @@ async function saveAccount() {
         console.error('Error al guardar la cuenta:', error);
     }
 }
+
+// U-49: un segundo clic mientras guarda crearía otro registro
+const [guardandoCuenta, guardarCuenta] = useEnvioUnico(saveAccount);
 
 function editAccount(acc) {
     console.log('editAccount(). Tipo de cuenta inicial:', acc.tipo);
@@ -290,7 +294,7 @@ onMounted(() => {
 
         <template #footer>
             <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-            <Button label="Guardar" icon="pi pi-check" @click="saveAccount" :disabled="!isFormValid" />
+            <Button label="Guardar" icon="pi pi-check" @click="guardarCuenta" :disabled="!isFormValid || guardandoCuenta" :loading="guardandoCuenta" />
         </template>
     </Dialog>
 

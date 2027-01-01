@@ -1,4 +1,5 @@
 <script setup>
+import { useEnvioUnico } from '@/composables/useEnvioUnico';
 import { CatsService } from '@/service/CatsService';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
@@ -127,6 +128,9 @@ async function saveCategory() {
     }
 }
 
+// U-49: un segundo clic mientras guarda enviaría otra petición
+const [guardandoCategoria, guardarCategoria] = useEnvioUnico(saveCategory);
+
 function editCategory(cat) {
     category.value = { ...cat, descripcion: cat.descripcion || '' };
     categoryOriginal.value = snapshotCategory(category.value);
@@ -208,7 +212,7 @@ onMounted(() => {
 
         <template #footer>
             <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-            <Button label="Guardar" icon="pi pi-check" @click="saveCategory" :disabled="isSaveDisabled" />
+            <Button label="Guardar" icon="pi pi-check" @click="guardarCategoria" :disabled="isSaveDisabled || guardandoCategoria" :loading="guardandoCategoria" />
         </template>
     </Dialog>
 
