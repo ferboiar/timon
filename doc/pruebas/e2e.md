@@ -60,7 +60,7 @@ Los dos usan datos e2e_ y limpieza en afterAll/afterEach. Se ejecutan con npm ru
   `http://localhost:3000` y, antes de nada, la base **efectiva**: manda `DB_DATABASE` del entorno si
   está definida y no vacía; si no, la del fichero de configuración (`DB_CONFIG_PATH` resuelta desde
   la raíz del repositorio o `backend/src/db/.db_connection`, descifrado en memoria), que se compara
-  **siempre** con `E2E_BASES_PERMITIDAS` (`conta_hogar` por defecto), también cuando los servidores
+  **siempre** con `E2E_BASES_PERMITIDAS` (la réplica por defecto), también cuando los servidores
   ya están vivos. Sin fichero y sin `DB_DATABASE` la suite falla aunque haya servidores vivos, y con
   la aplicación arrancada a mano hay que exportar la misma `DB_CONFIG_PATH` (o `DB_DATABASE`) al
   lanzar la suite. Si ya responden, se reutilizan y no se tocan; si falta alguno, se arranca
@@ -85,9 +85,9 @@ Los dos usan datos e2e_ y limpieza en afterAll/afterEach. Se ejecutan con npm ru
 Comandos (desde `e2e/`, tras `npm ci`; forma recomendada para la suite completa sobre la réplica `_test`, siguiendo el ciclo de `replica.mjs` documentado en `e2e/README.md`):
 
 ```bash
-E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                       # suite completa sobre réplica (recomendado)
-E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- tests/auth.spec.mjs
-E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias
+npm run e2e                       # suite completa, sobre la réplica
+npm run e2e -- tests/auth.spec.mjs
+npm run e2e -- --grep categorias
 npm run e2e:lista                 # catálogo: los 25 specs y sus fuentes (falla si falta alguno)
 npx playwright test --list        # los 150 tests declarados en 25 ficheros, sin ejecutarlos
 ```
@@ -95,12 +95,12 @@ npx playwright test --list        # los 150 tests declarados en 25 ficheros, sin
 Mientras `O-55` esté abierto, la **suite completa** se ejecuta en tres tandas, una detrás de otra y sobre el mismo commit (`DC-108`). En una sola pasada, las pruebas del final tardan alrededor del doble:
 
 ```bash
-for k in 1 2 3; do E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --shard=$k/3; done
+for k in 1 2 3; do npm run e2e -- --shard=$k/3; done
 ```
 
 Las tres deben terminar con código 0. No escriben `.last-green.json`, porque son ejecuciones filtradas.
 
-Sin variables de entorno, `npm run e2e` apunta a `conta_hogar` (`E2E_BASES_PERMITIDAS || 'conta_hogar'` en `e2e/scripts/entorno.mjs`): solo es válido bajo **DC-59**, exige tener sembrado el plantel fijo y excluye la pestaña Base de Datos.
+Si no se indica la base, `npm run e2e` usa la réplica y se detiene si no existe o si Timón ya está en marcha con otra base (`O-54`). `conta_hogar` solo se admite con `E2E_BASES_PERMITIDAS=conta_hogar` (**DC-59**): exige tener sembrado el plantel fijo y excluye la pestaña Base de Datos.
 
 ## Datos de prueba
 
