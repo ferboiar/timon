@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { CABECERA_GITCRYPT, contenidoSecreto, esSensible } from '../../scripts/comprobar-cifrado.mjs';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+/** Hash bcrypt inventado, con la forma de uno real. */
+const HASH = '$2b$10$' + 'Inventado./'.repeat(5).slice(0, 53);
 const CLAVE = generateKeyPairSync('ec', { namedCurve: 'P-256', privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
 
 let temporal;
@@ -144,6 +146,27 @@ test('rechaza una clave privada dentro de un fichero con nombre normal, al envia
     assert.equal(status, 1);
     assert.match(stderr, /clave privada: año\.txt/);
     assert.ok(!stderr.includes(CLAVE.privateKey.split('\n')[1]), 'el mensaje muestra la clave');
+});
+
+test('rechaza un hash bcrypt fuera del código, al enviar y al confirmar (S-42)', () => {
+    rama('con-hash', { 'usuarios.txt': `1,prueba,${HASH}\n` });
+    rechaza(['origin', 'con-hash'], /huella de contraseña \(bcrypt\): usuarios\.txt/);
+
+    fs.writeFileSync(path.join(repo, 'tabla.sql'), `INSERT INTO users VALUES (1, 'prueba', '${HASH}');\n`);
+    git('add', '--', 'tabla.sql');
+    const { status, stderr } = spawnSync(process.execPath, ['scripts/comprobar-cifrado.mjs', '--indice'], { cwd: repo, encoding: 'utf8' });
+    git('rm', '-q', '--cached', 'tabla.sql');
+    assert.equal(status, 1);
+    assert.match(stderr, /huella de contraseña \(bcrypt\): tabla\.sql/);
+    assert.ok(!stderr.includes(HASH), 'el mensaje muestra el hash');
+});
+
+test('contenidoSecreto reconoce un hash bcrypt completo solo fuera del código (S-42)', () => {
+    for (const ruta of ['a.txt', 'a.csv', 'a.json', 'a.md', 'a.sql', 'backend/src/db/migrations/x.sql', 'sin-extension']) assert.equal(contenidoSecreto(ruta, `x ${HASH} y`), 'huella de contraseña (bcrypt)', ruta);
+    for (const version of ['$2a$', '$2x$', '$2y$']) assert.equal(contenidoSecreto('a.txt', HASH.replace('$2b$', () => version)), 'huella de contraseña (bcrypt)', version);
+    for (const ruta of ['a.mjs', 'a.cjs', 'a.js', 'a.ts', 'a.vue']) assert.equal(contenidoSecreto(ruta, HASH), null, ruta);
+    // Una mención del prefijo o un hash cortado no cuentan.
+    for (const texto of ['Los hash empiezan por $2b$10$', HASH.slice(0, -1)]) assert.equal(contenidoSecreto('a.md', texto), null, texto);
 });
 
 test('contenidoSecreto distingue el secreto de su mención', () => {

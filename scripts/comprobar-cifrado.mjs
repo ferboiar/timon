@@ -34,6 +34,10 @@ const CODIGO_O_DOCUMENTACION = /\.(mjs|cjs|js|ts|vue|md|scss|css|svg|sh)$/i;
 /** Clave privada con sus datos, también escapada en un JSON. Una mención sin datos no cuenta. */
 const CLAVE_PRIVADA = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?:\s|\\n|\\r)*(?:[A-Za-z-]+: [^\r\n\\]*(?:[\r\n]|\\n|\\r)+)*[A-Za-z0-9+/=]{40}/;
 
+/** Hash bcrypt completo, como los de un volcado de usuarios. El código queda fuera por el hash ficticio de F-59. */
+const HASH_BCRYPT = /\$2[abxy]\$\d\d\$[./A-Za-z0-9]{53}/;
+const CODIGO = /\.(mjs|cjs|js|ts|vue)$/i;
+
 /** Contraseña literal de MariaDB; una variable o un marcador no cuentan. */
 const CLAVE_MARIADB = /IDENTIFIED\s+BY\s+(?:PASSWORD\s+)?(['"`])(?![$<%{?])[^'"`\n]+\1/i;
 const CON_EJEMPLOS = /\.md$|(^|\/)(test|tests|e2e)\/|^backend\/src\/db\/migrations\//i;
@@ -57,6 +61,7 @@ export function esSensible(ruta) {
 export function contenidoSecreto(ruta, texto) {
     if (CLAVE_PRIVADA.test(texto)) return 'clave privada';
     if (!CON_EJEMPLOS.test(ruta) && CLAVE_MARIADB.test(texto)) return 'contraseña de MariaDB';
+    if (!CODIGO.test(ruta) && HASH_BCRYPT.test(texto)) return 'huella de contraseña (bcrypt)';
     return null;
 }
 
