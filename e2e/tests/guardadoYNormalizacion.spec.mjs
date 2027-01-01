@@ -339,7 +339,7 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
         }
     });
 
-    test('el campo concepto limita la entrada a 30 caracteres (U-30)', async ({ paginaSesion: page }) => {
+    test('un concepto de más de 30 caracteres no se recorta: se avisa y no se puede guardar (U-30, U-31)', async ({ paginaSesion: page }) => {
         await page.getByRole('button', { name: 'Nuevo' }).click();
 
         const dialogo = page.getByRole('dialog', { name: 'Detalle del ahorro' });
@@ -348,10 +348,11 @@ test.describe('Ahorros: guardar sin cambios y normalización (U-21)', () => {
 
         const concepto = dialogo.locator('#concepto');
 
-        await expect(concepto).toHaveAttribute('maxlength', '30');
         await concepto.click();
-        await concepto.pressSequentially('a'.repeat(35));
-        await expect(concepto).toHaveValue('a'.repeat(30));
+        await concepto.pressSequentially('a'.repeat(31));
+        await expect(concepto).toHaveValue('a'.repeat(31));
+        await expect(dialogo.getByText('El concepto no puede superar los 30 caracteres.')).toBeVisible();
+        await expect(dialogo.getByRole('button', { name: 'Guardar' })).toBeDisabled();
 
         await dialogo.getByRole('button', { name: 'Cancelar' }).click();
         await expect(dialogo).toBeHidden();
