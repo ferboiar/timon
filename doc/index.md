@@ -291,7 +291,7 @@ Guardar sin cambios (DC-30) está implementado en Ahorros, Categorías, Cuentas,
 - Asignación de categorías a recibos; extenderlas a movimientos de otros módulos es una propuesta (R-06)
 - Organización alfabética con categoría "Otros" siempre al final
 - Operaciones de eliminación individual y múltiple
-- Renombrado por ID sin crear otra categoría; el nombre se guarda en minúsculas (DC-31) y un nombre repetido se rechaza (F-22); el índice único sigue pendiente (DC-02)
+- Renombrado por ID sin crear otra categoría; el nombre se guarda en minúsculas (DC-31) y un nombre repetido se rechaza (F-22), también en la base, con un índice único (DC-02, migración 0006)
 - Borrar una categoría en uso por un recibo muestra un aviso claro (F-10)
 
 ### Cuentas
@@ -353,7 +353,7 @@ La pantalla de Ajustes (`/settings`) reúne, por pestañas, la personalización 
 
 ## Estado de implementación y cierre de revisión
 
-La migración 0006 (F-50, F-22, DC-50) añade trazabilidad de autor y el índice único de categorías. F-41, F-42, F-43 y F-52 se preparan en la rama de corrección con validación en servidor y pantalla; no se declaran incorporados hasta la fusión del PR.
+La migración 0006 (F-50, F-22, DC-50) añadió la trazabilidad de autor y el índice único de categorías. F-41, F-42, F-43 y F-52 están corregidos. Las migraciones aplicadas en `conta_hogar` constan en el [estado del proyecto](./mantenimiento/estado-del-proyecto.md).
 
 El informe de [auditoría documental](./mantenimiento/auditoria-documentacion.md) diferencia diseño, implementación y fallos conocidos. La autorización se aplica en servidor con la matriz DC-48 (S-01 y S-12); saldos manuales no equivalen a conciliación automática; aportaciones con periodicidad no equivalen a generación automática de movimientos. La sección 10 del registro y los issues del Project incluyen las correcciones pendientes con sus IDs.
 

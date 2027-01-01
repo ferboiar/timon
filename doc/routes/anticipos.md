@@ -208,27 +208,27 @@ valor distinto del actual solo lo escribe el propietario del anticipo o un admin
 
 ## Trazas en el log
 
-Las rutas y la capa de datos dejan su actividad en el log del backend (DC-09):
+Las rutas y la capa de datos dejan su actividad en el log del backend (DC-09). Se cita la ruta o la función, no la línea, que cambia con cada edición:
 
 - `routes/anticipos.mjs` (`validarCampos`) — `anticipos - guardado rechazado: <mensaje>`, `anticipos - guardado del pago rechazado: <mensaje>` y `anticipos - sustitución de pago rechazada: <mensaje>` (F-76).
-- `routes/anticipos.mjs:60` — `anticipos - guardado: anticipo <id|nuevo>`.
-- `routes/anticipos.mjs:84` — `anticipos - borrado: N anticipo(s)`.
-- `routes/anticipos.mjs:133` — `anticipos - pago guardado: pago <id|nuevo> del anticipo <id>`.
-- `routes/anticipos.mjs:147` — `anticipos - sustitución de pago: pago <id> del anticipo <id> por el pago <id>`.
-- `routes/anticipos.mjs:165-168` — `anticipos - borrado de pago: pago <id> del anticipo <id> (pendiente …, redistribuido: …, pagos ajustados: …, pagos nuevos: …)`.
-- `routes/anticipos.mjs:194` — `anticipos - plan de pagos recalculado: anticipo <id>`.
-- `db_utilsAdv.mjs:133` — `pushAdvance - Concepto normalizado a minúsculas: "<original>" -> "<normalizado>"`.
-- `db_utilsAdv.mjs:154,183` — `pushAdvance - Plan de pagos no recalculado|no generado para el anticipo …: requiere periodicidad y un pago sugerido mayor que 0`.
+- `routes/anticipos.mjs` (`POST /`) — `anticipos - guardado: anticipo <id|nuevo>`.
+- `routes/anticipos.mjs` (`DELETE /`) — `anticipos - borrado: N anticipo(s)`.
+- `routes/anticipos.mjs` (`POST /pagos`) — `anticipos - pago guardado: pago <id|nuevo> del anticipo <id>`.
+- `routes/anticipos.mjs` (`POST /pagos/:id/sustituir`) — `anticipos - sustitución de pago: pago <id> del anticipo <id> por el pago <id>`.
+- `routes/anticipos.mjs` (`DELETE /pagos/:id`) — `anticipos - borrado de pago: pago <id> del anticipo <id> (pendiente …, redistribuido: …, pagos ajustados: …, pagos nuevos: …)`.
+- `routes/anticipos.mjs` (`POST /recalculate-payment-plan`) — `anticipos - plan de pagos recalculado: anticipo <id>`.
+- `db_utilsAdv.mjs` (`pushAdvance`) — `pushAdvance - Concepto normalizado a minúsculas: "<original>" -> "<normalizado>"`.
+- `db_utilsAdv.mjs` (`pushAdvance`) — `pushAdvance - Plan de pagos no recalculado|no generado para el anticipo …: requiere periodicidad y un pago sugerido mayor que 0`.
 - `db_utilsAdv.mjs` (`actualizarFechaFin`) — `anticipos - fecha fin: anticipo <id>, <anterior|sin fecha> -> <nueva>`, solo si cambia (F-102). Sirve para recuperar una fecha escrita a mano.
-- `db_utilsAdv.mjs:273` — `recalculatePaymentPlan - Plan de pagos recalculado exitosamente para el anticipo con ID: <id>`.
-- `db_utilsAdv.mjs:414` — `pushPago - Rechazado: el pago <id> pertenece al anticipo <id>, no al <id>`.
-- `db_utilsAdv.mjs:450` — `pushPago - Pago <id> del anticipo <id>: estado A -> B, importe A -> B, fecha A -> B, autor …`.
+- `db_utilsAdv.mjs` (`recalculatePaymentPlan`) — `recalculatePaymentPlan - Plan de pagos recalculado exitosamente para el anticipo con ID: <id>`.
+- `db_utilsAdv.mjs` (`pushPago`) — `pushPago - Rechazado: el pago <id> pertenece al anticipo <id>, no al <id>`.
+- `db_utilsAdv.mjs` (`pushPago`) — `pushPago - Pago <id> del anticipo <id>: estado A -> B, importe A -> B, fecha A -> B, autor …`.
 - `db_utilsAdv.mjs` (`recalculatePostEditPayments`) — `recalculatePostEditPayments - Anticipo <id> conciliado tras editar el pago <id>: hueco …, modificados …, eliminados …, creados …, sin planificar …, sobrante …` (F-82, DC-98).
-- `db_utilsAdv.mjs:715,728,734,741` — `completarPlanTrasBorrado - …` (pendiente, pagos ajustados y pagos nuevos).
-- `db_utilsAdv.mjs:785,802,804` — `handlePaymentDeletion - Eliminando el pago ID: … (anticipo …, importe …, estado …, redistribuir: …)` y el resultado del reparto.
-- `db_utilsAdv.mjs:864,891` — `sustituirPago - Pago <id> del anticipo <id>: importe …, estado …, autor …` y `sustituirPago - Pago <id> sustituido por el pago <id> en el anticipo <id> (filas borradas: N), autor …`.
-- `db_utilsAdv.mjs:918,937` — `recalculatePendingPayments - …`.
-- Errores: `Error en pushAdvance:` (`:188`), `Error en pushPago:` (`:491`), `Error en sustituirPago:` (`:898`), `Error en recalculatePaymentPlan:` (`:275`), `Error en handlePaymentDeletion:` (`:813`), `Error en completarPlanTrasBorrado:` (`:744`), `Error en recalculatePostEditPayments:` (`:689`), `Error al obtener anticipos:` (`:86`), `Error en getPeriodicidades:` (`:360`), `Error en getPagos:` (`:376`), `deleteAdvances - Error al eliminar los anticipos:` (`:343`); `enTransaccion - Transacción confirmada|deshecha: …` al confirmar o deshacer cada transacción.
+- `db_utilsAdv.mjs` (`completarPlanTrasBorrado`) — `completarPlanTrasBorrado - …` (pendiente, pagos ajustados y pagos nuevos).
+- `db_utilsAdv.mjs` (`handlePaymentDeletion`) — `handlePaymentDeletion - Eliminando el pago ID: … (anticipo …, importe …, estado …, redistribuir: …)` y el resultado del reparto.
+- `db_utilsAdv.mjs` (`sustituirPago`) — `sustituirPago - Pago <id> del anticipo <id>: importe …, estado …, autor …` y `sustituirPago - Pago <id> sustituido por el pago <id> en el anticipo <id> (filas borradas: N), autor …`.
+- `db_utilsAdv.mjs` (`recalculatePendingPayments`) — `recalculatePendingPayments - …`. Ninguna ruta usa esta función.
+- Errores: `Error en pushAdvance:`, `Error en pushPago:`, `Error en sustituirPago:`, `Error en recalculatePaymentPlan:`, `Error en handlePaymentDeletion:`, `Error en completarPlanTrasBorrado:`, `Error en recalculatePostEditPayments:`, `Error en recalculatePendingPayments:`, `Error al obtener anticipos:` (`getAdvances`), `Error en getPeriodicidades:`, `Error en getPagos:` y `deleteAdvances - Error al eliminar los anticipos:`; `enTransaccion - Transacción confirmada|deshecha: …` al confirmar o deshacer cada transacción.
 
 ## Dependencias
 
