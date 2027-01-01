@@ -55,7 +55,7 @@ El componente `Accounts` permite la administración completa de cuentas bancaria
 |---------|-------------|
 | `updateAccounts()` | Actualiza la lista de cuentas y muestra un mensaje de confirmación |
 | `hideDialog()` | Cierra cualquier diálogo abierto |
-| `capitalizeFirstLetter(string)` | Convierte la primera letra de un texto a mayúscula |
+| `guardarCuenta()` | `saveAccount()` con envío único. Mientras guarda, el botón queda desactivado: un doble clic no lo duplica (`useEnvioUnico`, U-49) |
 | `exportCSV()` | Exporta las cuentas a `accounts.csv` con la utilidad común ([utils/csv](../utils/csv.md)): BOM, separador `;`, escape y neutralización de fórmulas (F-19). El IBAN se escribe con `ibanSeguro` como fórmula de texto (`="…"`) para que Excel no lo convierta a notación científica ni pierda ceros iniciales, y queda vacío si la cuenta no tiene IBAN; como el campo contiene comillas, en el fichero aparece entrecomillado (`"=""…"""`) |
 
 ## Saldo de la cuenta
@@ -89,7 +89,8 @@ El componente implementa las siguientes validaciones:
 - El nombre de la cuenta es obligatorio
 - El tipo de cuenta es obligatorio
 - El saldo actual (`DECIMAL(12,2)`) usa [ImporteInput](./ImporteInput.md) (`DC-93`, `U-34`, `U-33`), admite negativos y valida al confirmar (sin clamp ni parpadeo al teclear) el rango simétrico `±9 999 999 999,99 €` (`IMPORTE_MAXIMO_CUENTA = 9999999999.99`): muestra error en `<small role="alert">`, marca `aria-invalid="true"` + `aria-describedby` y deshabilita `Guardar` en `isFormValid` (confirmando también en `saveAccount()`); `backend/test/validacionCuentas.test.mjs` comprueba la paridad estática con `backend/src/utils/validacionCuentas.mjs`
-- La descripción no puede exceder los 255 caracteres
+- El nombre admite 50 caracteres y el IBAN, 34; la descripción, 65 535 bytes, el límite de la columna y del servidor. Los campos no llevan `maxlength`: si el texto se pasa, se avisa y no se puede guardar (`src/utils/texto.js`, U-31)
+- En el CSV, un saldo sin valor sale vacío (U-47)
 - El IBAN es opcional: si se deja vacío se envía NULL, así que puede haber varias cuentas sin IBAN; un IBAN repetido lo rechaza el servidor
 - Los avisos de error muestran el mensaje que envía el servidor (`getApiErrorMessage`, ver [apiError](../utils/apiError.md)) y no el texto genérico de axios
 
