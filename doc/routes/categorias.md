@@ -78,6 +78,6 @@ El nombre admite como máximo 30 caracteres (categorias.nombre, VARCHAR(30)) y l
 
 Las rutas usan `autorizar('categorias', …)`: escritura y borrado según `perm_categorias` y el rol (DC-48). Las categorías son globales (DC-02): no aplica propietario ni `es_privado`. La lectura está disponible con cualquier sesión válida (DC-49); por eso un usuario con `perm_recibos = escritura` y `perm_categorias = no` sí carga el desplegable de categorías en Recibos (U-18).
 
-## Compatibilidad del borrado
+## Formato y traza del borrado
 
-La ruta admite `categoriaIds` directamente y también el cuerpo anidado que produce actualmente la pantalla: `{ categoriaIds: { categoriaIds: [...] } }`. Tras desenvolverlo, valida la lista con `leerListaEnterosPositivos` antes de llamar a `deleteCategorias` (F-65, F-43). El cliente sigue enviando el doble envoltorio y su limpieza queda para la unidad frontend de Categorías.
+La ruta solo admite `{ categoriaIds: [...] }` (O-61). Hasta el 2027-01-01 aceptaba también los ids envueltos dos veces, como los enviaba la pantalla; ahora ese cuerpo responde `400` y no borra nada. Un borrado correcto deja la traza `categorias - borrado: N categoría(s)`, sin ids (DC-09).

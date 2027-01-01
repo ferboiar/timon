@@ -47,7 +47,7 @@ Para ejecutar la **suite completa**, la forma recomendada es usar la **réplica 
 cd e2e
 npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia
 npm run e2e -- --grep categorias   # argumentos para Playwright
-npx playwright test --list         # los 162 tests declarados en 26 ficheros, sin ejecutarlos
+npx playwright test --list         # los 163 tests declarados en 26 ficheros, sin ejecutarlos
 ```
 
 Mientras `O-55` esté abierto, la **suite completa** se ejecuta en tres tandas, una detrás de otra y sobre el mismo commit (`DC-108`). En una sola pasada, las pruebas del final tardan alrededor del doble:
@@ -139,7 +139,7 @@ tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas 
 | `tests/auth.spec.mjs` | Login incorrecto, login correcto con la fuente de los iconos cargada (S-43), cierre de sesión y revocación del token anterior (S-04a); instancia única de `useAuth` con un solo intervalo (F-54) |
 | `tests/cambioPasswordPropia.spec.mjs` | Cambio de la propia contraseña: usuario desechable admin, token nuevo, sesión activa y token anterior revocado (S-04a) |
 | `tests/loginLimite.spec.mjs` | Límite de intentos: cinco fallos con un usuario inexistente y 429 visible, también con acentos o un carácter invisible en el nombre (S-39); un usuario legítimo sigue entrando (S-04b, DC-63) |
-| `tests/categorias.spec.mjs` | Flujo serial sobre una sola sesión, con el límite de 30 caracteres del nombre (F-55) |
+| `tests/categorias.spec.mjs` | Flujo serial sobre una sola sesión, con el límite de 30 caracteres del nombre (F-55) y el borrado múltiple (O-61) |
 | `tests/smoke.spec.mjs` | Timón carga en el Edge del portátil |
 | `tests/erroresConexion.spec.mjs` | Base de Datos: mensaje de usuario ante una conexión inalcanzable, sin guardar nada |
 | `tests/usuarios.spec.mjs` | Usuarios: alta `e2e_` y duplicado con el mensaje completo del servidor |
