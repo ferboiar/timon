@@ -60,7 +60,7 @@ const deleteSelectedCategories = async () => {
         const categoriaIds = selectedCategories.value.map((cat) => Number(cat.id));
         const categoriasInfo = selectedCategories.value.map((cat) => `${cat.nombre} (${cat.id})`).join(', ');
         console.log('VUE. Categorías a eliminar:', categoriasInfo);
-        await CatsService.deleteCategorias({ categoriaIds });
+        await CatsService.deleteCategorias(categoriaIds);
         fetchCategories(); // Refresh the list after deletion
         toast.add({ severity: 'success', summary: 'Borrada', detail: 'Categorías borradas con exito.', life: 3000 });
         deleteSelectedCategoriesDialog.value = false;
@@ -144,7 +144,7 @@ function confirmDeleteCategory(cat) {
 
 async function deleteCategory() {
     try {
-        await CatsService.deleteCategorias({ categoriaIds: [Number(category.value.id)] }); // Asegurarse de que el ID sea un número
+        await CatsService.deleteCategorias([Number(category.value.id)]); // Asegurarse de que el ID sea un número
         toast.add({ severity: 'success', summary: 'Éxito', detail: 'Categoría eliminada', life: 3000 });
         fetchCategories();
         hideDialog();
