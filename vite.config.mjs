@@ -47,7 +47,7 @@ export default defineConfig({
         fs: {
             allow: ['.'],
             // Una lista propia sustituye a la de Vite: las cuatro primeras entradas son las suyas por defecto
-            deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '.db_connection*', '*.sql', '*.key', '*.cnf']
+            deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '.db_connection*', '.runtime-db-connection*', '*.sql', '*.key', '*.cnf']
         }
     }
 });
