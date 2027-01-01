@@ -49,6 +49,17 @@ test('los nombres con metacaracteres no se interpretan como expresión regular',
     assert.equal(seleccionarPruebas(['backend/src/utils/a.b.mjs'], indiceMeta).backendCompleto, true);
 });
 
+test('un nombre con guion encuentra las pruebas que lo nombran, también en scripts (O-47)', () => {
+    const conGuion = { testsBackend: { 'backend/test/alias.test.mjs': "import '../src/utils/con-guion.mjs'; import '../../scripts/otro-guion.mjs';" }, specsE2e: {} };
+    const r = seleccionarPruebas(['backend/src/utils/con-guion.mjs'], conGuion);
+
+    assert.equal(r.backendCompleto, false);
+    assert.ok(r.backend.includes('backend/test/alias.test.mjs'));
+    assert.ok(seleccionarPruebas(['scripts/otro-guion.mjs'], conGuion).backend.includes('backend/test/alias.test.mjs'));
+    // Parte de un nombre con guion no basta
+    assert.equal(seleccionarPruebas(['backend/src/utils/con-gui.mjs'], conGuion).backendCompleto, true);
+});
+
 test('un módulo con pruebas que lo nombran lanza solo esas', () => {
     const r = seleccionarPruebas(['backend/src/utils/fechas.mjs'], indice);
 

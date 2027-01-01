@@ -85,38 +85,8 @@ function mensajesVisibles(texto) {
     return mensajes;
 }
 
-/** Quita comentarios y cadenas para que la guarda O-44 no los confunda con código. */
-function codigoSinComentariosNiCadenas(texto) {
-    let salida = '';
-    let i = 0;
-    while (i < texto.length) {
-        const actual = texto[i];
-        const siguiente = texto[i + 1];
-        if (actual === '/' && siguiente === '/') {
-            while (i < texto.length && texto[i] !== '\n') i += 1;
-            continue;
-        }
-        if (actual === '/' && siguiente === '*') {
-            i += 2;
-            while (i < texto.length && !(texto[i] === '*' && texto[i + 1] === '/')) i += 1;
-            i += 2;
-            continue;
-        }
-        if (actual === "'" || actual === '"' || actual === '\u0060') {
-            salida += "''";
-            i += 1;
-            while (i < texto.length && texto[i] !== actual) {
-                if (texto[i] === '\\') i += 1;
-                i += 1;
-            }
-            i += 1;
-            continue;
-        }
-        salida += actual;
-        i += 1;
-    }
-    return salida;
-}
+/** Comentarios, cadenas y expresiones regulares; una barra solo abre expresión donde no puede ser una división (O-46). */
+const NO_ES_CODIGO = /\/\*[\s\S]*?\*\/|\/\/.*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|(?<=(?:[(,=:[!&|?{;>]|\breturn)\s*)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/g;
 
 /** Incumplimientos de la guarda O-44 sobre el texto de validacionAhorros.mjs. */
 function incumplimientosValidacionAhorros(texto) {
@@ -125,14 +95,15 @@ function incumplimientosValidacionAhorros(texto) {
         const importacion = new RegExp("import\\s*\\{[^}]*\\b" + nombre + "\\b[^}]*\\}\\s*from\\s*'\\./validacionTexto\\.mjs';");
         if (!importacion.test(texto)) problemas.push('no importa ' + nombre + ' de validacionTexto.mjs');
     }
-    const cuerpo = codigoSinComentariosNiCadenas(texto)
+    const cuerpo = texto
+        .replace(NO_ES_CODIGO, ' ')
         .split('\n')
         .filter((linea) => !/^\s*import\b/.test(linea))
         .join('\n');
     if (/function\s+longitudCaracteres\s*\(/.test(cuerpo)) problemas.push('define una medida de longitud local');
     if (cuerpo.includes('Array.from(')) problemas.push('mide la longitud con Array.from');
     if (cuerpo.includes('isWellFormed')) problemas.push('usa isWellFormed directamente');
-    if (/\.trim\(\)\s*\.toLowerCase\(\)/.test(cuerpo)) problemas.push('duplica la normalización DC-31');
+    if (/\.trim\(\)\s*\.toLowerCase\(\)|\.toLowerCase\(\)\s*\.trim\(\)/.test(cuerpo)) problemas.push('duplica la normalización DC-31');
     if (!/\blongitudCaracteres\s*\(/.test(cuerpo)) problemas.push('no usa la medida común');
     if (!/\besTextoBienFormado\s*\(/.test(cuerpo)) problemas.push('no usa la comprobación común');
     if (!/\bnormalizarTextoIdentificativo\s*\(/.test(cuerpo)) problemas.push('no delega la normalización');
@@ -228,6 +199,21 @@ describe('F-42, F-43: validación antes de la base', () => {
             'longitudCaracteres(esTextoBienFormado(normalizarTextoIdentificativo(x)));'
         ].join('\n');
         assert.deepEqual(incumplimientosValidacionAhorros(conMedidaLocal), ['define una medida de longitud local', 'mide la longitud con Array.from']);
+    });
+
+    test('O-46: la guarda no se pierde con una expresión regular y ve la normalización en los dos órdenes', () => {
+        const con = (...lineas) =>
+            incumplimientosValidacionAhorros(
+                ["import { esTextoBienFormado, longitudCaracteres, normalizarTextoIdentificativo } from './validacionTexto.mjs';", ...lineas, 'longitudCaracteres(esTextoBienFormado(normalizarTextoIdentificativo(x)));'].join('\n')
+            );
+        const medida = ['mide la longitud con Array.from'];
+
+        assert.deepEqual(con("const a = /[//]/; const y = Array.from('a').length;"), medida);
+        assert.deepEqual(con("const b = /'/; const y = Array.from('a').length;"), medida);
+        assert.deepEqual(con("const b = /'/;", "const y = Array.from('a').length;"), medida);
+        assert.deepEqual(con('const c = total / 2; const y = Array.from(x).length / 2;'), medida, 'una división no es una expresión regular');
+        assert.deepEqual(con('const d = /Array.from(x)/.test(x);'), [], 'lo que va dentro de una expresión regular no es código');
+        assert.deepEqual(con('return v.toLowerCase().trim();'), ['duplica la normalización DC-31']);
     });
 
     test('db_utilsCats valida antes de getConnection y retira rescate ER_DATA_TOO_LONG y Sin nombre (F-69)', () => {

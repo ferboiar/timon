@@ -31,8 +31,8 @@ const NUCLEO_FRONTEND = [
 const nombreBase = (ruta) => path.basename(ruta).replace(/\.[^.]+$/, '');
 const esMd = (r) => r.endsWith('.md');
 
-/** Palabras de un texto: separa por todo lo que no sea letra, número o guion bajo. */
-const palabras = (texto) => String(texto).split(/[^\w]+/);
+/** Palabras de un texto (letras, números y guion bajo), más los nombres con guion enteros (O-47). */
+const palabras = (texto) => [...String(texto).split(/[^\w]+/), ...String(texto).split(/[^\w-]+/)];
 
 /** @param {string} ruta @returns {boolean} */
 export const esRutaProhibida = (ruta) => RUTAS_PROHIBIDAS.some((er) => er.test(ruta));
