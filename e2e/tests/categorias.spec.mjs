@@ -17,10 +17,10 @@
  */
 import { test, expect } from './fixtures.mjs';
 import { adjuntarDiagnostico } from './helpers/diagnostico.mjs';
-import { origenApi } from './helpers/api.mjs';
+import { listadoApi, origenApi, peticionApi } from './helpers/api.mjs';
 import { LIMITES, clienteDePagina, crearRegistro, nombre as nombreE2E } from './helpers/datos.mjs';
 import { abrirCategorias, categoriasE2EEnTabla, crearCategoria, dialogoCategoria, eliminarCategoria, filaCategoria, tokenDePagina, urlDeApi } from './helpers/timon.mjs';
-import { abrirFila, aviso, cerrarDialogos } from './helpers/ui.mjs';
+import { abrirFila, aviso, cerrarDialogos, dialogoConfirmar } from './helpers/ui.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -180,5 +180,49 @@ test.describe('Categorías', () => {
         if (indice >= 0) creadas.splice(indice, 1);
 
         console.log(`[BORRADA] ${nombre}`);
+    });
+
+    test('el borrado múltiple envía una sola petición con los ids y solo borra las seleccionadas (O-61)', async ({ paginaSesion: page }) => {
+        const api = await origenApi(page);
+        const nombres = [await nombreE2E('e2e_categoria', LIMITES.categorias), await nombreE2E('e2e_categoria', LIMITES.categorias), await nombreE2E('e2e_categoria', LIMITES.categorias)];
+
+        for (const n of nombres) {
+            registro.categoria(n);
+            creadas.push(n);
+            const alta = await peticionApi(page, api, { metodo: 'POST', ruta: '/api/categorias', cuerpo: { nombre: n } });
+            expect(alta.status, alta.texto).toBe(201);
+        }
+
+        const antes = await listadoApi(page, api, '/api/categorias');
+        const [id1, id2] = nombres.map((n) => antes.find((c) => c.nombre === n).id);
+        const [fila1, fila2, filaNoElegida] = nombres.map((n) => filaCategoria(page, n));
+
+        await abrirCategorias(page);
+        await fila1.locator('td').first().click();
+        await fila2.locator('td').first().click();
+
+        const cuerpos = [];
+        page.on('request', (p) => p.method() === 'DELETE' && /\/api\/categorias$/.test(p.url()) && cuerpos.push(p.postDataJSON()));
+
+        // «No» no envía nada
+        const borrar = page.getByRole('button', { name: 'Borrar', exact: true });
+        const dialogo = dialogoConfirmar(page, 'categorías seleccionadas');
+        await borrar.click();
+        await dialogo.getByRole('button', { name: 'No' }).click();
+        await expect(dialogo).toBeHidden();
+        expect(cuerpos).toEqual([]);
+
+        await borrar.click();
+        const [respuesta] = await Promise.all([page.waitForResponse((r) => r.request().method() === 'DELETE' && /\/api\/categorias$/.test(r.url())), dialogo.getByRole('button', { name: 'Sí' }).click()]);
+        expect(respuesta.status()).toBe(200);
+
+        await expect(fila1).toHaveCount(0);
+        await expect(fila2).toHaveCount(0);
+        await expect(filaNoElegida).toHaveCount(1);
+        const quedan = (await listadoApi(page, api, '/api/categorias')).map((c) => c.id);
+        expect(quedan).toEqual(antes.map((c) => c.id).filter((id) => id !== id1 && id !== id2));
+
+        // Al final: con el formato anterior solo falla esta línea
+        expect(cuerpos).toEqual([{ categoriaIds: [id1, id2] }]);
     });
 });
