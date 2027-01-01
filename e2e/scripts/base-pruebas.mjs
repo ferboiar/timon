@@ -1,6 +1,6 @@
 // Utilidades compartidas de las bases de pruebas E2E (O-25): fuera de `prepara-base-pruebas.mjs`
 // porque ese script ejecuta su cuerpo al importarse (recrea la base y clona) y `replica.mjs`
-// necesita las mismas dos funciones sin ese efecto.
+// necesita las mismas funciones sin ese efecto.
 import fs from 'node:fs';
 
 /** Lee un fichero `CLAVE=valor` sin dependencias. */
@@ -18,6 +18,11 @@ export function leerEnv(ruta) {
     }
 
     return valores;
+}
+
+/** Borra el fichero de conexión de pruebas y la copia que la aplicación deja a su lado al guardar (S-44). */
+export function borrarConexion(ruta) {
+    for (const fichero of [ruta, ruta + '.backup']) fs.rmSync(fichero, { force: true });
 }
 
 /** Divide las migraciones por `DELIMITER`, como hace la suite del backend. */

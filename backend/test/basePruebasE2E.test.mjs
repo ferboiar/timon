@@ -1,7 +1,11 @@
 // S-27: la guarda de las E2E que guardan o restauran configuración solo acepta bases *_test.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, test } from 'node:test';
 
+import { borrarConexion } from '../../e2e/scripts/base-pruebas.mjs';
 import { baseDeConfiguracion, baseDeReplica, baseDelTexto, baseEfectiva, baseEsDePrueba, esNumeroDeMigracion, rutaConfiguracionBd } from '../../e2e/tests/helpers/bases.mjs';
 import { pasarAlAnioAnterior } from '../../e2e/tests/helpers/ejercicioCerrado.mjs';
 
@@ -127,6 +131,44 @@ describe('esNumeroDeMigracion (O-25)', () => {
             assert.equal(esNumeroDeMigracion(valor), false);
         });
     }
+});
+
+// S-44: solo esas dos rutas exactas. Con ficheros inventados en una carpeta temporal.
+describe('borrarConexion', () => {
+    const enCarpeta = (nombres, comprobar) => {
+        const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'timon-conexion-'));
+        try {
+            for (const nombre of nombres) fs.writeFileSync(path.join(carpeta, nombre), 'inventado');
+            comprobar(carpeta);
+        } finally {
+            fs.rmSync(carpeta, { recursive: true, force: true });
+        }
+    };
+
+    for (const nombres of [['conexion', 'conexion.backup'], ['conexion'], ['conexion.backup'], []]) {
+        test(`no deja nada si había: ${nombres.join(' y ') || 'nada'}`, () => {
+            enCarpeta(nombres, (carpeta) => {
+                borrarConexion(path.join(carpeta, 'conexion'));
+                assert.deepEqual(fs.readdirSync(carpeta), []);
+            });
+        });
+    }
+
+    test('no toca los ficheros con un nombre parecido', () => {
+        const parecidos = ['conexion.backup.1', 'conexion.backup2', 'conexion.txt', 'conexion2', 'otra.backup'];
+        enCarpeta(['conexion', 'conexion.backup', ...parecidos], (carpeta) => {
+            borrarConexion(path.join(carpeta, 'conexion'));
+            assert.deepEqual(fs.readdirSync(carpeta).sort(), parecidos);
+        });
+    });
+
+    test('si la copia es un enlace, borra el enlace y no su destino', () => {
+        enCarpeta(['destino'], (carpeta) => {
+            fs.symlinkSync(path.join(carpeta, 'destino'), path.join(carpeta, 'conexion.backup'));
+            borrarConexion(path.join(carpeta, 'conexion'));
+            assert.deepEqual(fs.readdirSync(carpeta), ['destino']);
+        });
+    });
 });
 
 // DC-119: la única escritura directa de las E2E en la base. Con una conexión simulada: aquí no se abre ninguna.

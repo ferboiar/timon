@@ -8,7 +8,7 @@ import mysql from 'mysql2/promise';
 
 import { clasificarNombre, usuariosProtegidos } from '../tests/helpers/datos.mjs';
 import { baseDeReplica, esNumeroDeMigracion } from '../tests/helpers/bases.mjs';
-import { ejecutarMigracion, leerEnv } from './base-pruebas.mjs';
+import { borrarConexion, ejecutarMigracion, leerEnv } from './base-pruebas.mjs';
 import { RAIZ_REPO, cargarEnv } from './entorno.mjs';
 import { estadoServidores } from './servidores.mjs';
 import { conTiempo } from './tiempo.mjs';
@@ -66,7 +66,7 @@ async function eliminar() {
         if (await existe(admin)) throw new Error(`la réplica sigue existiendo: ${BASE}`);
         console.log(`[replica] ${BASE} eliminada (SCHEMATA = 0)`);
         await informar(admin);
-    }).finally(() => fs.rmSync(RUTA_CONFIG, { force: true }));
+    }).finally(() => borrarConexion(RUTA_CONFIG));
 }
 
 async function restos() {
