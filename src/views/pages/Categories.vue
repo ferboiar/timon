@@ -2,6 +2,7 @@
 import { CatsService } from '@/service/CatsService';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
+import { capitalizar, errorIdentificativo, errorLongitud, longitudCaracteres } from '@/utils/texto';
 import { useToast } from 'primevue/usetoast';
 import { computed, onMounted, ref } from 'vue';
 
@@ -27,14 +28,16 @@ const LONGITUD_MAXIMA_DESCRIPCION = 255;
 const deleteSelectedCategoriesDialog = ref(false);
 
 // F-55: los límites son los de las columnas; el servidor responde 400 de negocio si se superan.
-const isSaveDisabled = computed(() => !category.value.nombre || (category.value.nombre?.trim().length ?? 0) > LONGITUD_MAXIMA_NOMBRE || (category.value.descripcion?.length ?? 0) > LONGITUD_MAXIMA_DESCRIPCION);
+const errorNombre = computed(() => errorIdentificativo('El nombre', category.value.nombre, LONGITUD_MAXIMA_NOMBRE));
+const errorDescripcion = computed(() => errorLongitud('La descripción', category.value.descripcion, LONGITUD_MAXIMA_DESCRIPCION));
+const isSaveDisabled = computed(() => !category.value.nombre || !!errorNombre.value || !!errorDescripcion.value);
 
 const fetchCategories = async () => {
     try {
         const data = await CatsService.getCategorias();
         categories.value = data.map((cat) => ({
             ...cat,
-            nombre: cat.nombre.charAt(0).toUpperCase() + cat.nombre.slice(1)
+            nombre: capitalizar(cat.nombre)
         }));
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Error', detail: `Error al actualizar las categorias: ${getApiErrorMessage(error)}`, life: 5000 });
@@ -190,15 +193,16 @@ onMounted(() => {
         <div class="flex flex-col gap-6">
             <div>
                 <label for="nombre" class="block font-bold mb-3">Nombre</label>
-                <InputText id="nombre" v-model.trim="category.nombre" required="true" :maxlength="LONGITUD_MAXIMA_NOMBRE" autofocus fluid />
+                <InputText id="nombre" v-model.trim="category.nombre" required="true" autofocus fluid />
                 <small v-if="!category.nombre" class="text-red-500">El nombre es obligatorio.</small>
-                <small v-else-if="category.nombre.length > LONGITUD_MAXIMA_NOMBRE" class="text-red-500">El nombre no puede superar los {{ LONGITUD_MAXIMA_NOMBRE }} caracteres.</small>
-                <small class="text-surface-500">{{ category.nombre.length }}/{{ LONGITUD_MAXIMA_NOMBRE }}</small>
+                <small v-else-if="errorNombre" class="text-red-500">{{ errorNombre }}</small>
+                <small class="text-surface-500">{{ longitudCaracteres(category.nombre) }}/{{ LONGITUD_MAXIMA_NOMBRE }}</small>
             </div>
             <div>
                 <label for="descripcion" class="block font-bold mb-3">Descripción</label>
-                <Textarea id="descripcion" v-model="category.descripcion" rows="3" cols="20" :maxlength="LONGITUD_MAXIMA_DESCRIPCION" fluid />
-                <small class="text-surface-500">{{ category.descripcion.length }}/{{ LONGITUD_MAXIMA_DESCRIPCION }}</small>
+                <Textarea id="descripcion" v-model="category.descripcion" rows="3" cols="20" fluid />
+                <small v-if="errorDescripcion" class="text-red-500">{{ errorDescripcion }}</small>
+                <small class="text-surface-500">{{ longitudCaracteres(category.descripcion) }}/{{ LONGITUD_MAXIMA_DESCRIPCION }}</small>
             </div>
         </div>
 

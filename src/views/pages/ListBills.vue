@@ -9,6 +9,7 @@ import { anioEnCurso, cargarZonaHoraria, fechaDeCalendario, hoyEnZona } from '@/
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
 import { formatearImporte } from '@/utils/importeFormato';
+import { capitalizar, errorBytes, errorIdentificativo } from '@/utils/texto';
 import { anioDe, avisoPagados, avisoRechazados, motivoNoBorrable, porAnios, preguntaBorrado, preguntaLimpieza, resumenLimpieza, resumenMultiple, situacionDelRecibo } from './borradoRecibos';
 import { cargoVisible, conActivoDelInterruptor, hayOcultos, recibosConInactivos } from './visibilidadRecibos';
 import { FilterMatchMode } from '@primevue/core/api';
@@ -160,11 +161,6 @@ function ayudaFechas(grupo, texto) {
     return !grupo.activo && fechasFaltantesDelGrupo(grupo).length > 0 ? 'Reactívalo para añadir fechas' : texto;
 }
 
-// DC-31: la base guarda los textos identificativos en minúsculas y la pantalla capitaliza la inicial al mostrarlos
-function capitalizar(texto) {
-    return texto ? texto.charAt(0).toUpperCase() + texto.slice(1) : texto;
-}
-
 // DC-18: la vista muestra los cargos del año elegido y, en el año en curso, los pendientes de años anteriores (atrasados)
 async function fetchBills(periodicity) {
     const [delAnio, atrasados] = await Promise.all([BillService.getBillsByPeriodicity(periodicity, selectedYear.value), selectedYear.value === currentYear.value ? BillService.getOverdueBills(periodicity, selectedYear.value) : Promise.resolve([])]);
@@ -235,7 +231,7 @@ onMounted(async () => {
     try {
         const categoriasData = await CatsService.getCategorias();
         categorias.value = categoriasData.map((cat) => ({
-            label: cat.nombre.charAt(0).toUpperCase() + cat.nombre.slice(1),
+            label: capitalizar(cat.nombre),
             value: cat.nombre
         }));
     } catch (error) {
@@ -475,6 +471,11 @@ const submitted = ref(false);
 const importeAnualInputRef = ref(null);
 const importeAgrupadoInputRef = ref(null);
 const importeCargoInputRef = ref(null);
+// Los límites de backend/src/utils/validacionRecibos.mjs; el comentario es TEXT y se mide en bytes
+const COMENTARIO_LARGO = 'El comentario es demasiado largo.';
+const errorConcepto = computed(() => errorIdentificativo('El concepto', bill.value.concepto, 30));
+const errorComentario = computed(() => errorBytes(COMENTARIO_LARGO, bill.value.cargo?.[0]?.comentario));
+const errorComentarioFecha = computed(() => errorBytes(COMENTARIO_LARGO, activeComment.value));
 const importeAnualInvalido = ref(false);
 const importeAgrupadoInvalido = ref(false);
 const importeCargoInvalido = ref(false);
@@ -1755,6 +1756,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                         </div>
                         <InputText id="concepto" v-model.trim="bill.concepto" required="true" autofocus :invalid="submitted && !bill.concepto" fluid :disabled="ejercicioCerrado" />
                         <small v-if="submitted && !bill.concepto" class="text-red-500">El concepto es obligatorio.</small>
+                        <small v-else-if="errorConcepto" class="text-red-500">{{ errorConcepto }}</small>
                     </div>
                     <div class="col-span-5">
                         <div class="flex justify-between items-center mb-3">
@@ -1792,6 +1794,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                 <div v-if="showFields.commentBox">
                     <label for="comentario" class="block font-bold mb-3">Comentario</label>
                     <Textarea id="comentario" v-model="bill.cargo[0].comentario" required="true" rows="3" cols="20" fluid :disabled="cargoProtegido" />
+                    <small v-if="errorComentario" class="text-red-500">{{ errorComentario }}</small>
                 </div>
                 <div class="grid grid-cols-12 gap-4">
                     <div class="col-span-5">
@@ -1970,7 +1973,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
 
             <template #footer>
                 <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeAnualInvalido" />
+                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeAnualInvalido || !!errorConcepto || !!errorComentario" />
             </template>
         </Dialog>
 
@@ -1983,6 +1986,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                         </div>
                         <InputText id="concepto" v-model.trim="bill.concepto" required="true" autofocus :invalid="submitted && !bill.concepto" fluid :disabled="ejercicioCerrado" />
                         <small v-if="submitted && !bill.concepto" class="text-red-500">El concepto es obligatorio.</small>
+                        <small v-else-if="errorConcepto" class="text-red-500">{{ errorConcepto }}</small>
                     </div>
                     <div class="col-span-5">
                         <div class="flex justify-between items-center mb-3">
@@ -2060,7 +2064,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
 
             <template #footer>
                 <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeAgrupadoInvalido" />
+                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeAgrupadoInvalido || !!errorConcepto" />
             </template>
         </Dialog>
 
@@ -2069,6 +2073,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
                 <div>
                     <label for="comentario" class="block font-bold mb-3">Comentario (ID recibos: {{ bill.id }}, ID fechas_cargo: {{ bill.cargo[0].id }})</label>
                     <Textarea id="comentario" v-model="bill.cargo[0].comentario" required="true" autofocus rows="3" cols="20" fluid />
+                    <small v-if="errorComentario" class="text-red-500">{{ errorComentario }}</small>
                 </div>
 
                 <div class="grid grid-cols-12 gap-2">
@@ -2106,7 +2111,7 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
 
             <template #footer>
                 <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeCargoInvalido || faltaImporteCargo" />
+                <Button label="Guardar" icon="pi pi-check" @click="guardarRecibo" :disabled="importeCargoInvalido || faltaImporteCargo || !!errorComentario" />
             </template>
         </Dialog>
 
@@ -2143,9 +2148,10 @@ const sinNadaOculto = computed(() => !hayOcultos([...annualBills.value, ...quart
     <Popover ref="editCommentPopover" id="overlay_panel" style="width: 450px">
         <label for="comentario" class="block font-bold mb-3">Comentario para esta fecha de cargo</label>
         <Textarea id="comentario" v-model="activeComment" required="true" rows="3" cols="20" fluid />
+        <small v-if="errorComentarioFecha" class="text-red-500">{{ errorComentarioFecha }}</small>
         <div class="flex justify-end mt-2">
             <Button icon="pi pi-times" class="p-button-text" text @click="hideComment" />
-            <Button icon="pi pi-check" class="p-button-text" @click="saveComment" />
+            <Button icon="pi pi-check" class="p-button-text" :disabled="!!errorComentarioFecha" @click="saveComment" />
         </div>
     </Popover>
 </template>
