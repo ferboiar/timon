@@ -120,12 +120,7 @@ test.describe('Categorías', () => {
         const dialogo = dialogoCategoria(page);
         await expect(dialogo).toBeVisible();
 
-        // `maxlength` recorta lo que se teclea; se fija el valor para reproducir el caso del
-        // límite (un nombre heredado de 31 caracteres) sin depender del comportamiento del control.
-        await dialogo.getByLabel('Nombre').evaluate((el, valor) => {
-            el.value = valor;
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-        }, nombreLargo);
+        await dialogo.getByLabel('Nombre').fill(nombreLargo);
 
         // `Categories.vue`: contador, aviso y Guardar deshabilitado antes de enviar.
         await expect(dialogo.getByText('31/30')).toBeVisible();

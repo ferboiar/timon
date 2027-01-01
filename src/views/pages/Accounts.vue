@@ -1,8 +1,11 @@
 <script setup>
 import ImporteInput from '@/components/ImporteInput.vue';
+import { useEnvioUnico } from '@/composables/useEnvioUnico';
 import { AccService } from '@/service/AccService';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv, ibanSeguro } from '@/utils/csv';
+import { formatearImporteEditable } from '@/utils/importeFormato';
+import { capitalizar, errorBytes, errorIdentificativo, errorLongitud } from '@/utils/texto';
 import { useToast } from 'primevue/usetoast';
 import { computed, onMounted, ref } from 'vue';
 
@@ -40,7 +43,7 @@ const fetchAccounts = async () => {
         const data = await AccService.getAccounts();
         accounts.value = data.map((acc) => ({
             ...acc,
-            nombre: acc.nombre.charAt(0).toUpperCase() + acc.nombre.slice(1)
+            nombre: capitalizar(acc.nombre)
         }));
     } catch (error) {
         toast.add({ severity: 'error', summary: 'Error', detail: `Error al actualizar las cuentas: ${getApiErrorMessage(error)}`, life: 5000 });
@@ -52,7 +55,7 @@ const fetchTipos = async () => {
     try {
         const data = await AccService.getTipos();
         tipos.value = data.map((tipo) => ({
-            label: capitalizeFirstLetter(tipo),
+            label: capitalizar(tipo),
             value: tipo
         }));
     } catch (error) {
@@ -60,10 +63,6 @@ const fetchTipos = async () => {
         console.error('Error al obtener los tipos:', error);
     }
 };
-
-function capitalizeFirstLetter(string) {
-    return string.charAt(0).toUpperCase() + string.slice(1);
-}
 
 function updateAccounts() {
     fetchAccounts();
@@ -128,6 +127,9 @@ async function saveAccount() {
     }
 }
 
+// U-49: un segundo clic mientras guarda crearía otro registro
+const [guardandoCuenta, guardarCuenta] = useEnvioUnico(saveAccount);
+
 function editAccount(acc) {
     console.log('editAccount(). Tipo de cuenta inicial:', acc.tipo);
     account.value = {
@@ -162,8 +164,13 @@ async function deleteAccount() {
     }
 }
 
+// Los límites de backend/src/utils/validacionCuentas.mjs; la descripción es TEXT y se mide en bytes
+const errorNombre = computed(() => errorIdentificativo('El nombre', account.value.nombre, 50));
+const errorIban = computed(() => errorLongitud('El IBAN', account.value.iban?.trim(), 34));
+const errorDescripcion = computed(() => errorBytes('La descripción es demasiado larga.', account.value.descripcion));
+
 const isFormValid = computed(() => {
-    return account.value.nombre.trim() !== '' && account.value.tipo !== '' && !saldoInvalido.value;
+    return account.value.nombre.trim() !== '' && account.value.tipo !== '' && !saldoInvalido.value && !errorNombre.value && !errorIban.value && !errorDescripcion.value;
 });
 
 // F-19: exportación con escape CSV y neutralización de fórmulas (src/utils/csv.js)
@@ -174,10 +181,10 @@ const exportCSV = () => {
         // Formateo para CSV:
         // - IBAN: ibanSeguro lo mantiene como fórmula de texto (`="<valor>"`) para forzar a Excel
         //   a tratarlo como texto y evitar la notación científica en números largos.
-        // - Saldo Actual: Se formatea a 2 decimales y se reemplaza el punto por una coma para compatibilidad con formatos regionales.
+        // - Saldo Actual: dos decimales con coma, o vacío si no tiene valor (U-47).
         const csvContent = construirCsv(
             COLUMNAS_CSV,
-            data.map((item) => [item.nombre, item.tipo, ibanSeguro(item.iban), parseFloat(item.saldo_actual).toFixed(2).replace('.', ','), item.descripcion])
+            data.map((item) => [item.nombre, item.tipo, ibanSeguro(item.iban), formatearImporteEditable(item.saldo_actual), item.descripcion])
         );
 
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -225,7 +232,7 @@ onMounted(() => {
                 <Column field="nombre" header="Nombre" sortable style="min-width: 4rem"></Column>
                 <Column field="tipo" header="Tipo" sortable style="min-width: 4rem">
                     <template #body="slotProps">
-                        {{ capitalizeFirstLetter(slotProps.data.tipo) }}
+                        {{ capitalizar(slotProps.data.tipo) }}
                     </template>
                 </Column>
                 <Column field="iban" header="IBAN" sortable style="min-width: 12rem"></Column>
@@ -251,11 +258,13 @@ onMounted(() => {
                 <label for="nombre" class="block font-bold mb-3">Nombre</label>
                 <InputText id="nombre" v-model.trim="account.nombre" required="true" autofocus fluid />
                 <small v-if="account.nombre.trim() === ''" class="text-red-500">El nombre es obligatorio</small>
+                <small v-else-if="errorNombre" class="text-red-500">{{ errorNombre }}</small>
             </div>
             <div>
                 <label for="iban" class="block font-bold mb-3">IBAN</label>
                 <InputText id="iban" v-model.trim="account.iban" fluid />
-                <small class="text-gray-500">Opcional. Si se deja vacío, la cuenta se guarda sin IBAN.</small>
+                <small v-if="errorIban" class="text-red-500">{{ errorIban }}</small>
+                <small v-else class="text-gray-500">Opcional. Si se deja vacío, la cuenta se guarda sin IBAN.</small>
             </div>
             <div class="flex gap-6">
                 <div class="flex-1">
@@ -278,15 +287,14 @@ onMounted(() => {
             </div>
             <div>
                 <label for="descripcion" class="block font-bold mb-3">Descripción</label>
-                <Textarea id="descripcion" v-model="account.descripcion" rows="3" cols="20" :maxlength="255" fluid />
-                <small v-if="account.descripcion.length > 255" class="text-red-500">La descripción no puede tener más de 255 caracteres.</small>
-                <small v-else-if="account.descripcion.length >= 254" class="text-red-500">La descripción no puede tener más de 255 caracteres</small>
+                <Textarea id="descripcion" v-model="account.descripcion" rows="3" cols="20" fluid />
+                <small v-if="errorDescripcion" class="text-red-500">{{ errorDescripcion }}</small>
             </div>
         </div>
 
         <template #footer>
             <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-            <Button label="Guardar" icon="pi pi-check" @click="saveAccount" :disabled="!isFormValid" />
+            <Button label="Guardar" icon="pi pi-check" @click="guardarCuenta" :disabled="!isFormValid || guardandoCuenta" :loading="guardandoCuenta" />
         </template>
     </Dialog>
 

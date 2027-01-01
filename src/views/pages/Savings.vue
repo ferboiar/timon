@@ -1,10 +1,13 @@
 <script setup>
 import ImporteInput from '@/components/ImporteInput.vue';
 import { SavService } from '@/service/SavService';
+import { useEnvioUnico } from '@/composables/useEnvioUnico';
 import { usePrivacidad } from '@/composables/usePrivacidad';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
 import { fechaIsoDeCalendario } from '@/utils/fechasFormulario';
+import { formatearImporteEditable } from '@/utils/importeFormato';
+import { capitalizar, errorIdentificativo, errorLongitud } from '@/utils/texto';
 import { useToast } from 'primevue/usetoast';
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue';
 
@@ -65,7 +68,7 @@ const fetchSavings = async () => {
         const data = await SavService.getSavings();
         savings.value = data.map((sav) => ({
             ...sav,
-            concepto: sav.concepto.charAt(0).toUpperCase() + sav.concepto.slice(1),
+            concepto: capitalizar(sav.concepto),
             fecha_objetivo: sav.fecha_objetivo ? new Date(sav.fecha_objetivo) : null // Convertir fecha_objetivo a objeto Date
         }));
     } catch (error) {
@@ -80,7 +83,7 @@ const fetchPeriodicidades = async () => {
         periodicidades.value = [
             { label: '', value: '' },
             ...data.map((periodicidad) => ({
-                label: capitalizeFirstLetter(periodicidad),
+                label: capitalizar(periodicidad),
                 value: periodicidad
             }))
         ];
@@ -89,10 +92,6 @@ const fetchPeriodicidades = async () => {
         console.error('Error al obtener las periodicidades:', error);
     }
 };
-
-function capitalizeFirstLetter(string) {
-    return string.charAt(0).toUpperCase() + string.slice(1);
-}
 
 function updateSavings() {
     fetchSavings();
@@ -173,6 +172,9 @@ async function saveSaving() {
     }
 }
 
+// U-49: un segundo clic mientras guarda crearía otro registro
+const [guardandoAhorro, guardarAhorro] = useEnvioUnico(saveSaving);
+
 function editSaving(sav) {
     saving.value = {
         id: sav.id,
@@ -209,8 +211,12 @@ async function deleteSaving() {
     }
 }
 
+// Los límites de backend/src/utils/validacionAhorros.mjs
+const errorConcepto = computed(() => errorIdentificativo('El concepto', saving.value.concepto, 30));
+const errorDescripcion = computed(() => errorLongitud('La descripción', saving.value.descripcion, 255));
+
 const isFormValid = computed(() => {
-    return saving.value.concepto.trim() !== '' && !ahorradoInvalido.value && !importePeriodicoInvalido.value;
+    return saving.value.concepto.trim() !== '' && !ahorradoInvalido.value && !importePeriodicoInvalido.value && !errorConcepto.value && !errorDescripcion.value;
 });
 
 const expandedRows = ref({});
@@ -376,8 +382,10 @@ const hasInactiveSavings = computed(() => {
 // El ahorrado solo se edita a mano mientras el ahorro no tiene movimientos (DC-10)
 const savingHasMovimientos = computed(() => !!saving.value.id && (movimientos.value[saving.value.id]?.length ?? 0) > 0);
 
+const errorDescripcionMovimiento = computed(() => errorLongitud('La descripción', movimiento.value.descripcion, 255));
+
 const isMovimientoFormValid = computed(() => {
-    return movimiento.value.fecha && movimiento.value.tipo && !movimientoImporteInvalido.value;
+    return movimiento.value.fecha && movimiento.value.tipo && !movimientoImporteInvalido.value && !errorDescripcionMovimiento.value;
 });
 
 // F-19: exportación con escape CSV y neutralización de fórmulas (src/utils/csv.js)
@@ -390,13 +398,13 @@ const exportCSV = () => {
             const savingData = [
                 saving.concepto,
                 saving.descripcion,
-                parseFloat(saving.ahorrado).toFixed(2).replace('.', ','), // Convertir a número con 2 decimales y reemplazar el punto por una coma
+                formatearImporteEditable(saving.ahorrado), // Dos decimales con coma, o vacío si no tiene valor (U-47)
                 saving.fecha_objetivo ? formatDate(saving.fecha_objetivo) : '',
                 saving.periodicidad,
-                parseFloat(saving.importe_periodico).toFixed(2).replace('.', ',')
+                formatearImporteEditable(saving.importe_periodico)
             ];
             if (movimientos[saving.id] && movimientos[saving.id].length > 0) {
-                return movimientos[saving.id].map((mov) => [...savingData, formatDate(mov.fecha), mov.tipo, parseFloat(mov.importe).toFixed(2).replace('.', ','), mov.descripcion]);
+                return movimientos[saving.id].map((mov) => [...savingData, formatDate(mov.fecha), mov.tipo, formatearImporteEditable(mov.importe), mov.descripcion]);
             } else {
                 return [savingData];
             }
@@ -483,7 +491,7 @@ onMounted(async () => {
                 </Column>
                 <Column field="periodicidad" header="Periodicidad" sortable style="min-width: 4rem">
                     <template #body="savingsSlotProps">
-                        {{ savingsSlotProps.data.periodicidad ? capitalizeFirstLetter(savingsSlotProps.data.periodicidad) : '' }}
+                        {{ capitalizar(savingsSlotProps.data.periodicidad) }}
                     </template>
                 </Column>
                 <Column field="importe_periodico" header="Ahorro sugerido" sortable style="min-width: 4rem">
@@ -557,7 +565,8 @@ onMounted(async () => {
             </div>
             <div>
                 <label for="descripcion" class="block font-bold mb-3">Descripción</label>
-                <Textarea id="descripcion" v-model="movimiento.descripcion" rows="3" cols="20" :maxlength="255" fluid />
+                <Textarea id="descripcion" v-model="movimiento.descripcion" rows="3" cols="20" fluid />
+                <small v-if="errorDescripcionMovimiento" class="text-red-500">{{ errorDescripcionMovimiento }}</small>
             </div>
         </div>
 
@@ -571,13 +580,14 @@ onMounted(async () => {
         <div class="flex flex-col gap-6">
             <div>
                 <label for="concepto" class="block font-bold mb-3">Concepto</label>
-                <InputText id="concepto" v-model.trim="saving.concepto" :maxlength="30" required="true" autofocus fluid />
+                <InputText id="concepto" v-model.trim="saving.concepto" required="true" autofocus fluid />
                 <small v-if="saving.concepto.trim() === ''" class="text-red-500">El concepto es obligatorio</small>
+                <small v-else-if="errorConcepto" class="text-red-500">{{ errorConcepto }}</small>
             </div>
             <div>
                 <label for="descripcion" class="block font-bold mb-3">Descripción</label>
-                <Textarea id="descripcion" v-model="saving.descripcion" rows="3" cols="20" :maxlength="255" fluid />
-                <small v-if="saving.descripcion?.length > 255" class="text-red-500">La descripción no puede tener más de 255 caracteres.</small>
+                <Textarea id="descripcion" v-model="saving.descripcion" rows="3" cols="20" fluid />
+                <small v-if="errorDescripcion" class="text-red-500">{{ errorDescripcion }}</small>
             </div>
             <div class="flex gap-6">
                 <div class="flex-1">
@@ -617,7 +627,7 @@ onMounted(async () => {
 
         <template #footer>
             <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-            <Button label="Guardar" icon="pi pi-check" @click="saveSaving" :disabled="!isFormValid" />
+            <Button label="Guardar" icon="pi pi-check" @click="guardarAhorro" :disabled="!isFormValid || guardandoAhorro" :loading="guardandoAhorro" />
         </template>
     </Dialog>
 

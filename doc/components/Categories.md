@@ -95,11 +95,11 @@ El template está estructurado en varias secciones:
 - El nombre de la categoría es obligatorio
 - El nombre admite como máximo 30 caracteres, el límite de la columna `categorias.nombre` (VARCHAR(30)): el control lo recorta, el contador lo muestra y el servidor responde 400 de negocio si se supera (F-55)
 - El servidor rechaza (400) un nombre que ya tiene otra categoría y la pantalla muestra su mensaje (F-22)
-- La descripción admite como máximo 255 caracteres en el control, en la validación del servidor y en la columna (F-41)
+- La descripción admite como máximo 255 caracteres en la pantalla, en la validación del servidor y en la columna (F-41)
 
 ## Límites y unicidad (F-41, F-55, F-22)
 
-El nombre usa maxlength 30 y su contador; la descripción, maxlength 255 y el suyo. El servidor valida las dos longitudes antes de escribir y responde 400 de negocio (antes, un nombre de 31 caracteres acababa en un 500 técnico). El índice único uq_categorias_nombre de la migración 0006 garantiza la unicidad del nombre.
+El nombre admite 30 caracteres y la descripción, 255, cada uno con su contador. Se miden como en el servidor, así que un emoji cuenta como uno. Los campos no llevan `maxlength`: si el texto se pasa, se avisa y no se puede guardar (`src/utils/texto.js`, U-31). Mientras guarda, el botón queda desactivado: un doble clic no lo duplica (`useEnvioUnico`, U-49). El servidor valida las dos longitudes antes de escribir y responde 400 de negocio (antes, un nombre de 31 caracteres acababa en un 500 técnico). El índice único uq_categorias_nombre de la migración 0006 garantiza la unicidad del nombre.
 
 ## Dependencias
 

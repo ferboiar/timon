@@ -59,7 +59,15 @@ apiClient.interceptors.response.use(
     (response) => {
         return response;
     },
-    (error) => {
+    async (error) => {
+        // Al pedir un fichero, el cuerpo del error también llega como Blob: hay que leerlo para saber el motivo (S-36, U-46)
+        if (error.response?.data instanceof Blob) {
+            error.response.data = await error.response.data
+                .text()
+                .then(JSON.parse)
+                .catch(() => null);
+        }
+
         // S-16: el token inválido o ausente responde 401. El 403 es autorización y no cierra la sesión.
         const mensaje = error.response?.data?.message;
 

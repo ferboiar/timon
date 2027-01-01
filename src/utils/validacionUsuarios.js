@@ -6,6 +6,8 @@
  * La prueba de paridad `backend/test/paridadValidacionUsuarios.test.mjs` compara ambas.
  */
 
+import { longitudCaracteres } from './texto.js';
+
 export const ROLES_USUARIO = ['admin', 'user', 'limited_user', 'reader'];
 export const PERMISOS_USUARIO = ['no', 'lectura', 'escritura'];
 export const MODULOS_PERMISO = ['recibos', 'presupuestos', 'ahorros', 'anticipos', 'transacciones', 'categorias', 'cuentas'];
@@ -20,11 +22,6 @@ export const PATRON_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Sin medio emoji suelto. Equivale a `isWellFormed()`, que no tienen los navegadores anteriores a 2023 (F-70). */
 function esTextoBienFormado(texto) {
     return !/\p{Surrogate}/u.test(texto);
-}
-
-/** Longitud en puntos de código Unicode, como la mide la base (F-70, DC-91). */
-function longitudCaracteres(texto) {
-    return Array.from(texto).length;
 }
 
 function tieneCaracteresDeControl(texto) {

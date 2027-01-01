@@ -185,6 +185,17 @@ export const MAPA_FUENTES = {
         'backend/src/utils/validacionAnticipos.mjs',
         'backend/src/utils/validacionFechaDecimal.mjs'
     ],
+    'tests/formularios.spec.mjs': [
+        'src/views/pages/Accounts.vue',
+        'src/views/pages/Categories.vue',
+        'src/views/pages/Savings.vue',
+        'src/views/pages/Advances.vue',
+        'src/views/pages/ListBills.vue',
+        'src/views/pages/ProfileSettings.vue',
+        'src/composables/useEnvioUnico.js',
+        'src/utils/texto.js',
+        'src/utils/csv.js'
+    ],
     'tests/recibosCargaYCapitalizacion.spec.mjs': [
         'src/views/pages/ListBills.vue',
         'src/components/ImporteInput.vue',
@@ -278,6 +289,7 @@ export const MAPA_FUENTES = {
         'backend/src/utils/validacionAnticipos.mjs'
     ],
     'tests/sesionCaducada.spec.mjs': [
+        'src/service/MaintenanceDBService.js',
         'src/router/index.js',
         'src/config/api.js',
         'src/composables/useAuth.js',

@@ -11,7 +11,7 @@ Fuentes: useAuth.js, AppLayout.vue, router/index.js, config/api.js y Login.vue. 
 
 ## Interceptor activo en los nueve servicios
 
-apiClient tiene un interceptor para 401 con los mensajes Token inválido o expirado o Se requiere token de autenticación; desde S-16 el token inválido responde 401 y el 403 queda para la autorización (sin rol suficiente). Los 5xx no cierran la sesión. Desde el 2026-11-10 los nueve servicios usan esa instancia y el interceptor se ejecuta de verdad (S-07); lo cubre la prueba E2E de sesión caducada.
+apiClient tiene un interceptor para 401 con los mensajes Token inválido o expirado o Se requiere token de autenticación; desde S-16 el token inválido responde 401 y el 403 queda para la autorización (sin rol suficiente). Los 5xx no cierran la sesión. Desde el 2026-11-10 los nueve servicios usan esa instancia y el interceptor se ejecuta de verdad (S-07); lo cubre la prueba E2E de sesión caducada. Si la petición esperaba un fichero, el interceptor lee antes el motivo dentro del `Blob` (U-46).
 
 ## Limpieza y límites
 

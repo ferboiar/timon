@@ -149,7 +149,9 @@ Antes de U-14 (corregido el 2026-11-09) esas llamadas pasaban `{ message: '<text
 
 La pestaña **Base de Datos** muestra además `invalidFileTypeMessage` en español al elegir un archivo que no es `.sql`: «El archivo «{0}» no es una copia de seguridad. Selecciona un archivo con extensión .sql.». Es un aviso en línea del `FileUpload` (modo `basic`), no un *toast*.
 
-Si falla «Respaldar», `backupDatabase()` lee el cuerpo del error antes de mostrarlo: la copia se pide como `blob` y el JSON del error llega también como `Blob`. Sin leerlo, la pantalla mostraba «Request failed with status code NNN» (S-36).
+Si falla «Respaldar», la pantalla dice el motivo, y con la sesión caducada lleva al inicio de sesión. La copia se pide como `blob`, así que el JSON del error llega también como `Blob`: lo lee el interceptor de `src/config/api.js` (S-36, U-46).
+
+Mientras guarda, el botón queda desactivado: un doble clic no lo duplica (`useEnvioUnico`, U-49), en usuarios y en contraseñas. «Guardar» de la zona horaria tampoco admite otro clic (U-48).
 
 ## Pestaña Base de Datos (S-02, S-03, DC-06)
 
@@ -164,7 +166,7 @@ Si falla «Respaldar», `backupDatabase()` lee el cuerpo del error antes de most
 
 Los mensajes por campo se calculan con src/utils/validacionUsuarios.js, espejo de la validación del servidor. En la edición la contraseña es opcional; si se escribe, se valida. El botón Guardar se deshabilita con datos inválidos y saveUser/changePassword vuelven a comprobarlo antes de llamar a la API.
 
-Los campos de contraseña no llevan maxlength (F-70): recortaría sin avisar un texto que no se ve, y cuenta unidades UTF-16, no los 72 bytes de DC-51. Una contraseña demasiado larga se conserva, muestra el error y bloquea Guardar.
+Ningún campo lleva maxlength (F-70, U-31); en los de contraseña, además, recortaría sin avisar un texto que no se ve, y cuenta unidades UTF-16, no los 72 bytes de DC-51. Una contraseña demasiado larga se conserva, muestra el error y bloquea Guardar.
 
 ## Referencias
 

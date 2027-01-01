@@ -23,7 +23,7 @@
 import { test, expect, estadoDePerfil } from './fixtures.mjs';
 import { adjuntarDiagnostico, observarPagina } from './helpers/diagnostico.mjs';
 import { baseUrl } from '../scripts/entorno.mjs';
-import { tokenDePagina, urlDe } from './helpers/timon.mjs';
+import { abrirAjustes, tokenDePagina, urlDe } from './helpers/timon.mjs';
 
 const RUTA_PROTEGIDA = '/pages/bills';
 
@@ -177,6 +177,22 @@ test.describe('Autenticación: sesión caducada (S-17)', () => {
             await expect(page).toHaveURL(/\/auth\/login(\?|$)/);
             await expect(page.getByText('Tu sesión ha caducado. Vuelve a iniciar sesión.')).toBeVisible();
             await expect.poll(() => respuestas401.length).toBeGreaterThan(0);
+        });
+    });
+
+    test('«Respaldar» con el token caducado también lleva al login (U-46)', async ({ conexion }, testInfo) => {
+        await conAdminAislado(conexion, testInfo, async (page) => {
+            await abrirAjustes(page, 'Base de Datos');
+            await page.evaluate((token) => {
+                for (const almacen of [localStorage, sessionStorage]) if (almacen.getItem('token')) almacen.setItem('token', token);
+            }, tokenCaducado());
+
+            // La copia se pide como fichero: el 401 real del servidor llega dentro de un Blob
+            const respuesta = page.waitForResponse((r) => r.url().endsWith('/api/db/backup'));
+            await page.getByRole('button', { name: 'Respaldar' }).click();
+            expect((await respuesta).status()).toBe(401);
+            await expect(page).toHaveURL(/\/auth\/login(\?|$)/);
+            await expect(page.getByText('Tu sesión ha caducado. Vuelve a iniciar sesión.')).toBeVisible();
         });
     });
 

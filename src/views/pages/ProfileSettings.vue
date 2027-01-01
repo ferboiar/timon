@@ -1,5 +1,6 @@
 <script setup>
 import { useAuth } from '@/composables/useAuth';
+import { useEnvioUnico } from '@/composables/useEnvioUnico';
 import { useTheme } from '@/composables/useTheme';
 import { useLayout } from '@/layout/composables/layout';
 import { DbConfigService } from '@/service/DbConfigService';
@@ -296,13 +297,6 @@ const backupDatabase = async () => {
         a.remove();
         toast.add({ severity: 'success', summary: 'Éxito', detail: 'Copia de seguridad de la base de datos descargada.', life: 3000 });
     } catch (error) {
-        // Al pedir un fichero, el cuerpo del error también llega como Blob: hay que leerlo para mostrar el motivo (S-36)
-        const cuerpo = error?.response?.data;
-        if (cuerpo instanceof Blob)
-            error.response.data = await cuerpo
-                .text()
-                .then(JSON.parse)
-                .catch(() => null);
         toast.add({ severity: 'error', summary: 'Error', detail: mensajeDeErrorApi(error, 'No se pudo descargar la copia de seguridad.'), life: 5000 });
         console.error('Error al descargar la copia de seguridad:', error);
     }
@@ -443,6 +437,10 @@ async function changePassword() {
         console.error('Error al cambiar la contraseña:', error);
     }
 }
+
+// U-49: un segundo clic mientras guarda enviaría otra petición
+const [guardandoUsuario, guardarUsuario] = useEnvioUnico(saveUser);
+const [cambiandoPassword, cambiarPassword] = useEnvioUnico(changePassword);
 
 async function deleteUser() {
     try {
@@ -808,7 +806,7 @@ onMounted(() => {
                             <small class="text-muted-color">Ahora mismo en esa zona: {{ horaEnZonaSeleccionada }}</small>
                         </div>
                         <div class="flex flex-wrap gap-2 mt-4">
-                            <Button label="Guardar" icon="pi pi-save" :disabled="!zonaCambiada" :loading="guardandoZona" @click="guardarZona" />
+                            <Button label="Guardar" icon="pi pi-save" :disabled="!zonaCambiada || guardandoZona" :loading="guardandoZona" @click="guardarZona" />
                             <Button label="Descartar" icon="pi pi-times" severity="secondary" :disabled="!zonaCambiada" @click="zonaSeleccionada = zonaGuardada" />
                         </div>
                     </div>
@@ -950,12 +948,12 @@ onMounted(() => {
             <div class="grid" :class="{ 'grid-cols-1': user.id, 'grid-cols-2': !user.id, 'gap-4': !user.id }">
                 <div :class="{ 'col-span-2': user.id }">
                     <label for="username" class="block font-bold mb-3">Usuario</label>
-                    <InputText id="username" v-model.trim="user.username" :required="true" autofocus class="w-full" :maxlength="50" />
+                    <InputText id="username" v-model.trim="user.username" :required="true" autofocus class="w-full" />
                     <small v-if="errorUsuarioNombre" class="text-red-500">{{ errorUsuarioNombre }}</small>
                 </div>
                 <div v-if="!user.id">
                     <label for="password" class="block font-bold mb-3">Contraseña</label>
-                    <!-- Sin maxlength: recortaría sin avisar un texto que no se ve, y no mide los 72 bytes (F-70) -->
+                    <!-- Sin maxlength, como el resto de campos (U-31): recortaría sin avisar un texto que no se ve, y no mide los 72 bytes (F-70) -->
                     <Password id="password" v-model="user.password" :required="true" :feedback="true" class="w-full" toggle-mask promptLabel="Elige contraseña" weakLabel="Débil" mediumLabel="Media" strongLabel="Fuerte" />
                     <small v-if="errorUsuarioPassword" class="text-red-500">{{ errorUsuarioPassword }}</small>
                 </div>
@@ -964,7 +962,7 @@ onMounted(() => {
             <div class="grid grid-cols-12 gap-4">
                 <div class="col-span-8">
                     <label for="email" class="block font-bold mb-3">Email</label>
-                    <InputText id="email" v-model.trim="user.email" :required="true" type="email" class="w-full" :maxlength="100" :class="{ 'p-invalid': errorUsuarioEmail }" />
+                    <InputText id="email" v-model.trim="user.email" :required="true" type="email" class="w-full" :class="{ 'p-invalid': errorUsuarioEmail }" />
                     <small v-if="errorUsuarioEmail" class="text-red-500">{{ errorUsuarioEmail }}</small>
                 </div>
                 <div class="col-span-4">
@@ -977,7 +975,7 @@ onMounted(() => {
 
         <template #footer>
             <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-            <Button label="Guardar" icon="pi pi-check" @click="saveUser" :disabled="isSaveDisabled" />
+            <Button label="Guardar" icon="pi pi-check" @click="guardarUsuario" :disabled="isSaveDisabled || guardandoUsuario" :loading="guardandoUsuario" />
         </template>
     </Dialog>
 
@@ -1000,7 +998,7 @@ onMounted(() => {
 
         <template #footer>
             <Button label="Cancelar" icon="pi pi-times" text @click="hideDialog" />
-            <Button label="Guardar" icon="pi pi-check" @click="changePassword" :disabled="isPasswordChangeDisabled" />
+            <Button label="Guardar" icon="pi pi-check" @click="cambiarPassword" :disabled="isPasswordChangeDisabled || cambiandoPassword" :loading="cambiandoPassword" />
         </template>
     </Dialog>
 

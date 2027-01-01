@@ -2,12 +2,15 @@
 import ImporteInput from '@/components/ImporteInput.vue';
 import { AccService } from '@/service/AccService'; // Importar AccService
 import { AdvService } from '@/service/AdvService';
+import { useEnvioUnico } from '@/composables/useEnvioUnico';
 import { usePrivacidad } from '@/composables/usePrivacidad';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { construirCsv } from '@/utils/csv';
 import { fechaIsoDeCalendario } from '@/utils/fechasFormulario';
 import { cargarZonaHoraria, fechaDeCalendario, hoyEnZona } from '@/composables/useZonaHoraria';
 import { mesesDePeriodicidad, sumarMesAnclado } from '@/utils/fechasAnticipos';
+import { formatearImporteEditable } from '@/utils/importeFormato';
+import { capitalizar, errorIdentificativo, errorLongitud } from '@/utils/texto';
 import { resumirPlanPago } from './resumenPlanPago';
 import { useToast } from 'primevue/usetoast';
 import { computed, getCurrentInstance, onMounted, ref, watch } from 'vue';
@@ -79,7 +82,7 @@ const fetchAdvances = async () => {
         const data = await AdvService.getAdvances();
         advances.value = data.map((adv) => ({
             ...adv,
-            concepto: adv.concepto.charAt(0).toUpperCase() + adv.concepto.slice(1),
+            concepto: capitalizar(adv.concepto),
             fecha_inicio: adv.fecha_inicio ? fechaDeCalendario(adv.fecha_inicio) : null,
             fecha_fin_prevista: adv.fecha_fin_prevista ? fechaDeCalendario(adv.fecha_fin_prevista) : null
         }));
@@ -95,7 +98,7 @@ const fetchPeriodicidades = async () => {
         periodicidades.value = [
             { label: '', value: '' },
             ...data.map((p) => ({
-                label: p.charAt(0).toUpperCase() + p.slice(1),
+                label: capitalizar(p),
                 value: p
             }))
         ];
@@ -385,6 +388,10 @@ function editPago(p) {
     advancePagoDialog.value = true;
 }
 
+// U-49: un segundo clic mientras guarda crearía otro registro
+const [guardandoAnticipo, guardarAnticipo] = useEnvioUnico(saveAdvance);
+const [guardandoPago, guardarPago] = useEnvioUnico(savePago);
+
 const isReplacingPayment = ref(false); // Bandera para indicar si se está reemplazando un pago
 
 async function savePago() {
@@ -631,8 +638,13 @@ const checkGlobalExpandState = () => {
     isExpanded.value = expandedCount.value >= advancesWithPayments.value;
 };
 
+// Los límites de backend/src/utils/validacionAnticipos.mjs
+const errorConcepto = computed(() => errorIdentificativo('El concepto', advance.value.concepto, 30));
+const errorDescripcion = computed(() => errorLongitud('La descripción', advance.value.descripcion, 255));
+const errorDescripcionPago = computed(() => errorLongitud('La descripción', pago.value.descripcion, 255));
+
 const isPagoFormValid = computed(() => {
-    return pago.value.fecha && pago.value.tipo && !pagoImporteInvalido.value && !faltaImportePago.value;
+    return pago.value.fecha && pago.value.tipo && !pagoImporteInvalido.value && !faltaImportePago.value && !errorDescripcionPago.value;
 });
 
 onMounted(async () => {
@@ -650,14 +662,14 @@ const exportCSV = () => {
     const filas = advances.value.map((adv) => [
         adv.concepto,
         adv.descripcion || '',
-        parseFloat(adv.importe_original).toFixed(2).replace('.', ','),
-        parseFloat(adv.pendiente).toFixed(2).replace('.', ','), // Convertir a número con 2 decimales y reemplazar el punto por una coma
+        formatearImporteEditable(adv.importe_original),
+        formatearImporteEditable(adv.pendiente),
         formatDate(adv.fecha_inicio),
         formatDate(adv.fecha_fin_prevista),
         adv.estado,
         cuentas.value.find((cuenta) => cuenta.value === adv.cuenta_origen_id)?.label || '',
         adv.periodicidad || '',
-        parseFloat(adv.pago_sugerido).toFixed(2).replace('.', ',') // Convertir a número con 2 decimales y reemplazar el punto por una coma
+        formatearImporteEditable(adv.pago_sugerido) // Dos decimales con coma, o vacío si no tiene valor (U-47)
     ]);
 
     const csvContent = construirCsv(COLUMNAS_CSV, filas);
@@ -775,7 +787,7 @@ async function handleCreatePaymentPlan() {
                     <template #body="slotProps">
                         <i
                             v-tooltip="{
-                                value: slotProps.data.estado.charAt(0).toUpperCase() + slotProps.data.estado.slice(1),
+                                value: capitalizar(slotProps.data.estado),
                                 class: 'tooltip-class'
                             }"
                             :class="{
@@ -823,7 +835,7 @@ async function handleCreatePaymentPlan() {
                                 <template #body="pagoProps">
                                     <i
                                         v-tooltip="{
-                                            value: pagoProps.data.estado.charAt(0).toUpperCase() + pagoProps.data.estado.slice(1),
+                                            value: capitalizar(pagoProps.data.estado),
                                             class: 'tooltip-class'
                                         }"
                                         :class="{
@@ -853,11 +865,12 @@ async function handleCreatePaymentPlan() {
                     <label for="concepto" class="block font-bold mb-3">Concepto</label>
                     <InputText id="concepto" v-model.trim="advance.concepto" required autofocus fluid />
                     <small v-if="advance.concepto.trim() === ''" class="text-red-500">El concepto es obligatorio</small>
+                    <small v-else-if="errorConcepto" class="text-red-500">{{ errorConcepto }}</small>
                 </div>
                 <div>
                     <label for="descripcion" class="block font-bold mb-3">Descripción</label>
-                    <Textarea id="descripcion" v-model="advance.descripcion" rows="3" cols="20" maxlength="255" fluid />
-                    <small v-if="advance.descripcion?.length > 255" class="text-red-500">La descripción no puede tener más de 255 caracteres.</small>
+                    <Textarea id="descripcion" v-model="advance.descripcion" rows="3" cols="20" fluid />
+                    <small v-if="errorDescripcion" class="text-red-500">{{ errorDescripcion }}</small>
                 </div>
                 <div class="flex gap-6">
                     <div class="flex-1">
@@ -916,9 +929,13 @@ async function handleCreatePaymentPlan() {
                 <Button
                     label="Guardar"
                     icon="pi pi-check"
-                    @click="saveAdvance"
+                    @click="guardarAnticipo"
+                    :loading="guardandoAnticipo"
                     :disabled="
+                        guardandoAnticipo ||
                         advance.concepto.trim() === '' ||
+                        !!errorConcepto ||
+                        !!errorDescripcion ||
                         !advance.cuenta_origen_id ||
                         !advance.fecha_inicio ||
                         importeOriginalInvalido ||
@@ -983,7 +1000,8 @@ async function handleCreatePaymentPlan() {
                 </div>
                 <div>
                     <label for="pago_descripcion" class="block font-bold mb-3">Descripción</label>
-                    <Textarea id="pago_descripcion" v-model="pago.descripcion" rows="3" cols="20" maxlength="255" fluid />
+                    <Textarea id="pago_descripcion" v-model="pago.descripcion" rows="3" cols="20" fluid />
+                    <small v-if="errorDescripcionPago" class="text-red-500">{{ errorDescripcionPago }}</small>
                 </div>
             </div>
             <template #footer>
@@ -991,7 +1009,7 @@ async function handleCreatePaymentPlan() {
                     <p v-if="avisoPrevioPago" class="text-red-500 mb-2 font-bold text-sm">{{ avisoPrevioPago }}</p>
                     <div class="flex justify-end">
                         <Button label="Cancelar" icon="pi pi-times" text @click="advancePagoDialog = false" />
-                        <Button label="Guardar" icon="pi pi-check" @click="savePago" :disabled="!isPagoFormValid || !pago.cuenta_destino_id" />
+                        <Button label="Guardar" icon="pi pi-check" @click="guardarPago" :disabled="!isPagoFormValid || !pago.cuenta_destino_id || guardandoPago" :loading="guardandoPago" />
                     </div>
                 </div>
             </template>
