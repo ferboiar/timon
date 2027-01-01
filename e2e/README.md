@@ -45,21 +45,21 @@ Para ejecutar la **suite completa**, la forma recomendada es usar la **réplica 
 
 ```bash
 cd e2e
-E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia (recomendado)
-E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --grep categorias   # argumentos para Playwright
+npm run e2e                        # lanzador: prepara el runtime, ejecuta y limpia
+npm run e2e -- --grep categorias   # argumentos para Playwright
 npx playwright test --list         # los 150 tests declarados en 25 ficheros, sin ejecutarlos
 ```
 
 Mientras `O-55` esté abierto, la **suite completa** se ejecuta en tres tandas, una detrás de otra y sobre el mismo commit (`DC-108`). En una sola pasada, las pruebas del final tardan alrededor del doble:
 
 ```bash
-for k in 1 2 3; do E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e -- --shard=$k/3; done
+for k in 1 2 3; do npm run e2e -- --shard=$k/3; done
 ```
 
 Las tres deben terminar con código 0. No escriben `.last-green.json`, porque son ejecuciones filtradas.
 
-> [!WARNING]
-> Sin variables de entorno, `cd e2e && npm run e2e` apunta a **`conta_hogar`** (porque `basesPermitidas()` en `scripts/entorno.mjs` usa por defecto `E2E_BASES_PERMITIDAS || 'conta_hogar'` y `comprobarBasePermitida()` en `scripts/servidores.mjs` solo compara contra esa lista). Ese modo solo es válido bajo **DC-59**, exige tener sembrado el plantel fijo de usuarios y **excluye** la pestaña Base de Datos.
+> [!NOTE]
+> Si no se indica la base, `npm run e2e` y las órdenes `npm run e2e:*` usan la réplica `conta_hogar_e2e_test` y su fichero `/tmp/timon-e2e-db-connection` (`O-54`); si no existe, se detienen antes de arrancar nada. También se detienen si Timón ya está en marcha con otra base. Para usar otra, indica `E2E_BASES_PERMITIDAS` y `DB_CONFIG_PATH` en el entorno, no en `e2e/.env`, y `E2E_DB_CONFIG` si se necesitan los recibos de un año anterior. `conta_hogar` solo se admite pidiéndola con `E2E_BASES_PERMITIDAS=conta_hogar` (**DC-59**): exige el plantel sembrado y **excluye** la pestaña Base de Datos.
 
 Comprobación previa (obligatoria si el Edge es remoto):
 
@@ -87,7 +87,7 @@ Ejecuciones largas (sin `E2E_DESTACADO` ni reporter propio): desacopla y sigue p
 
 ```bash
 cd e2e
-setsid nohup env E2E_BASES_PERMITIDAS=conta_hogar_e2e_test DB_CONFIG_PATH=/tmp/timon-e2e-db-connection npm run e2e > /tmp/e2e.log 2>&1 &
+setsid nohup npm run e2e > /tmp/e2e.log 2>&1 &
 tail -f /tmp/e2e.log          # fases `[tiempo]`, omitidos y las 10 más lentas al final
 ```
 
@@ -236,8 +236,8 @@ Las E2E prueban la interfaz: el actor es el navegador. Una comprobación que sol
   `backend/src/db/.db_connection` cuando no. Si ese fichero está cifrado (cabecera de git-crypt) se
   descifra en memoria con `git-crypt smudge`, sin `unlock` y sin escribir nada. Si el entorno define
   `DB_DATABASE`, el fichero no tiene por qué existir.
-- Esa base se comprueba **siempre**, antes de nada, contra `E2E_BASES_PERMITIDAS` (`conta_hogar` por
-  defecto), también cuando 5173 y 3000 ya están vivos y se reutilizan. Sin fichero y sin
+- Esa base se comprueba **siempre**, antes de nada, contra `E2E_BASES_PERMITIDAS` (la réplica
+  por defecto), también cuando 5173 y 3000 ya están vivos y se reutilizan. Sin fichero y sin
   `DB_DATABASE` en el entorno la suite falla aunque haya servidores vivos.
 - Con la aplicación arrancada a mano (`DB_CONFIG_PATH=<ruta> npm run nas`), exporta la **misma**
   `DB_CONFIG_PATH` (o `DB_DATABASE`) al lanzar la suite; si no, la comprobación mira el fichero real
@@ -332,7 +332,7 @@ que **no pueden ejecutarse contra la base de desarrollo**. El procedimiento es:
    los fallos de esquema que aparecen así no son defectos del código. Para el servidor y
    vuelve a empezar por el paso 1.
 
-Con DC-59, el resto de la suite puede ejecutarse sobre `conta_hogar`, siempre que todo lo que
+Con DC-59, el resto de la suite puede ejecutarse sobre `conta_hogar` si se pide expresamente, siempre que todo lo que
 cree lleve prefijo `e2e_` o sufijo `_test`; la réplica es el modo recomendado y el único
 válido para los specs de la pestaña Base de Datos.
 

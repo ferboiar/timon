@@ -110,6 +110,13 @@ export function comprobarBasePermitida() {
     return base;
 }
 
+/** La aplicación en marcha también tiene que usar una base permitida: si ya estaba arrancada, puede ser otra (O-54). */
+export function comprobarBaseEnMarcha(base) {
+    if (!basesPermitidas().includes(base)) {
+        throw new Error(`[servidores] La aplicación en marcha usa «${base || 'una base desconocida'}», no permitida. Permitidas: ${basesPermitidas().join(', ')}. Detenla o indica su base.`);
+    }
+}
+
 /** ¿Sigue vivo el proceso? */
 function procesoVivo(pid) {
     try {

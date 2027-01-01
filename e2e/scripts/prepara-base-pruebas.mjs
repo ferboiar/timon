@@ -184,4 +184,4 @@ console.log('Fichero de configuración:', RUTA_CONFIG);
 console.log('');
 console.log('Arranca la aplicación con ese fichero y ejecuta la suite:');
 console.log('  DB_CONFIG_PATH=' + RUTA_CONFIG + ' npm run nas');
-console.log('  E2E_DB_CONFIG=' + RUTA_CONFIG + ' E2E_MANT_USER=' + pruebas.TEST_DB_USER + ' npm run e2e');
+console.log('  E2E_BASES_PERMITIDAS=' + BASE + ' DB_CONFIG_PATH=' + RUTA_CONFIG + ' E2E_DB_CONFIG=' + RUTA_CONFIG + ' E2E_MANT_USER=' + pruebas.TEST_DB_USER + ' npm run e2e');

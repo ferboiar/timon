@@ -7,6 +7,8 @@ import { describe, test } from 'node:test';
 
 import { borrarConexion } from '../../e2e/scripts/base-pruebas.mjs';
 import { baseDeConfiguracion, baseDeReplica, baseDelTexto, baseEfectiva, baseEsDePrueba, esNumeroDeMigracion, rutaConfiguracionBd } from '../../e2e/tests/helpers/bases.mjs';
+import { BASE_REPLICA, basesPermitidas, CONEXION_REPLICA, usarReplicaPorDefecto } from '../../e2e/scripts/entorno.mjs';
+import { comprobarBaseEnMarcha } from '../../e2e/scripts/servidores.mjs';
 import { pasarAlAnioAnterior } from '../../e2e/tests/helpers/ejercicioCerrado.mjs';
 
 // `necesitaBd` (scripts/lib/iteracion.mjs) marca como «con base» el fichero que nombre la base
@@ -29,6 +31,57 @@ describe('baseEsDePrueba (S-27)', () => {
             assert.equal(baseEsDePrueba(nombre), true);
         });
     }
+});
+
+describe('réplica por defecto (O-54)', () => {
+    /** Ejecuta `fn` con E2E_BASES_PERMITIDAS puesta a `valor` y la deja como estaba. */
+    const conPermitidas = (valor, fn) => {
+        const previa = process.env.E2E_BASES_PERMITIDAS;
+
+        if (valor === undefined) delete process.env.E2E_BASES_PERMITIDAS;
+        else process.env.E2E_BASES_PERMITIDAS = valor;
+
+        try {
+            return fn();
+        } finally {
+            if (previa === undefined) delete process.env.E2E_BASES_PERMITIDAS;
+            else process.env.E2E_BASES_PERMITIDAS = previa;
+        }
+    };
+
+    test('sin indicar base se usa la réplica, que es una base de pruebas', () => {
+        const env = {};
+
+        assert.equal(usarReplicaPorDefecto(env), true);
+        assert.deepEqual(env, { E2E_BASES_PERMITIDAS: BASE_REPLICA, DB_CONFIG_PATH: CONEXION_REPLICA, E2E_DB_CONFIG: CONEXION_REPLICA });
+        assert.equal(baseDeReplica(BASE_REPLICA), true);
+    });
+
+    test('no cambia lo que se indica, ni a medias', () => {
+        for (const env of [{ E2E_BASES_PERMITIDAS: REAL }, { DB_CONFIG_PATH: '/tmp/otra' }, { E2E_BASES_PERMITIDAS: 'a_test', DB_CONFIG_PATH: '/tmp/a' }]) {
+            const copia = { ...env };
+
+            assert.equal(usarReplicaPorDefecto(env), false);
+            assert.deepEqual(env, copia);
+        }
+
+        const conConexion = { E2E_DB_CONFIG: '/tmp/propia' };
+
+        usarReplicaPorDefecto(conConexion);
+        assert.equal(conConexion.E2E_DB_CONFIG, '/tmp/propia');
+    });
+
+    test('la base real no está permitida si no se pide', () => {
+        conPermitidas(undefined, () => assert.deepEqual(basesPermitidas(), [BASE_REPLICA]));
+        conPermitidas(REAL, () => assert.deepEqual(basesPermitidas(), [REAL]));
+    });
+
+    test('se detiene si la aplicación en marcha usa otra base o no dice cuál', () => {
+        conPermitidas(undefined, () => {
+            for (const base of [REAL, REAL + '_test', '']) assert.throws(() => comprobarBaseEnMarcha(base), /La aplicación en marcha usa/, base);
+            assert.doesNotThrow(() => comprobarBaseEnMarcha(BASE_REPLICA));
+        });
+    });
 });
 
 describe('baseDeConfiguracion (S-27)', () => {

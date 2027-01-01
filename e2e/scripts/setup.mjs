@@ -16,7 +16,7 @@ import { chromium } from '@playwright/test';
 
 import { barrerHuerfanos, clienteAdmin } from '../tests/helpers/datos.mjs';
 import { baseUrl, baseUrlRespaldo, credenciales, elegirBaseUrl, rutaRuntime } from './entorno.mjs';
-import { asegurarServidores, nombreBaseConfigurada } from './servidores.mjs';
+import { asegurarServidores, comprobarBaseEnMarcha, nombreBaseConfigurada } from './servidores.mjs';
 import { conTiempo } from './tiempo.mjs';
 import { iniciarSesion } from '../tests/helpers/timon.mjs';
 import { resumenDrift } from './ultimo-verde.mjs';
@@ -185,6 +185,8 @@ export default async function setup() {
     await asegurarServidores();
     await conTiempo('barrido', async () => {
         const resultado = await barrerHuerfanos(await clienteAdmin(), { base: nombreBaseConfigurada() });
+        comprobarBaseEnMarcha(resultado.base);
+
         const rutaBase = rutaRuntime('estado', 'restos-base.json');
 
         fs.mkdirSync(path.dirname(rutaBase), { recursive: true });

@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { cargarEnv, DIR_E2E, dirRuntime, rutaRuntime, SUBDIRECTORIOS } from './scripts/entorno.mjs';
+import { BASE_REPLICA, cargarEnv, CONEXION_REPLICA, DIR_E2E, dirRuntime, rutaRuntime, SUBDIRECTORIOS, usarReplicaPorDefecto } from './scripts/entorno.mjs';
 import { pararServidores } from './scripts/servidores.mjs';
 import { conTiempo, segundos } from './scripts/tiempo.mjs';
 import { guardarUltimoVerde, resumenDrift } from './scripts/ultimo-verde.mjs';
@@ -278,6 +278,15 @@ async function principal() {
 
     console.log(`[lanzador] ejecución ${MARCA}${conFiltro ? ' (filtrada: no guarda .last-green)' : ''}`);
     console.log(`[lanzador] ${resumenDrift()}`);
+
+    if (usarReplicaPorDefecto()) {
+        console.log(`[lanzador] base sin indicar: se usa la réplica ${BASE_REPLICA}`);
+
+        if (!ARGUMENTOS.includes('--list') && !fs.existsSync(CONEXION_REPLICA)) {
+            console.error('[lanzador] no hay réplica: créala con `node e2e/scripts/replica.mjs crear` (ver e2e/README.md) o indica la base con E2E_BASES_PERMITIDAS y DB_CONFIG_PATH.');
+            return codigo;
+        }
+    }
 
     try {
         await comprobarCdp();
