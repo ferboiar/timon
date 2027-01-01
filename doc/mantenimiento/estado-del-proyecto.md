@@ -31,7 +31,7 @@ solo si cambia una decisión vigente o el mapa. El histórico está en el
   (exit 0), con copia previa y ensayo de restauración y doble aplicación en una base `_test`; los 44 recibos y los
   139 cargos no cambian, salvo dónde se guarda `activo`. Con una copia anterior restaurada, Recibos da error hasta
   aplicarla de nuevo (`doc/db/db_maintenance.md`).
-- Siguiente trabajo y bloqueos: hoja de ruta activa en la issue [#401](https://github.com/ferboiar/timon/issues/401) (`DC-77`). O-36 queda en observación.
+- Siguiente trabajo y bloqueos: hoja de ruta activa en la issue [#279](https://github.com/ferboiar/timon/issues/279) (`DC-77`). O-36 queda en observación.
 - Límites de Recibos vistos en `F-75`, sin ID ni issue:
   - Medido: una petición de más de 100 KB responde `500` antes de llegar a la ruta. Es el límite de Express, común
     a toda la API.
@@ -114,7 +114,7 @@ Texto completo en el registro §2; aquí solo el resumen.
 | DC-108 | La E2E completa son tres tandas (`--shard=1/3`, `2/3` y `3/3`) en verde sobre el mismo commit y con el árbol limpio salvo cambios locales ajenos a la aplicación, mientras `O-55` esté abierto. Una tanda en rojo se repite entera una sola vez y el PR cuenta las dos pasadas. Precisa DC-79 y DC-92. |
 | DC-109 | Al editar por la API, omitir un campo opcional conserva lo guardado; para borrarlo se envía vacío, según el tipo de campo. Aplicada en Cuentas y Anticipos (`DC-110`); los demás dominios, con `F-99`. |
 | DC-110 | Anticipos: `400` si lo pagado pasa a superar el principal o aumenta un exceso; la fecha fin es la del último pago no cancelado tras cualquier cambio de los pagos; omitir un campo al editar lo conserva, también `estado`. |
-| DC-111 | #401 es el seguimiento vivo: su tabla se actualiza con cada cambio, y no se abre ninguna unidad de #279 hasta cerrarla. Modifica DC-77 y DC-106. |
+| DC-111 | #401, el seguimiento previo a #279, está cerrada: todo quedó resuelto o aplazado, con su condición en el registro. Los refactors puros (`O-41`, `O-42`, `O-43` y `O-48`) siguen en #279. |
 | DC-112 | 10 copias y 10 restauraciones de la base cada 15 minutos por IP, contadas después de comprobar que es administrador. Quienes comparten IP comparten cupo. |
 | DC-113 | Copia y restauración: credenciales por descriptor, sin fichero duradero (modifica S-02); copia, 4 min 30 s; restauración, aviso a los 10 min y corte a los 30; `409` si hay una en curso, en memoria de un solo proceso; limpieza al parar y al arrancar, salvo las copias previas. |
 | DC-114 | El gancho de commit rechaza los fallos de ESLint y Prettier, además de los secretos en claro. Automático en el contenedor de desarrollo; un clon fuera de él hay que activarlo. CI, aplazado. |
