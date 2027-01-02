@@ -40,14 +40,11 @@ router.post('/', autorizar('categorias', 'escritura'), async (req, res) => {
 });
 
 router.delete('/', autorizar('categorias', 'borrado'), async (req, res) => {
-    let { categoriaIds } = req.body;
-    // Si recibimos un objeto con una propiedad categoriaIds, extraemos el array
-    if (categoriaIds && typeof categoriaIds === 'object' && 'categoriaIds' in categoriaIds) {
-        categoriaIds = categoriaIds.categoriaIds;
-    }
+    const { categoriaIds } = req.body;
     try {
         const ids = leerListaEnterosPositivos(categoriaIds, 'categoriaIds');
         await deleteCategorias(ids);
+        console.log('categorias - borrado: ' + ids.length + ' categoría(s)');
         res.status(200).json({ message: 'Categoría(s) eliminada(s) correctamente' });
     } catch (error) {
         responderError(res, error, 'No se pudieron eliminar las categorías.', { contexto: 'categorias - DELETE' });

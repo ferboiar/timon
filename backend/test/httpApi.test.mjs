@@ -856,7 +856,8 @@ test('DELETE /api/categorias con cuerpos inválidos responde 400 sin received (F
         { categoriaIds: {} },
         { categoriaIds: [] },
         { categoriaIds: { categoriaIds: [] } },
-        { categoriaIds: { categoriaIds: null } }
+        { categoriaIds: { categoriaIds: null } },
+        { categoriaIds: { categoriaIds: ['abc'] } }
     ];
 
     for (const cuerpo of cuerposInvalidos) {
@@ -898,8 +899,7 @@ test('DELETE /api/categorias rechaza IDs no enteros positivos con 400 y acepta e
             { categoriaIds: [null] },
             { categoriaIds: [true] },
             { categoriaIds: [Number.MAX_SAFE_INTEGER + 1] },
-            { categoriaIds: [categoriaId, 'abc'] },
-            { categoriaIds: { categoriaIds: ['abc'] } }
+            { categoriaIds: [categoriaId, 'abc'] }
         ];
 
         for (const cuerpo of entradasInvalidas) {
@@ -1001,7 +1001,7 @@ test('DELETE /api/categorias en uso responde 409 sin codigo y conserva la catego
     }
 });
 
-test('DELETE /api/categorias borra con cuerpo plano y con cuerpo envuelto', async () => {
+test('DELETE /api/categorias borra con la lista de ids y rechaza el cuerpo envuelto sin borrar (O-61)', async () => {
     const sufijo = String(Date.now()).slice(-8);
     const nombre1 = 'http_c_d1_' + sufijo;
     const nombre2 = 'http_c_d2_' + sufijo;
@@ -1036,12 +1036,13 @@ test('DELETE /api/categorias borra con cuerpo plano y con cuerpo envuelto', asyn
             cuerpo: { categoriaIds: { categoriaIds: [id2] } }
         });
 
-        assert.equal(envuelto.estado, 200, JSON.stringify(envuelto.cuerpo));
-        assert.equal(envuelto.cuerpo?.message, 'Categoría(s) eliminada(s) correctamente');
+        assert.equal(envuelto.estado, 400, JSON.stringify(envuelto.cuerpo));
+        assert.equal(envuelto.cuerpo?.error, 'El parámetro categoriaIds debe ser una lista no vacía de números enteros positivos');
 
         const trasBorrado = (await peticion('GET', '/api/categorias', { token: banco.tokens.admin })).cuerpo ?? [];
 
-        assert.equal(trasBorrado.some((fila) => fila.id === id1 || fila.id === id2), false);
+        assert.equal(trasBorrado.some((fila) => fila.id === id1), false);
+        assert.ok(trasBorrado.some((fila) => fila.id === id2), 'el cuerpo envuelto no debe borrar nada');
     } finally {
         const restantes = [id1, id2].filter(Boolean);
         if (restantes.length) {

@@ -55,6 +55,4 @@ El servicio captura y registra en consola todos los errores que ocurren durante 
 
 Usa `apiClient` (`src/config/api.js`): su interceptor añade la cabecera `Authorization` con el token de `localStorage` o `sessionStorage`, sin construirla a mano (S-07). La URL sale de `API_BASE_URL` (`VITE_API_URL`, con respaldo en desarrollo `http://<host-de-la-página>:3000`; en producción `VITE_API_URL` es obligatoria (O-01, [#127](https://github.com/ferboiar/timon/issues/127))) y cada método devuelve `response.data`. Registra y relanza el error original, sin convertirlo en un mensaje específico de negocio. No valida permisos en el cliente: el servidor aplica la matriz DC-48.
 
-`deleteCategorias(ids)` envía `{ categoriaIds: ids }`. `saveCategoria` transmite el objeto con su `id`: el backend actualiza esa fila por ID, de modo que renombrar ya no crea otra categoría (F-09), y guarda el nombre en minúsculas (DC-31).
-
-La pantalla de Categorías pasa un objeto al borrado, aunque el servicio espera el array: el servicio lo vuelve a envolver y la ruta lo desenvuelve. Normalizar esa forma de llamada es una tarea de limpieza, no un fallo de borrado demostrado.
+`deleteCategorias(ids)` recibe la lista de ids y envía `{ categoriaIds: ids }` (O-61). `saveCategoria` transmite el objeto con su `id`: el backend actualiza esa fila por ID, de modo que renombrar ya no crea otra categoría (F-09), y guarda el nombre en minúsculas (DC-31).
